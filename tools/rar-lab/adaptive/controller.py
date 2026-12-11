@@ -1,0 +1,225 @@
+"""Reviewed branch-only RAR Lab controller. See README for the invocation."""
+import base64
+import hashlib
+import io
+import json
+import os
+import platform
+import re
+import secrets
+import selectors
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+BRANCH = "codex/rar-os-development"
+PREFIX = "tools/rar-lab/adaptive/"
+DOCKER = ["/usr/local/bin/docker", "--host=unix:///var/run/docker.sock"]
+ROOT = Path("/workspace/RAR-OS")
+WORK = Path("/workspace/work/rar-evidence")
+MIB = 1024 * 1024
+GIT = ["/usr/bin/git", "--no-replace-objects"]
+
+
+def require(ok, why):
+    if not ok:
+        raise ValueError(why)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def command(argv, timeout=60):
+    return subprocess.check_output(argv, cwd=ROOT, timeout=timeout)
+
+
+def revision(value):
+    require(re.fullmatch("[0-9a-f]{40}", value), "commit pin")
+    require(command([*GIT, "rev-parse", "--verify", value + "^{commit}"]).strip().decode() == value,
+            "commit required")
+    command([*GIT, "merge-base", "--is-ancestor", value, "origin/" + BRANCH])
+    return value
+
+
+def trusted(pin, name):
+    return command([*GIT, "show", pin + ":" + PREFIX + name]).decode("utf8")
+
+
+def sources(rev):
+    # Enumerate ordinary blobs before reading them. Never apply checkout
+    # filters, export-subst, worktree permissions or untrusted tar metadata.
+    result = io.BytesIO()
+    argv = [*GIT, "ls-tree", "-rlz", rev, "--", "nucleus", "core", "services", "sdk", "apps", "tests"]
+    with tarfile.open(fileobj=result, mode="w") as out, subprocess.Popen(argv, stdout=subprocess.PIPE) as ls:
+        raw = ls.stdout.read(MIB + 1)
+        if len(raw) > MIB:
+            ls.kill()
+            raise ValueError("metadata cap")
+        require(ls.wait(5) == 0, "git tree")
+        entries = raw.rstrip(b"\0").split(b"\0")
+        require(0 < len(entries) <= 4096, "file count")
+        for entry in entries:
+            meta, name = entry.decode("ascii").split("\t", 1)
+            mode, kind, oid, size = meta.split()
+            require(kind == "blob" and mode in ("100644", "100755") and
+                    re.fullmatch(r"[a-zA-Z0-9_./+-]+", name) and
+                    not set(name.split("/")).intersection({"", ".", ".."}), "regular file")
+            item = tarfile.TarInfo(name)
+            item.size = int(size)
+            require(item.size <= 2 * MIB and result.tell() + item.size < 16 * MIB, "source cap")
+            data = command([*GIT, "cat-file", "blob", oid])
+            require(len(data) == item.size, "blob length")
+            out.addfile(item, io.BytesIO(data))
+    require(result.tell() <= 16 * MIB, "archive cap")
+    return result.getvalue()
+
+
+PROXIES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
+
+
+def limits(kind):
+    return ["--pull=never", "-i", *[v for k in PROXIES for v in ("--env", k + "=")], "--read-only", "--network", "none", "--user", "65532:65532",
+            "--cpus", "2", "--memory", "2048m", "--memory-swap", "2048m", "--pids-limit", "128",
+            "--ulimit", "nproc=128:128", "--ulimit", "cpu=90:90", "--ulimit",
+            "fsize=33554432:33554432", "--log-driver", "none",
+            "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
+            "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m,uid=65532,gid=65532,mode=700",
+            "--workdir", "/tmp", "--entrypoint", "/usr/bin/taskset"]
+
+
+def validate(info, image, argv, kind):
+    host, cfg = info["HostConfig"], info["Config"]
+    require(info["Image"] == image and info["State"]["Status"] == "created", "container identity")
+    require(cfg["User"] == "65532:65532" and cfg["Entrypoint"] == ["/usr/bin/taskset"]
+            and cfg["Cmd"] == argv and cfg["OpenStdin"] and not cfg["Tty"], "invocation")
+    require(not info["Mounts"] and not cfg.get("Volumes"), "unexpected mount")
+    expected = ["PATH=/usr/bin:/bin", "LC_ALL=C"]
+    if kind == "build":
+        expected = ["PATH=/usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin:/usr/bin:/bin",
+                    "RUSTUP_HOME=/usr/local/rustup", "CARGO_HOME=/usr/local/cargo",
+                    "RUST_VERSION=1.95.0", "LC_ALL=C", "SOURCE_DATE_EPOCH=1785715200"]
+    require(sorted(cfg["Env"]) == sorted(expected + [k + "=" for k in PROXIES]), "ambient environment")
+    require(host["Memory"] == host["MemorySwap"] == 2 * 1024**3 and
+            host["NanoCpus"] == 2_000_000_000 and host["PidsLimit"] == 128, "resource settings")
+    require(host["NetworkMode"] == "none" and host["ReadonlyRootfs"] is True and
+            host["CapDrop"] == ["ALL"] and host["SecurityOpt"] == ["no-new-privileges"] and
+            host["IpcMode"] == "private" and host["LogConfig"]["Type"] == "none", "isolation")
+    for field in ("Privileged", "Binds", "Links", "Devices", "DeviceRequests", "DeviceCgroupRules",
+                  "PortBindings", "CapAdd", "VolumesFrom", "PublishAllPorts", "PidMode", "ExtraHosts"):
+        require(not host.get(field), "unexpected " + field)
+    require(host["Tmpfs"] == {"/tmp": "rw,nosuid,nodev,size=256m,uid=65532,gid=65532,mode=700"},
+            "scratch policy")
+
+
+def execute(pin, images, kind, call, data, directory, label, journal):
+    image = images[kind]["id"]
+    require(re.fullmatch("sha256:[0-9a-f]{64}", image), "OCI pin")
+    program = (trusted(pin, "guard.py") + "\n" + trusted(pin, kind + ".py") +
+               "\nguard(" + repr(images[kind]["tools"]) + ")\n" + call)
+    args = ["-c", "0,1", "/usr/bin/prlimit", "--as=2147483648:2147483648", "--",
+            "/usr/bin/python3", "-I", "-B", "-c", program]
+    identifier = command([*DOCKER, "create", *limits(kind), image, *args]).decode().strip()
+    require(re.fullmatch("[0-9a-f]{64}", identifier), "container ID")
+    record = {"phase": label, "input": sha(data), "program": sha(program.encode()), "id": identifier}
+    journal.append(record)
+    try:
+        info = json.loads(command([*DOCKER, "inspect", identifier]))[0]
+        validate(info, image, args, kind)
+        record["limits"] = {k: info["HostConfig"][k] for k in (
+            "Memory", "MemorySwap", "NanoCpus", "PidsLimit", "Ulimits", "Tmpfs")}
+        result = bounded_start(identifier, data, directory, label, record)
+        status = json.loads(command([*DOCKER, "inspect", identifier]))[0]["State"]
+        record.update(exit=status["ExitCode"], oom=status["OOMKilled"], output=sha(result))
+        require(status["Status"] == "exited" and status["ExitCode"] == record["client"] == 0
+                and not status["OOMKilled"], label + " failed")
+        return result
+    finally:
+        # Only the just-created, disposable container, including on timeout.
+        command([*DOCKER, "rm", "-f", identifier])
+
+
+def bounded_start(identifier, data, directory, label, record):
+    start = time.monotonic()
+    with os.fdopen(os.memfd_create("lab-input"), "w+b") as f, selectors.DefaultSelector() as sel:
+        f.write(data)
+        f.seek(0)
+        proc = subprocess.Popen([*DOCKER, "start", "-ai", identifier], stdin=f,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        out, err = bytearray(), bytearray()
+        sel.register(proc.stdout, selectors.EVENT_READ, (out, 20 * MIB))
+        sel.register(proc.stderr, selectors.EVENT_READ, (err, 256 * 1024))
+        try:
+            while sel.get_map():
+                require(time.monotonic() - start < 130, "wall time")
+                for key, _ in sel.select(0.5):
+                    block = os.read(key.fd, 65536)
+                    if not block:
+                        sel.unregister(key.fd)
+                        continue
+                    buf, cap = key.data
+                    require(len(buf) + len(block) <= cap, "output cap")
+                    buf.extend(block)
+            record["client"] = proc.wait(3)
+            return bytes(out)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(3)
+            record["elapsed"] = round(time.monotonic() - start, 3)
+            (directory / (label + ".log")).write_bytes(err)
+            (directory / (label + ".out")).write_bytes(out)
+
+
+def main(controller, source, arch, scenario):
+    require(Path.cwd() == ROOT and platform.system() == "Linux", "cloud lab only")
+    for name in ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"):
+        os.environ.pop(name, None)
+    require(command([*GIT, "branch", "--show-current"]).decode().strip() == BRANCH, "wrong branch")
+    require("name=rootless" in json.loads(command([*DOCKER, "info", "--format", "{{json .SecurityOptions}}"])),
+            "rootless managed Docker")
+    pin, rev = revision(controller), revision(source)
+    require(globals().get("TRUSTED_PIN") == pin, "use the pinned bootstrap")
+    require(arch in ("arm64", "x86_64") and scenario in ("boot", "workspace", "persistence"), "profile")
+    images = json.loads(trusted(pin, "images.json"))
+    require(images["build"]["id"] != images["launch"]["id"], "image separation")
+    nonce = secrets.token_hex(4)
+    second = secrets.token_hex(4)
+    require(nonce != second, "challenge collision")
+    directory = WORK / (rev[:12] + "-" + arch + "-" + scenario + "-" + nonce)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+    print(directory, flush=True)
+    records = []
+    summary = dict(source=rev, controller=pin, arch=arch, scenario=scenario, nonce=nonce, second=second,
+                   images=images, runner=platform.uname()._asdict(),
+                   os=platform.freedesktop_os_release()["PRETTY_NAME"],
+                   docker=command([*DOCKER, "version", "--format", "{{.Server.Version}}"]).decode().strip(),
+                   records=records, passed=False)
+    try:
+        src = sources(rev)
+        packer = command([*GIT, "show", pin + ":tools/rar-lab/modern/boot_image.py"]).decode()
+        images_out = [execute(pin, images, "build", f"build({arch!r},{packer!r})", src, directory,
+                              "build-" + suffix, records) for suffix in ("a", "b")]
+        blob = images_out[0]
+        require(blob == images_out[1] and 1024 <= len(blob) <= 16 * MIB, "reproducibility")
+        call = f"launch({arch!r},{scenario!r},{sha(blob)!r},{nonce!r},{second!r})"
+        result = execute(pin, images, "launch", call, blob, directory, "launch", records)
+        boots = json.loads(result)
+        require(len(boots) == (2 if scenario == "persistence" else 1), "boot count")
+        for boot, token in zip(boots, (nonce, second)):
+            serial = base64.b64decode(boot["serial"], validate=True)
+            print("guest", boot["status"], repr(serial[-1400:]), repr(boot["stderr"][:512]))
+            require(boot["complete"] is True and boot["status"] == 0 and
+                    b"RAR-PANIC:" not in serial and
+                    [line for line in serial.splitlines() if line.startswith(b"RAR-CHALLENGE:")]
+                    == [b"RAR-CHALLENGE:" + token.encode()], "guest completion")
+            require(len(boot["frames"]) == (3 if scenario == "workspace" else 0), "capture count")
+        summary["passed"] = True
+    finally:
+        (directory / "run.json").write_text(json.dumps(summary, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

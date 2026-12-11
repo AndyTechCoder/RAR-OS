@@ -2,6 +2,11 @@
 
 Status: Gate 0 approved on 2026-07-16
 
+## Development branch
+
+- [M6–M9 acceptance journeys](tasks/adaptive-m6-m9.md)
+- [Proposed ADR 0042 • Portable services and compatibility](proposals/0042-adaptive.md)
+
 ## Foundation
 
 - [Constitution](constitution.md)

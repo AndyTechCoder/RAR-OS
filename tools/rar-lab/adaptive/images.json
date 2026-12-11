@@ -1,0 +1,23 @@
+{
+  "build": {
+    "id": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+    "tools": {
+      "/usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc": "bff349e72704ff70bc08a234a3847338e797065bbedde5e556808bc87b7bf7c6",
+      "/usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld": "60f305b55da767671e895b231e0c78e87f4ccbf790d7181842039c53bb60281c",
+      "/usr/bin/cc": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f",
+      "/usr/bin/ld": "d2766988b6a1b1d1518cdc09242e726d1f24e151e16410ada3092b11ffd9081b",
+      "/usr/bin/as": "07dd8551ea0aa065975e4dddb8e1bb7dc308d12d54eca22c3858db79467c7cb9",
+      "/usr/bin/python3": "4703a3d15898c0b5d81c3f939e93bdd8ca6116342093fb160ab1e01860dd7d8b"
+    }
+  },
+  "launch": {
+    "id": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83",
+    "tools": {
+      "/usr/bin/python3.11": "6d972cf21be56fe3c947ab6ba257ff8d08c342dd2714442986791bd9a6dfabfe",
+      "/usr/bin/qemu-system-x86_64": "1493008ba0036014c727bb23bbe2f399135867e9b5c4fe288ef2b4b816f46b0c",
+      "/usr/bin/qemu-system-aarch64": "7148d1e6c8587f9b017dbcd2ab6d18eb9b84d20ef5284e0c4915b614c8a61b31",
+      "/usr/share/OVMF/OVMF_CODE.fd": "d9b568def24088c92f34b5479e0ed7e44d0a4d4cea8a0f5716719180bba48106",
+      "/usr/share/OVMF/OVMF_VARS.fd": "6ed987af3a3c155be71665f510eae3e007eda9b8b94afd59d45e91c4a11565cc"
+    }
+  }
+}

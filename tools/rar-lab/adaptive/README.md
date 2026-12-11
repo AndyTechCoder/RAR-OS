@@ -1,0 +1,81 @@
+# Adaptive cloud lab
+
+For the owner-approved, disposable Linux development cloud only.
+Use [the M6–M9 contract](../../../docs/tasks/adaptive-m6-m9.md) and
+[ADR 0042 proposal](../../../docs/proposals/0042-adaptive.md). Keep launcher
+and source pins separate. A review of the launcher does not accept a guest.
+
+## Provisioning
+
+The build image starts with the same digest as Specifications. Check the four
+Rust 1.95.0 distribution files against rust.sha256 from the 2026-04-16 channel
+manifest at static.rust-lang.org. Compiler and standard libraries are Rust
+project bootstrap inputs (MIT/Apache-2.0 with LLVM tool exceptions as applicable).
+The only target runtime support is compiler-provided core and compiler builtins.
+No C library, guest OS source or third-party crates are linked.
+
+The launch image uses the M5 Debian digest. The lock lists Debian bookworm
+amd64 packages from the 20260803T000000Z snapshot. The cleartext InRelease
+was verified with sqv and the Debian archive keyring. Its main amd64
+Packages.xz SHA256 is 9e0b5aabb2465b3d2e7a7fe27f9913846277833f7a2826e7767acccff5b588c5.
+QEMU (GPL-2.0), OVMF (BSD-2-Clause-Patent and component terms), Debian
+runtime packages and Python are host-side tools. Installed license files
+are in /usr/share/doc in the tool images. Firmware is a virtual board input.
+
+Provision in fresh cloud scratch. Fetch only the named files from
+https://static.rust-lang.org/dist/2026-04-16/ and https://deb.debian.org/debian/
+(or the signed snapshot) with TLS and verify hashes before Docker input.
+Use build context containing only rust.sha256 and its four files, and launch
+context containing packages.lock and the files at its relative pool paths.
+Use the managed rootless daemon with the pinned bases, --network=none and
+--pull=false when building each Containerfile. Rebuilds can change local OCI
+identities. Review and pin both image IDs and executable digests before use.
+The reviewed controller never pulls, builds or looks up an image by tag.
+
+## Testing
+
+Pure negative checks use `python3 -I -B tools/rar-lab/adaptive/tests.py`.
+For a reviewed controller, use a trusted external bootstrap with two literal
+40-digit commit IDs for the controller and source and the expected controller
+file SHA-256. Run from /workspace/RAR-OS. Fetch the controller from Git before
+executing any code. Do not execute a working tree script as a trusted launcher.
+
+```python
+# Use /usr/bin/python3 -I -B with the values from the independent review.
+import hashlib, subprocess, sys
+pin, digest, source, arch, scenario = sys.argv[1:]
+data = subprocess.check_output(["/usr/bin/git", "--no-replace-objects", "show",
+                                pin + ":tools/rar-lab/adaptive/controller.py"])
+if hashlib.sha256(data).hexdigest() != digest:
+    raise ValueError("unreviewed controller")
+scope = {"__name__": "pinned", "TRUSTED_PIN": pin}
+exec(compile(data, "<pinned>", "exec"), scope)
+scope["main"](pin, source, arch, scenario)
+```
+
+Profiles are arm64 (virt-7.2, GICv2, PL011, ramfb, virtio-blk) and x86_64
+(q35, OVMF, VGA, IDE). Both use single-vCPU TCG, 256 MiB guest RAM, synthetic
+8 MiB data disk in private tmpfs, no network and no passthrough. A fixed
+non-root compiler recipe runs twice. The pinned Modern FAT16 oracle constructs
+the x86 boot disk. No untrusted host executable, script, package build hook or
+candidate Dockerfile runs. Only one bounded guest artifact enters launch.
+Each boot gets a fresh synthetic challenge after readiness. The workspace
+scenario captures the three fixed display states via a private QMP socket.
+Persistence starts a second guest on the same ephemeral data bytes.
+The controller requires exact serial framing, completion and exit status.
+These are transport checks. Interpret actual pixels, disk changes, service
+responses and failure transcripts separately before accepting features.
+
+Retain both build logs and artifacts, launch response, hashes, tools, phase
+outcomes and runner identity in a unique directory in /workspace/work/rar-evidence.
+Preserve partial results on failure. Diagnose the first missing record in
+order. A SHA mismatch or container refusal is a failed run.
+
+The managed rootless VFS daemon reports no cgroup driver. Docker requests
+2 GiB and two CPUs but enforcement also uses affinity (CPU 0 and 1),
+prlimit, serial trusted compiler invocations, aggregate compiler resident
+sampling, bounded QEMU address space, 128 processes, 256 MiB scratch,
+32 MiB individual files, 90 CPU seconds/process, 40 seconds/guest and
+130 seconds/container. Budget up to 4 GiB for the build supervisor,
+compiler, linker and scratch combined and 3 GiB in launch. The runner has
+a separate 16 GiB outer cgroup. Never rely on Docker request values alone.

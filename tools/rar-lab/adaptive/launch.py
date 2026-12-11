@@ -1,0 +1,155 @@
+"""RAR Lab private launch phase. No checkout, Docker socket or network."""
+import base64
+import re
+import select
+import shutil
+import resource
+import socket
+import time
+
+
+def profile(arch):
+    common = ["-accel", "tcg,tb-size=32", "-smp", "1", "-m", "256M", "-nodefaults",
+              "-no-user-config", "-display", "none", "-monitor", "none", "-serial", "stdio",
+              "-nic", "none", "-no-reboot", "-no-shutdown", "-qmp",
+              "unix:/tmp/control.sock,server=on,wait=off", "-sandbox",
+              "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",
+              "-drive", "if=none,id=data,format=raw,file=/tmp/data.bin,cache=writeback"]
+    if arch == "arm64":
+        return ["/usr/bin/qemu-system-aarch64", "-machine", "virt-7.2,gic-version=2",
+                "-cpu", "cortex-a57", "-kernel", "/tmp/input.bin", "-device", "ramfb",
+                *common, "-global", "virtio-mmio.force-legacy=false",
+                "-device", "virtio-blk-device,drive=data"]
+    if arch == "x86_64":
+        return ["/usr/bin/qemu-system-x86_64", "-machine", "q35", "-cpu", "qemu64",
+                "-device", "VGA", "-drive",
+                "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE.fd",
+                "-drive", "if=pflash,format=raw,file=/tmp/vars.fd",
+                "-drive", "if=ide,format=raw,snapshot=on,file=/tmp/input.bin,media=disk",
+                *common, "-device", "isa-ide,id=ide-data,iobase=496,iobase2=1014,irq=14",
+                "-device", "ide-hd,drive=data,bus=ide-data.0,unit=0,serial=RAR-LAB-DATA-01"]
+    raise ValueError("unsupported machine")
+
+
+def artifact(arch, blob, expected):
+    check(digest(blob) == expected, "input changed")
+    if arch == "arm64":
+        check(1024 <= len(blob) <= 4194304 and blob[:7] == b"\x7fELF\x02\x01\x01" and
+              blob[16:20] == b"\x02\x00\xb7\x00", "AArch64 executable")
+    elif arch == "x86_64":
+        check(len(blob) == 16777216 and blob[:3] == b"\xeb\x3c\x90" and
+              blob[510:512] == b"\x55\xaa", "FAT16 image")
+    else:
+        raise ValueError("unknown guest")
+
+
+def capture(frame):
+    # QMP is private to this process and QEMU. No forwarding of guest text.
+    path = "/tmp/capture" + str(frame) + ".ppm"
+    with socket.socket(socket.AF_UNIX) as q:
+        q.settimeout(2)
+        q.connect("/tmp/control.sock")
+        with q.makefile("rb") as stream:
+            check("QMP" in json.loads(stream.readline(8192)), "QMP greeting")
+            for command in [{"execute": "qmp_capabilities"},
+                            {"execute": "screendump", "arguments": {"filename": path}}]:
+                q.sendall(json.dumps(command).encode() + b"\n")
+                for _ in range(10):
+                    msg = json.loads(stream.readline(8192))
+                    if "event" not in msg:
+                        check(msg == {"return": {}}, "capture response")
+                        break
+                else:
+                    raise ValueError("QMP event flood")
+    with open(path, "rb") as f:
+        ppm = f.read(4194305)
+    check(len(ppm) <= 4194304 and ppm.startswith(b"P6\n"), "capture cap")
+    return base64.b64encode(ppm).decode("ascii")
+
+
+def boot(arch, scenario, nonce, episode):
+    if arch == "x86_64":
+        shutil.copyfile("/usr/share/OVMF/OVMF_VARS.fd", "/tmp/vars.fd")
+    args = profile(arch)
+    # A guest can only solicit the next fixed lab event, once and in order.
+    # No host paths, filenames, guest commands or shell are accepted.
+    exchanges = [(b"RAR-LAB:READY", nonce + b"\n")]
+    if scenario == "workspace":
+        exchanges.extend([(b"RAR-LAB:COMPACT", b"D"), (b"RAR-LAB:WIDE", b"U"),
+                          (b"RAR-LAB:RESUME", b"S")])
+    exchanges.append((b"RAR-LAB:COMPLETE", None))
+    result = dict(episode=episode, argv=args, frames=[], elapsed_ms=[], complete=False)
+    deadline = time.monotonic() + 40
+    start = time.monotonic()
+    serial = bytearray()
+    position = 0
+    with open(f"/tmp/qemu{episode}.log", "xb") as err:
+        proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=err, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C",
+                                                "TMPDIR": "/tmp", "HOME": "/tmp"})
+        try:
+            while time.monotonic() < deadline:
+                if not select.select([proc.stdout], [], [], 0.1)[0]:
+                    continue
+                chunk = os.read(proc.stdout.fileno(), 4096)
+                if not chunk:
+                    break
+                serial.extend(chunk)
+                check(len(serial) <= 65536, "serial cap")
+                while (newline := serial.find(b"\n", position)) != -1:
+                    line = bytes(serial[position:newline]).rstrip(b"\r")
+                    position = newline + 1
+                    if b"RAR-PANIC:" in line:
+                        return result
+                    if not line.startswith(b"RAR-LAB:"):
+                        continue
+                    trigger, reply = exchanges.pop(0)
+                    check(line == trigger, "unexpected event")
+                    result["elapsed_ms"].append(round(1000 * (time.monotonic() - start)))
+                    if reply is None:
+                        result["complete"] = True
+                        return result
+                    if trigger != b"RAR-LAB:READY":
+                        result["frames"].append(capture(len(result["frames"])))
+                    proc.stdin.write(reply)
+                    proc.stdin.flush()
+            return result
+        except Exception as exc:
+            result["error"] = str(exc)[:256]
+            return result
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            result["status"] = proc.wait(2)
+            serial.extend(proc.stdout.read(65537))
+            check(len(serial) <= 65536, "serial total")
+            if b"RAR-PANIC:" in serial or serial[position:].strip():
+                result["complete"] = False
+            result["serial"] = base64.b64encode(serial).decode()
+            with open(err.name, "rb") as log:
+                errors = log.read(65537)
+            check(len(errors) <= 65536, "emulator diagnostics cap")
+            result["stderr"] = errors.decode(errors="replace")
+            result["disk"] = digest(Path("/tmp/data.bin").read_bytes())
+            result["seconds"] = round(time.monotonic() - start, 3)
+
+
+def launch(arch, scenario, expected, nonce, second):
+    resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024**2,) * 2)
+    check(re.fullmatch("[0-9a-f]{8}", second) and second != nonce, "second challenge")
+    check(scenario in ("boot", "workspace", "persistence"), "fixed scenario")
+    check(re.fullmatch("[0-9a-f]{8}", nonce), "nonce")
+    blob = sys.stdin.buffer.read(16777217)
+    artifact(arch, blob, expected)
+    with open("/tmp/input.bin", "xb") as f:
+        f.write(blob)
+    with open("/tmp/data.bin", "xb") as f:
+        f.truncate(8388608)
+    results = [boot(arch, scenario, nonce.encode(), 1)]
+    if scenario == "persistence" and results[0]["complete"]:
+        results.append(boot(arch, scenario, second.encode(), 2))
+    print(json.dumps(results))
