@@ -73,7 +73,8 @@ def boot(arch, scenario, nonce, episode):
     args = profile(arch)
     # A guest can only solicit the next fixed lab event, once and in order.
     # No host paths, filenames, guest commands or shell are accepted.
-    exchanges = [(b"RAR-LAB:READY", nonce + b"\n")]
+    mode = {"boot": b"B", "workspace": b"W", "persistence": b"P" if episode == 1 else b"R"}[scenario]
+    exchanges = [(b"RAR-LAB:READY", nonce + b"\n" + mode)]
     if scenario == "workspace":
         exchanges.extend([(b"RAR-LAB:COMPACT", b"D"), (b"RAR-LAB:WIDE", b"U"),
                           (b"RAR-LAB:RESUME", b"S")])

@@ -15,8 +15,10 @@ SECTIONS {
     . = BASE;
     .text : { KEEP(*(.entry)) *(.text .text.*) } :text
     . = ALIGN(4096);
+    __text_end = .;
     .rodata : { *(.rodata .rodata.* .srodata.*) } :ro
     . = ALIGN(4096);
+    __ro_end = .;
     .data : { *(.data .data.* .sdata.* .got .got.*) } :data
     .bss (NOLOAD) : { *(.bss .bss.* .sbss.* COMMON) } :data
     . = ALIGN(4096);

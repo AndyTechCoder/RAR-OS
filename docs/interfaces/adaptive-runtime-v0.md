@@ -56,3 +56,9 @@ task. A kernel fault or inconsistent trap frame stops the run. A stopped
 shell cannot complete a journey. Reboot starts with fresh mappings. Use
 [the adaptive lab](../../tools/rar-lab/adaptive/README.md) for reproduction.
 This profile does not replace signed update, repair or M5 regression tests.
+
+The second lab controller revision exports page-aligned text and read-only
+end symbols so the ARM mapping adapter can enforce distinct EL1 permissions.
+The challenge LF is followed by B (boot), W (workspace), P (persist) or
+R (read back). A boot-only client may finish after the challenge. No mode
+may add authority.
