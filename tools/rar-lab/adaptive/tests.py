@@ -18,7 +18,10 @@ class Lab(unittest.TestCase):
             self.assertEqual(args[args.index("-accel") + 1], "tcg,tb-size=32")
             self.assertEqual(args[args.index("-sandbox") + 1],
                              "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny")
-            for bad in ("/dev/", "-netdev", "-virtfs", "hostfwd", "kvm", "usb-host", "tcp:", "udp:"):
+            if arch == "x86_64":
+                self.assertIn("if=ide,format=raw,file=/tmp/boot.bin,media=disk",args)
+                self.assertNotIn("/tmp/input.bin"," ".join(args))
+            for bad in ("snapshot=on", "/dev/", "-netdev", "-virtfs", "hostfwd", "kvm", "usb-host", "tcp:", "udp:"):
                 self.assertNotIn(bad, " ".join(args))
         for bad in ("amd64", "arm", "x86_64 -device", "", "../"):
             with self.assertRaises(ValueError):

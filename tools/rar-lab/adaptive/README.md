@@ -79,3 +79,9 @@ sampling, bounded QEMU address space, 128 processes, 256 MiB scratch,
 130 seconds/container. Budget up to 4 GiB for the build supervisor,
 compiler, linker and scratch combined and 3 GiB in launch. The runner has
 a separate 16 GiB outer cgroup. Never rely on Docker request values alone.
+
+Each x86 episode starts with a fresh byte copy of the input image in bounded
+/tmp. QEMU's automatic snapshot mode would write to /var/tmp on this Debian
+build and is deliberately absent. Firmware variables also reset each episode.
+The read-only container root remains enforced. Only data.bin is carried
+between fresh boots inside a single persistence test.

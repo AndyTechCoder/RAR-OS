@@ -66,3 +66,23 @@ may add authority.
 Boot acceptance requires an independently checked STACK-GUARD event before
 READY, one echoed random challenge, IPC-OK and COMPLETE in order. Reading the
 mode is mandatory for the mode-aware application. Unknown modes fail closed.
+
+## ARM64 board binding
+
+One emulated Cortex-A57 starts at EL1. The reviewed linker places the kernel
+at 0x40080000. Text, constants and writable bytes have independent page
+permissions. The stacks end at 0x40920000 and 0x40960000. From 0x41000000
+four private 8 MiB allocations hold page tables, ELF pages, user stacks
+and guarded exception stacks. No EL0 identity alias exists. The foreground
+alone sees 640×480 XRGB8888 from 0x45000000 via its fixed virtual display
+mapping. Before enabling stage 1, fw_cfg receives a single constant RAMFB
+configuration. No application controls a DMA address.
+
+The EL1 vector table saves x0–30, SP, PC, NZCV, FP state, TLS and all SIMD
+registers before Rust runs. Lower-EL SVC and GICv2 physical timer PPI 30
+enter with IRQ masked. Every switch flushes non-ASID translations. Unknown
+kernel vectors use a separate emergency stack. Reject wrong EL, invalid
+stack alignment, execution outside the image and W+X pages. A deliberate
+read above one worker stack must raise a lower-EL translation fault and the
+other two workers have to obtain a hardware tick and process fresh IPC.
+No general board discovery or permission to flash a device follows.

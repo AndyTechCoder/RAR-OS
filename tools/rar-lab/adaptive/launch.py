@@ -25,7 +25,7 @@ def profile(arch):
                 "-device", "VGA", "-drive",
                 "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE.fd",
                 "-drive", "if=pflash,format=raw,file=/tmp/vars.fd",
-                "-drive", "if=ide,format=raw,snapshot=on,file=/tmp/input.bin,media=disk",
+                "-drive", "if=ide,format=raw,file=/tmp/boot.bin,media=disk",
                 *common, "-device", "isa-ide,id=ide-data,iobase=496,iobase2=1014,irq=14",
                 "-device", "ide-hd,drive=data,bus=ide-data.0,unit=0,serial=RAR-LAB-DATA-01"]
     raise ValueError("unsupported machine")
@@ -69,6 +69,7 @@ def capture(frame):
 
 def boot(arch, scenario, nonce, episode):
     if arch == "x86_64":
+        shutil.copyfile("/tmp/input.bin", "/tmp/boot.bin")
         shutil.copyfile("/usr/share/OVMF/OVMF_VARS.fd", "/tmp/vars.fd")
     args = profile(arch)
     # A guest can only solicit the next fixed lab event, once and in order.
