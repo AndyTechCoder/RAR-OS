@@ -17,10 +17,13 @@ compile_error!("Modern compile-only fixture requires Modern and forbids UEFI");
 compile_error!("rar_modern requires rar_platform");
 #[cfg(all(rar_modern,rar_desktop))]
 compile_error!("Modern and Desktop compositions are mutually exclusive");
+#[cfg(all(rar_adaptive,any(rar_node,rar_modern,rar_desktop,not(rar_platform))))]
+compile_error!("Adaptive requires its own Platform composition");
 #[cfg(rar_platform)]
+#[cfg_attr(rar_adaptive,path="../adaptive/x86.rs")]
 #[cfg_attr(rar_modern,path="../modern/main.rs")]
 #[cfg_attr(all(rar_desktop,not(rar_modern)),path="../desktop/main.rs")]
-#[cfg_attr(not(any(rar_desktop,rar_modern)),path="../platform/main.rs")]
+#[cfg_attr(not(any(rar_desktop,rar_modern,rar_adaptive)),path="../platform/main.rs")]
 mod platform;
 use core::{arch::{asm,naked_asm}, panic::PanicInfo, sync::atomic::{AtomicUsize,Ordering}};
 

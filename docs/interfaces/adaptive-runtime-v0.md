@@ -1,0 +1,58 @@
+# Adaptive lab v0 • private, experimental
+
+The lab runs a RAR application built from the same sources for ARM64 and x86-64.
+The application is fixed at build time inside the immutable lab image. It has
+no installer, persistent grants, dynamic linking or stable binary promises.
+It cannot select an entry point, role, driver or hardware address at runtime.
+The synthetic firmware profile is a separate development boot path. Do not
+upgrade an M5 installation with it or use it for production data.
+
+## Mapping and entry
+
+Load ELF64 little-endian ET_EXEC for machine 183 or 62 respectively. At most
+eight program headers. Page-aligned, nonoverlapping readable PT_LOAD segments
+within [4,6) MiB, W^X, zeroed tails. Reject unknown execution requirements,
+interpreters, dynamic linking and executable stacks. Entry must be in file-backed
+RX code. Private stack [10,13) MiB, unmapped guards, no writable image aliases.
+Only the trusted presentation task receives the fixed 16 MiB virtual framebuffer
+base. Role 0 owns synthetic input/output and display, role 1 is an isolated
+worker, role 2 is a deliberate isolation fault, role 3 is a second isolated
+worker. Registers start empty except for the entry argument, return state
+and stacks. The entry argument is the slot index. ELF is only an internal
+static linker container here. Native software uses RAR calls.
+
+## Traps
+
+ARM64 SVC 0 uses x8 as operation, x0 and x1 as arguments and x0 for result.
+x86-64 int 0x80 uses RAX, RDI, RSI and RAX respectively. All values are
+unsigned 64-bit. Results MAX, MAX-1 and MAX-2 mean denied, try later and dead
+respectively. Calls are nonblocking. Yield is voluntary. A hardware timer
+preempts independently. The kernel stamps the caller from the current task.
+No arbitrary user pointers cross the trap boundary.
+
+| Number | Operation | Limits |
+| --- | --- | --- |
+| 0 | Yield | Choose next live task |
+| 1 | Ticks | Read monotonic scheduling ticks |
+| 2 | Send | Peer slot, 32-bit value. Four entries per directed channel |
+| 3 | Receive | Peer slot. FIFO with implicit authenticated sender |
+| 4 | Input | Role 0 only, one UART byte |
+| 5 | Output | Role 0 only, one printable ASCII byte or LF, 4 KiB total |
+| 6 | Display | Role 0 only, pitch in pixels and format in upper 32 bits |
+| 7 | Status | Role 0 only, live task mask |
+| 8 | Preemptions | Own delivered hardware timer count |
+| 9 | Exit | Permanently revoke this task |
+
+Only the fixed pairs 0↔1 and 0↔3 have channels. No handle survives task
+death. Slots cannot be reused in this profile. Queues are scrubbed on exit.
+No service may obtain additional permissions by changing its visible profile.
+
+## Boot and failure
+
+Read eight challenge digits and LF after RAR-LAB:READY. Exercise IPC, denial,
+timer delivery, protected execution and fault containment before completion.
+Only the lab shell can send transcript bytes. User faults retire the offending
+task. A kernel fault or inconsistent trap frame stops the run. A stopped
+shell cannot complete a journey. Reboot starts with fresh mappings. Use
+[the adaptive lab](../../tools/rar-lab/adaptive/README.md) for reproduction.
+This profile does not replace signed update, repair or M5 regression tests.

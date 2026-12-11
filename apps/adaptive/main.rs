@@ -1,0 +1,78 @@
+//! Same native RAR application source on both virtual boards.
+#![no_std]
+#![no_main]
+#![deny(unsafe_op_in_unsafe_fn)]
+#[path="../../core/desktop/memory.rs"] mod memory;
+#[path="../../sdk/adaptive/native.rs"] mod native;
+use native::{abi::*,call,exit,line,read,ticks,yield_now};
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo)->! {
+    line(b"RAR-PANIC:USER");
+    exit()
+}
+
+fn worker(id:u64)->! {
+    // All workers must be unable to name the display or consume shell input.
+    assert_eq!(call(DISPLAY,0,0),DENIED);
+    assert_eq!(call(INPUT,0,0),DENIED);
+    assert_eq!(call(SEND,2,0),DENIED);
+    if id==2 {
+        // Deliberately read the exclusive, unmapped stack guard. An instruction
+        // in assembly avoids asserting that this is a valid Rust pointer.
+        #[cfg(target_arch="aarch64")]
+        unsafe{core::arch::asm!("ldr xzr, [{addr}]",addr=in(reg)TOP);}
+        #[cfg(target_arch="x86_64")]
+        unsafe{core::arch::asm!("mov rax, [{}]",in(reg)TOP,out("rax")_);}
+        loop {core::hint::spin_loop();}
+    }
+    // A compute-bound worker has to be interrupted at least once.
+    while call(PREEMPTIONS,0,0)==0 {core::hint::spin_loop();}
+    let mut count=0;
+    loop {
+        if let Ok(value)=u32::try_from(call(RECV,0,0)){
+            let answer=value.rotate_left(id as u32)^0x52415200;
+            assert_eq!(call(SEND,0,answer.into()),0);
+            count+=1;
+            if count==2 {exit();}
+        }
+        yield_now();
+    }
+}
+
+fn probe(id:u64, value:u32) {
+    assert_eq!(call(SEND,id,value.into()),0);
+    let deadline=ticks()+250;
+    loop {
+        let result=call(RECV,id,0);
+        if result!=RETRY {
+            assert_eq!(result,(value.rotate_left(id as u32)^0x52415200) as u64);
+            return
+        }
+        assert!(ticks()<deadline);
+        yield_now();
+    }
+}
+
+#[unsafe(no_mangle)]
+#[unsafe(link_section=".entry")]
+pub extern "C" fn _start(id:u64)->! {
+    if id!=0 {worker(id);}
+    line(b"RAR-LAB:READY");
+    let deadline=ticks()+1000;
+    let mut text=*b"RAR-CHALLENGE:00000000";
+    for b in &mut text[14..] {
+        *b=read(deadline).unwrap();
+        assert!(b.is_ascii_hexdigit());
+    }
+    assert_eq!(read(deadline),Some(b'\n'));
+    let value=u32::from_str_radix(core::str::from_utf8(&text[14..]).unwrap(),16).unwrap();
+    probe(1,value);
+    probe(3,!value);
+    assert_eq!(call(LIVE,0,0),0b1011);
+    assert_eq!(call(SEND,2,0),DENIED);
+    line(&text);
+    line(b"RAR-APP:IPC-OK");
+    line(b"RAR-LAB:COMPLETE");
+    exit()
+}

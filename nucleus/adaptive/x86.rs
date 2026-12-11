@@ -1,0 +1,164 @@
+//! Reuse the Foundation UEFI adapter, paging and Platform ring transition.
+//! Single CPU. Kernel code runs with interrupts masked at every task switch.
+#[path="../platform/arch.rs"] mod arch;
+#[path="../platform/display.rs"] pub(crate) mod display;
+#[allow(dead_code)]
+#[path="../platform/model.rs"] mod model;
+mod shared;
+
+use crate::{boot, fatal, input, model::Mapping, out, paging::Tables, record};
+use core::{arch::asm, mem, ptr};
+use shared::{abi::*, elf::{self, PAGE, BASE}, *};
+
+#[repr(C)]
+#[derive(Clone,Copy)]
+pub struct BootHardware {
+    pub image_base:u64, pub image_size:u64, pub framebuffer:u64,
+    pub framebuffer_bytes:u64, pub pitch:u64, pub format:u64,
+}
+
+impl BootHardware {
+    pub const EMPTY:Self=Self{image_base:0,image_size:0,framebuffer:0,framebuffer_bytes:0,pitch:0,format:0};
+}
+
+impl Board for BootHardware {
+    fn input(&mut self)->Option<u8> {
+        // SAFETY: reviewed q35 COM1 receive status and data ports only.
+        unsafe { if input(0x3fd)&1==0 {None} else {Some(input(0x3f8))} }
+    }
+    fn output(&mut self, value:u8) {
+        for _ in 0..100_000 {
+            // SAFETY: UART transmit only and a strict per-image byte budget.
+            if unsafe{input(0x3fd)}&0x20!=0 {unsafe{out(0x3f8,value)};return;}
+        }
+        fatal("RAR-PANIC:UART")
+    }
+    fn display(&self)->u64 { self.pitch | self.format<<32 }
+}
+
+const POOL:u64=0x400000;
+const SAVE:u64=720;
+static PROGRAM:&[u8]=include_bytes!("/tmp/application.elf");
+struct Runtime {
+    pool:u64, cpu:Scheduler, image:elf::Image, io:BootHardware,
+}
+
+static mut STATE:Option<Runtime>=None;
+
+fn mapping(v:u64,p:u64,len:u64,writable:bool,executable:bool)->Mapping {
+    Mapping{virtual_start:v,physical_start:p,pages:len.div_ceil(PAGE),writable,executable}
+}
+
+fn root(pool:u64,id:usize)->u64 { pool+id as u64*STRIDE }
+
+/// Only invoked for the fixed, zeroed Foundation arena. User memory is never
+/// identity mapped in the final roots. Kernel stack ranges exclude both guards.
+unsafe fn prepare(info:&boot::BootInfo, image:&elf::Image, id:usize) {
+    let hw=info.platform;
+    let pool=info.arena+POOL;
+    let base=root(pool,id);
+    let mut tables=unsafe{Tables::new(base)};
+    // All tasks use identical supervisor-only mappings while CR3 changes.
+    for i in 0..TASKS {
+        let v=root(pool,i)+KERNEL_STACK;
+        let size=KERNEL_TOP-KERNEL_STACK;
+        unsafe{tables.map(mapping(v,v,size,true,false),v,v+size)}
+            .unwrap_or_else(|_| fatal("RAR-PANIC:RSP0"));
+    }
+    for (lo,hi) in [(boot::STACK_GUARD+PAGE,boot::STACK_TOP),(0x161000,boot::EMERGENCY_TOP)] {
+        let v=info.arena+lo;
+        unsafe{tables.map(mapping(v,v,hi-lo,true,false),v,info.arena+hi)}
+            .unwrap_or_else(|_| fatal("RAR-PANIC:KERNEL-STACK"));
+    }
+    unsafe{boot::map_image(&mut tables,hw.image_base,hw.image_size);}
+    for s in image.segments() {
+        let dst=base+IMAGE+(s.start-BASE);
+        // SAFETY: validated nonoverlapping file slices fit the private 2 MiB
+        // area. No user root is active and the initial arena is zeroed.
+        unsafe{ptr::copy_nonoverlapping(PROGRAM.as_ptr().add(s.offset),dst as *mut u8,s.size);
+            tables.map_user(mapping(s.start,dst,s.end-s.start,s.write,s.execute),
+                            base+IMAGE,base+USER_STACK,false)}
+            .unwrap_or_else(|_| fatal("RAR-PANIC:ELF-MAP"));
+    }
+    let stack=base+USER_STACK;
+    unsafe{tables.map_user(mapping(STACK,stack,TOP-STACK,true,false),stack,stack+TOP-STACK,false)}
+        .unwrap_or_else(|_| fatal("RAR-PANIC:STACK-MAP"));
+    if id==0 {
+        unsafe{tables.map_user(mapping(FRAMEBUFFER,hw.framebuffer,hw.framebuffer_bytes,true,false),
+                               hw.framebuffer,hw.framebuffer+hw.framebuffer_bytes,true)}
+            .unwrap_or_else(|_|fatal("RAR-PANIC:DISPLAY-MAP"));
+    }
+    // Empty FXSAVE, SysV entry alignment and a synthetic zero return address.
+    let saved=base+KERNEL_TOP-SAVE;
+    unsafe {
+        (saved as *mut u16).write(0x37f);
+        ((saved+24) as *mut u32).write(0x1f80);
+        ((saved+512) as *mut arch::Trap).write(arch::Trap{rip:image.entry,rdi:id as u64,
+            rsp:TOP-8,..arch::Trap::EMPTY});
+    }
+}
+
+/// SAFETY: single invocation after successful UEFI exit and timer self-test.
+pub unsafe fn start(info:&boot::BootInfo)->! {
+    if info.arena<0x2000000 || info.platform.image_base<0x2000000 ||
+        mem::size_of::<arch::Trap>()!=208 || POOL+STRIDE*TASKS as u64>boot::ARENA_PAGES as u64*PAGE {
+        fatal("RAR-PANIC:LAYOUT");
+    }
+    let image=elf::parse(PROGRAM,62).unwrap_or_else(|_|fatal("RAR-PANIC:ELF"));
+    let pool=info.arena+POOL;
+    let mut bootstrap=unsafe{Tables::resume(info.arena,info.table_used)};
+    for id in 0..TASKS {
+        unsafe{prepare(info,&image,id);}
+        for offset in (IMAGE..USER_STACK+TOP-STACK).step_by(PAGE as usize) {
+            unsafe{bootstrap.unmap(root(pool,id)+offset)}
+                .unwrap_or_else(|_|fatal("RAR-PANIC:RETIRE"));
+        }
+    }
+    // No bootstrap writable executable aliases remain. Never re-enter it.
+    unsafe{
+        ptr::addr_of_mut!(STATE).write(Some(Runtime{pool,cpu:Scheduler::new(),image,io:info.platform}));
+        arch::install(info.arena);
+    }
+    record("RAR-ADAPTIVE:X86-64");
+    unsafe{arch::activate(pool,pool+KERNEL_TOP); arch::first(pool+KERNEL_TOP-SAVE)}
+}
+
+/// Called only by the existing IF=0 Platform interrupt entry. RSP0 is fixed per
+/// slot and no kernel state reference is live across the final assembly return.
+pub extern "sysv64" fn trap(frame:*mut arch::Trap,saved:u64)->u64 {
+    let r=unsafe{(&mut *ptr::addr_of_mut!(STATE)).as_mut().unwrap()};
+    let id=r.cpu.current;
+    let top=root(r.pool,id)+KERNEL_TOP;
+    if saved!=top-SAVE || frame as u64!=saved+512 {fatal("RAR-PANIC:TRAP-STACK");}
+    let f=unsafe{&mut *frame};
+    if f.cs!=0x1b || f.ss!=0x23 {fatal("RAR-PANIC:TRAP-ORIGIN");}
+    let mut reschedule=true;
+    match f.vector {
+        32 => { unsafe{out(0x20,0x20);} r.cpu.interrupt(); }
+        128 => {
+            reschedule=matches!(f.rax,YIELD|EXIT);
+            f.rax=r.cpu.call(f.rax,f.rdi,f.rsi,&mut r.io);
+        }
+        2|8|18 => fatal("RAR-PANIC:CPU"),
+        0..=31 => {
+            let address:u64;
+            unsafe {asm!("mov {},cr2",out(reg)address,options(nostack));}
+            if id==2 && f.vector==14 && f.error==4 && address==TOP {
+                record("RAR-ISOLATION:STACK-GUARD");
+            } else {record("RAR-PANIC:APP-FAULT");}
+            r.cpu.retire();
+        }
+        _ => fatal("RAR-PANIC:VECTOR"),
+    }
+    if !r.image.executable(f.rip) || !(STACK..=TOP).contains(&f.rsp) ||
+        [f.ds,f.es,f.fs,f.gs].iter().any(|s| !matches!(s,0|0x1b|0x23)) {
+        r.cpu.retire();
+        reschedule=true;
+    }
+    f.flags=(f.flags&0xcd5)|0x202;
+    if !reschedule {return saved;}
+    let next=r.cpu.next().unwrap_or_else(||fatal("RAR-PANIC:NO-RUNNABLE"));
+    let base=root(r.pool,next);
+    unsafe{arch::activate(base,base+KERNEL_TOP);}
+    base+KERNEL_TOP-SAVE
+}
