@@ -58,6 +58,8 @@ fn probe(id:u64, value:u32) {
 #[unsafe(link_section=".entry")]
 pub extern "C" fn _start(id:u64)->! {
     if id!=0 {worker(id);}
+    let start=ticks();
+    while call(LIVE,0,0)&4!=0 {assert!(ticks()-start<250);yield_now();}
     line(b"RAR-LAB:READY");
     let deadline=ticks()+1000;
     let mut text=*b"RAR-CHALLENGE:00000000";
@@ -66,6 +68,7 @@ pub extern "C" fn _start(id:u64)->! {
         assert!(b.is_ascii_hexdigit());
     }
     assert_eq!(read(deadline),Some(b'\n'));
+    assert_eq!(read(deadline),Some(b'B'));
     let value=u32::from_str_radix(core::str::from_utf8(&text[14..]).unwrap(),16).unwrap();
     probe(1,value);
     probe(3,!value);

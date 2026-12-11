@@ -62,3 +62,7 @@ end symbols so the ARM mapping adapter can enforce distinct EL1 permissions.
 The challenge LF is followed by B (boot), W (workspace), P (persist) or
 R (read back). A boot-only client may finish after the challenge. No mode
 may add authority.
+
+Boot acceptance requires an independently checked STACK-GUARD event before
+READY, one echoed random challenge, IPC-OK and COMPLETE in order. Reading the
+mode is mandatory for the mode-aware application. Unknown modes fail closed.
