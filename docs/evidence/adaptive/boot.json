@@ -1,0 +1,80 @@
+[
+  {
+    "source": "dcbe2b1198387cc7e121e6c8b7ff4d5f37b82ae5",
+    "controller": "dcbe2b1198387cc7e121e6c8b7ff4d5f37b82ae5",
+    "arch": "arm64",
+    "scenario": "boot",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "856f91d1ab6cf53b63d6bf81361bfbae1310d0602fef72575ca9f433d5b9c695",
+    "build_count": 2,
+    "launch_sha256": "b9ffc4dd7de79f8cb6e0d23c0f6469a049d7b0d0a5ebe3c0ffdae5e4969a2408",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:c06fb12d",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          223,
+          225
+        ],
+        "disk": "2daeb1f36095b44b318410b3f4e8b5d989dcc7bb023d1426c492dab0a3053e74",
+        "serial_sha256": "c6c6062a587ea769321b4f3ba2f612da5387ca1c24ccffa9b5e49473f3728f6d",
+        "status": 0,
+        "frames": []
+      }
+    ]
+  },
+  {
+    "source": "dcbe2b1198387cc7e121e6c8b7ff4d5f37b82ae5",
+    "controller": "dcbe2b1198387cc7e121e6c8b7ff4d5f37b82ae5",
+    "arch": "x86_64",
+    "scenario": "boot",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "0a33306690ed8b7f8e7e2af9fb6ba4c7ecdf648ef7330984625dcea3013d6eb2",
+    "build_count": 2,
+    "launch_sha256": "692a6aa9b215c0012428a09c312f606b4fc1bc751a6d25d506568d465e41237a",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:211443e9",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3854,
+          3856
+        ],
+        "disk": "2daeb1f36095b44b318410b3f4e8b5d989dcc7bb023d1426c492dab0a3053e74",
+        "serial_sha256": "d473cf54184dc4aa130701c30fa780e430fba1c95db44a8fd80a757e673dd1f2",
+        "status": 0,
+        "frames": []
+      }
+    ]
+  }
+]

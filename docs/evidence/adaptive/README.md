@@ -1,0 +1,39 @@
+# Branch validation ledger
+
+The [scope](../../tasks/adaptive-m6-m9.md) defines acceptance. No release or
+physical-device claim. Each JSON file records an observation at an exact source
+and controller. Later revisions must demonstrate retained behavior again.
+
+## ARM64 and x86 boot
+
+[Boot transcripts and hashes](boot.json) at dcbe2b1198387cc7e121e6c8b7ff4d5f37b82ae5.
+The independent read-only reviewer checked the fixed controller and successive
+changes through this commit before guest execution. Controller file SHA-256
+59300bc93cc1a118387451932f794f2525eeaf565db4ba6068c6fce62b86bde9.
+Use the [external bootstrap](../../../tools/rar-lab/adaptive/README.md) with
+that pin for controller and source, architecture arm64 then x86_64 and
+scenario boot. Recheck both run directories with
+`python3 -I -B tools/rar-lab/adaptive/verify.py <arm-dir> <x86-dir>`.
+
+Both builds per machine matched byte for byte. One guard fault occurred
+before the shell read the fresh challenge. Both workers had to observe an
+interrupt and return different transformations of that input through kernel
+mailboxes. Readiness from emulator launch took 223 ms on ARM64 and 3854 ms
+on x86 including OVMF. Single observations with different firmware paths
+cannot establish relative speed or a production latency budget.
+
+At 50e7bfc the x86 boot test stopped before firmware because QEMU requested a
+temporary image in read-only /var/tmp. The reviewed dcbe2b1 launcher instead
+copies to disposable /tmp. No exposure of host storage or writable root.
+Full transient compiler logs, boot bytes, serial and runner metadata remain
+in the disposable cloud workspace. The committed records contain the
+verified summaries. They are separate from release archives.
+
+## Host regression checks
+
+The network-disabled pinned Rust 1.95 image ran four adaptive loader/scheduler
+tests, 26 crypto tests, 16 Expansion tests and 115 Modern service tests.
+The new adaptive services suite also exercises directory graph validation,
+1,000 deterministic edits, stale writes, wrong keys, damaged sectors, and
+every write prefix of a multi-sector update with flush failures. These test
+Rust logic with a memory-backed device. They do not prove guest disk behavior.

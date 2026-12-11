@@ -1,0 +1,58 @@
+# Adaptive workspace and private volumes • v0
+
+Only for synthetic workspace data in the experimental cloud lab. No existing
+M4/M5 disk or key is an input. An owner is a trusted service binding, never
+a pathname or an app-provided integer. The native shell's Files, Notes and
+Terminal share one workspace. Untrusted compatibility programs have no implicit
+access to it. Do not mount unknown or damaged media as empty. A new volume
+requires a specific initialization request on a fresh lab disk.
+
+## Tree
+
+A little-endian byte string starts with RARTREE0, the next unique u32 ID and
+u32 record count. ID zero names the implicit root directory. Up to 128 records
+in strictly increasing ID order follow. Each has u32 ID, parent ID, revision,
+payload size, one byte of flags (bit 0 directory, bit 1 in trash), one byte
+of name size and a 62-byte UTF-8 name field padded with zeros. Payload follows
+immediately. Directories have no payload. File bodies are limited to 256 KiB
+and the entire encoding to 1 MiB. No control characters, empty names, slashes,
+backslashes, whitespace at either end, dot paths, directional overrides or
+duplicate live sibling names. Comparison is byte exact. IDs never recur.
+Opening a reader verifies lengths, all parent chains and sibling constraints.
+
+Files and directories use the same atomic move and rename operation. Directory
+moves must preserve acyclicity. Trashing an ancestor hides its subtree without
+discarding descendants. Restore needs a live parent and a free name. Purge is
+an explicit, separate action for an individually trashed leaf. A stale writer
+must present the expected file revision or fail without changing content.
+Capacity and revision exhaustion preserve the prior state. The writer owns
+exclusive access until the snapshot is committed. A migration would require a
+new identifier, a separate destination, verified readback and preserved rollback.
+
+## Commit protocol
+
+An 8 MiB disposable virtual block device provides 16384 sectors of 512 bytes.
+It has two independent banks at sector 0 and 8192. Only initialize explicitly
+provisioned blank media. Never interpret absence of a good header as authority
+to initialize. The key and unique write identifier come from the trusted owner
+of the workspace. In the lab both are public test inputs. A production key
+manager, rollback counters and secure randomness are outside this format.
+
+A bank starts with one header. Bytes 0–7 are RARVOL00, 8–15 the positive
+little-endian generation (odd bank 0, even bank 1), 16–23 a nonzero write ID,
+24–27 the size of the tree, 28–31 reserved zero, 32–63 the SHA-256 of the
+tree. Bytes 64–79 are a ChaCha20-Poly1305 tag over the 64-byte header as
+associated data with an empty body. Remaining bytes are zero. Nonces concatenate
+the 8-byte write ID and little-endian u32 sector index within the bank, zero
+for the header. Each subsequent sector authenticates the same associated data
+and holds 496 encrypted bytes followed by a 16-byte tag. Require canonical zero
+padding. Never reuse a write ID under the same key, even following failed IO.
+
+Validate the tree before installing it. Invalidate the inactive header and
+flush, then write the encrypted sectors and flush, then commit the header,
+flush and read back. An error after starting the transaction freezes writes
+until remount. A reader verifies both bank identities and the newest complete
+tree. Corruption leaves the previous intact snapshot available read-only, or
+an explicit error if neither survives. No merge or automatic repair. Old
+plaintext does not enter other owners' workspaces. Migration requires an
+independent signed reader and write to another volume.
