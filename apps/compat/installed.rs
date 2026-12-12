@@ -85,6 +85,8 @@ pub fn fetch<'a>(
         Item::PostPreview => (artifact!("postcard2"), None),
         Item::Divide => (artifact!("divide"), None),
         Item::Journal => application!("journal", s.cpu),
+        Item::Packing => application!("pack", s.cpu),
+        Item::PackingUpdate => application!("pack2", s.cpu),
         Item::Sum => application!("sum", s.cpu),
         Item::SumUpdate => application!("sum2", s.cpu),
         Item::Family => application!("family", s.cpu),

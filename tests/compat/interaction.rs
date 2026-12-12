@@ -863,7 +863,10 @@ fn expiry_or_loss_of_one_grant_drops_a_panel_and_an_unsaved_activity() {
                         .catalog()
                         .revoke(command.invocation, Rights::DOCUMENT)
                         .unwrap();
-                    assert_eq!(d.client.refresh(&mut d.buffer).err(), Some(Error::Revoked));
+                    // A private snapshot cannot be taken back from a live worker.
+                    // Its invocation is already stale before the next shell tick.
+                    assert!(d.client.portal.catalog().invocation().is_none());
+                    assert_eq!(d.client.refresh(&mut d.buffer).err(), Some(Error::Stale));
                 }
                 _ => d.client.portal.catalog().account(2).unwrap(),
             }

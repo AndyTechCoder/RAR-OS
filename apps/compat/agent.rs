@@ -6,7 +6,7 @@ use super::{
         Error, Result, Rights, Text, android,
         bridge::{Bridge, Fix, Opening, Release, Route},
         linux,
-        protocol::{Action, Channel, Console, Message, Start, State, Stats},
+        protocol::{Action, Channel, Console, Item, Message, Start, State, Stats},
         signature::Publisher,
         storage::Files,
         view::{Event, Orientation, Phase},
@@ -265,6 +265,20 @@ impl<C: Channel> Agent<'_, C> {
                 frame: t.frame(),
             };
             let action = self.next(&Message::Terminal(frame, stats), invocation, epoch)?;
+            // The Packing List client consumes a complete response before
+            // each new command. Reflow and resume retain that exact response.
+            if matches!(start.item, Item::Packing | Item::PackingUpdate)
+                && matches!(action, Action::Keys(_) | Action::Eof)
+            {
+                if state != State::Input {
+                    return Err(Error::State);
+                }
+                let mut out = [0; 2048];
+                p.drain(false, &mut out);
+                p.drain(true, &mut out);
+                out.fill(0);
+                core::hint::black_box(out);
+            }
             match action {
                 Action::Keys(text) => p.input(text.as_bytes())?,
                 Action::Eof => p.eof()?,

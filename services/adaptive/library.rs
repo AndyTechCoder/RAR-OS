@@ -32,6 +32,27 @@ pub fn lookout(choice: Choice) -> bool {
     };
     review(s) == Ok(choice)
 }
+/// An identical transcript from another program remains inert terminal text.
+pub fn packing(choice: Choice) -> bool {
+    if choice.release.name.as_str() != "org.example.packing" {
+        return false;
+    }
+    let item = match choice.release.version {
+        1 => Item::Packing,
+        2 => Item::PackingUpdate,
+        _ => return false,
+    };
+    review(Start {
+        item,
+        cpu: choice.release.cpu,
+        preference: if choice.route == Route::Direct {
+            Preference::Direct
+        } else {
+            Preference::Automatic
+        },
+    }) == Ok(choice)
+}
+
 pub fn multiple(choice: Choice) -> bool {
     choice.release.origin == Origin::Android
         && matches!(
@@ -185,6 +206,44 @@ pub fn review(s: Start) -> Result<Choice> {
                 0x9d, 0xed, 0x6a, 0x8b,
             ],
             Some(Unsupported::ProgressIndicator),
+        ),
+        Item::Packing => (
+            Origin::Linux,
+            "org.example.packing",
+            1,
+            3,
+            match s.cpu {
+                Cpu::X64 => [
+                    0xf9, 0xbf, 0x58, 0x38, 0x08, 0xd5, 0xce, 0x36, 0xce, 0xd1, 0xbd, 0x3f, 0xdd,
+                    0xdf, 0x2a, 0x33, 0x32, 0xec, 0xc2, 0xc5, 0x62, 0xe4, 0x8b, 0xee, 0x7e, 0x79,
+                    0x2c, 0x05, 0x5a, 0xa4, 0xd5, 0x84,
+                ],
+                Cpu::Arm64 => [
+                    0x7f, 0x51, 0xdf, 0xc9, 0x50, 0x92, 0xb8, 0xe8, 0xc6, 0x7b, 0xbc, 0x8b, 0x86,
+                    0x8a, 0xd7, 0x75, 0x26, 0x81, 0xff, 0x51, 0x78, 0xd4, 0x6b, 0x7c, 0xeb, 0xeb,
+                    0xec, 0x31, 0x49, 0xc7, 0x65, 0x3a,
+                ],
+            },
+            None,
+        ),
+        Item::PackingUpdate => (
+            Origin::Linux,
+            "org.example.packing",
+            2,
+            3,
+            match s.cpu {
+                Cpu::X64 => [
+                    0xb8, 0xda, 0xa3, 0xf7, 0x4b, 0x0a, 0xd6, 0xe6, 0x69, 0x64, 0xc2, 0x62, 0xb4,
+                    0x3a, 0x75, 0xb7, 0xd2, 0x19, 0xcb, 0x75, 0xa2, 0x90, 0xeb, 0xb5, 0xd1, 0xb8,
+                    0x17, 0x74, 0xbc, 0xef, 0x88, 0xff,
+                ],
+                Cpu::Arm64 => [
+                    0x05, 0x7f, 0x50, 0xad, 0xe6, 0xe9, 0xbb, 0xad, 0x72, 0x7d, 0xa8, 0x0a, 0x36,
+                    0x24, 0x1f, 0x7f, 0x88, 0x5c, 0x8f, 0x35, 0xaa, 0xa9, 0x42, 0xad, 0x85, 0x87,
+                    0x4e, 0x8a, 0xbd, 0x99, 0xb0, 0xf1,
+                ],
+            },
+            None,
         ),
         Item::Sum => (
             Origin::Linux,

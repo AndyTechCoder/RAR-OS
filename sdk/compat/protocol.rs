@@ -40,12 +40,15 @@ pub enum Item {
     PostPreview,
     CardSend,
     Lookout,
+    Packing,
+    PackingUpdate,
 }
 impl Item {
     pub const fn upgrade(self) -> Option<Self> {
         match self {
             Self::Trail => Some(Self::Update),
             Self::Sum => Some(Self::SumUpdate),
+            Self::Packing => Some(Self::PackingUpdate),
             Self::Waypoints => Some(Self::WayUpdate),
             Self::WayUpdate => Some(Self::WayProgress),
             Self::Postcard => Some(Self::PostPreview),
@@ -181,6 +184,8 @@ const ITEMS: &[Item] = &[
     Item::PostPreview,
     Item::CardSend,
     Item::Lookout,
+    Item::Packing,
+    Item::PackingUpdate,
 ];
 const LISTS: &[LocationList] = &[
     LocationList::Coarse,

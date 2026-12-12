@@ -451,7 +451,12 @@ impl<S: Store> Catalog<S> {
         } else {
             rights
         };
-        if rights.allows(Rights::VIEW) {
+        // A worker may already hold plaintext from its private snapshot.
+        // Retire the lease on withdrawal, including when suspended. Merely
+        // denying subsequent file calls would leave cached output visible.
+        if rights.allows(Rights::VIEW)
+            || rights.allows(Rights::DOCUMENT) && app.ceiling.allows(Rights::DOCUMENT)
+        {
             self.close(id);
             return Ok(());
         }
@@ -483,7 +488,20 @@ impl<S: Store> Catalog<S> {
 }
 
 impl<S: Store> Catalog<S> {
-    fn activate(&mut self, pending: Pending) -> Result<Opening> {
+    /// A trusted shell may validate its registered document schema against
+    /// the actual record before advancing the installation floor. The callback
+    /// runs locally, never in the guest program or across the mailbox.
+    pub(crate) fn open_checked(
+        &mut self,
+        release: &Release,
+        route: Route,
+        prepare: impl FnOnce(Choice, &Files, Rights) -> Result<()>,
+    ) -> Result<Opening> {
+        self.ready()?;
+        let pending = self.pending.take().ok_or(Error::Denied)?;
+        if *release != pending.selection.release || route != pending.selection.route {
+            return Err(Error::Policy);
+        }
         let Pending {
             selection,
             consent,
@@ -536,6 +554,11 @@ impl<S: Store> Catalog<S> {
                 (Some(old), retain, old.until)
             }
         };
+        prepare(selection, &files, rights)?;
+        self.ready()?;
+        if self.now >= until {
+            return Err(Error::Revoked);
+        }
         let (revision, record) = if app.version == version {
             (revision, hash.ok_or(Error::Integrity)?)
         } else {
@@ -638,12 +661,7 @@ impl<S: Store> Catalog<S> {
 
 impl<S: Store> Bridge for Catalog<S> {
     fn open(&mut self, release: &Release, route: Route) -> Result<Opening> {
-        self.ready()?;
-        let pending = self.pending.take().ok_or(Error::Denied)?;
-        if *release != pending.selection.release || route != pending.selection.route {
-            return Err(Error::Policy);
-        }
-        self.activate(pending)
+        self.open_checked(release, route, |_, _, _| Ok(()))
     }
     fn check(&mut self, id: u64, rights: Rights) -> Result<()> {
         let app = self.current(id)?;

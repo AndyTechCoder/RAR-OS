@@ -41,6 +41,8 @@ fn code(item: Item, r: Route) -> Result<u8> {
         Item::Family => b'F',
         Item::Sum => b'S',
         Item::SumUpdate => b'H',
+        Item::Packing => b'I',
+        Item::PackingUpdate => b'O',
         Item::Waypoints => b'W',
         Item::WayUpdate => b'Y',
         Item::WayProgress => b'V',

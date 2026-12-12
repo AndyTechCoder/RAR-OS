@@ -727,3 +727,6 @@ fn worker_waits_for_exact_shutdown_release() {
 
 #[path = "locations.rs"]
 mod locations;
+
+#[path = "packing_wire.rs"]
+mod packing_wire;

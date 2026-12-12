@@ -20,6 +20,8 @@ const EXCHANGES: usize = 512;
 mod card;
 #[path = "lookout.rs"]
 mod lookout;
+#[path = "packing.rs"]
+pub mod packing;
 #[path = "trip.rs"]
 mod trip;
 
@@ -29,11 +31,35 @@ enum Checkpoint {
     Trip(trip::Editor),
     Card(card::Editor),
     Lookout(lookout::Observer),
+    Packing(packing::Monitor),
 }
 impl Checkpoint {
-    fn load(choice: Choice, files: &super::contract::storage::Files) -> Result<Option<Self>> {
+    fn prepare(
+        choice: Choice,
+        files: &super::contract::storage::Files,
+        rights: Rights,
+    ) -> Result<Option<Self>> {
+        if !rights.allows(Rights::DOCUMENT) && !files.is_empty() {
+            // Check the private shape locally even on a view-only upgrade.
+            // Never retain its data in the denied invocation's monitor.
+            drop(Self::load(choice, files, choice.release.request)?);
+            return Self::load(choice, &super::contract::storage::Files::EMPTY, rights);
+        }
+        Self::load(choice, files, rights)
+    }
+    fn load(
+        choice: Choice,
+        files: &super::contract::storage::Files,
+        ceiling: Rights,
+    ) -> Result<Option<Self>> {
         let r = choice.release;
-        if library::lookout(choice) {
+        if library::packing(choice) {
+            Ok(Some(Self::Packing(packing::Monitor::load(
+                r.version,
+                ceiling.allows(Rights::DOCUMENT),
+                files,
+            )?)))
+        } else if library::lookout(choice) {
             Ok(Some(Self::Lookout(lookout::Observer::new()?)))
         } else if library::multiple(choice) {
             Ok(Some(Self::Trip(trip::Editor::load(
@@ -51,6 +77,7 @@ impl Checkpoint {
         match self {
             Self::Trip(editor) => editor.dirty(),
             Self::Card(editor) => editor.dirty(),
+            Self::Packing(_) => false,
             Self::Lookout(_) => false,
         }
     }
@@ -63,6 +90,7 @@ impl Checkpoint {
         match self {
             Self::Trip(editor) => editor.permits(request, files, count),
             Self::Card(editor) => editor.permits(request, files, count),
+            Self::Packing(e) => e.permits(request, files, count),
             Self::Lookout(_) => false,
         }
     }
@@ -93,6 +121,7 @@ pub struct Picture {
     pub controls: Surface,
     pub stats: Stats,
     state: Option<State>,
+    list: Option<packing::List>,
     output: [u8; 2048],
     errors: [u8; 1024],
     out: usize,
@@ -113,6 +142,7 @@ impl Picture {
             timeline: None,
         },
         state: None,
+        list: None,
         output: [0; 2048],
         errors: [0; 1024],
         out: 0,
@@ -130,6 +160,14 @@ impl Picture {
         self.err = 0;
         self.frame = 0;
         self.state = None;
+        if let Some(list) = &mut self.list {
+            for row in &mut list.rows {
+                row.label.clear();
+                row.checked = false;
+            }
+            core::hint::black_box(list);
+        }
+        self.list = None;
         self.controls = Surface::EMPTY;
         self.stats = Stats::default();
         core::hint::black_box(self);
@@ -153,6 +191,9 @@ impl Picture {
         self.state = Some(c.state);
         self.stats = stats;
         Ok(())
+    }
+    pub fn packing(&self) -> Option<&packing::List> {
+        self.list.as_ref()
     }
     pub fn state(&self) -> Option<State> {
         self.state
@@ -444,6 +485,11 @@ impl<S: Store, C: Channel> Portal<S, C> {
             Action::Keys(_) | Action::Eof
                 if visible && self.picture.state == Some(State::Input) =>
             {
+                if let (Some(Checkpoint::Packing(_)), Action::Keys(text)) =
+                    (&self.checkpoint, cmd.action)
+                {
+                    packing::Monitor::line(text.as_str())?;
+                }
                 Expect::View
             }
             Action::Drain if visible && self.picture.state == Some(State::Output) => Expect::View,
@@ -541,11 +587,18 @@ impl<S: Store, C: Channel> Portal<S, C> {
                     return Err(Error::State);
                 };
                 opening = false;
-                match self.gate.open(&release, route) {
+                let mut prepared = None;
+                let result = self
+                    .gate
+                    .open_checked(&release, route, |choice, files, rights| {
+                        prepared = Checkpoint::prepare(choice, files, rights)?;
+                        Ok(())
+                    });
+                match result {
                     Ok(lease) => {
                         self.id = lease.invocation;
                         self.revision = lease.revision;
-                        self.checkpoint = Checkpoint::load(self.selected()?, &lease.files)?;
+                        self.checkpoint = prepared;
                         self.channel.send(&Message::Lease(lease))?;
                     }
                     Err(e) => {
@@ -709,6 +762,12 @@ impl<S: Store, C: Channel> Portal<S, C> {
                         fatal = Some(Error::Revoked);
                         self.channel.send(&discard(id, next))?;
                         continue;
+                    }
+                    if let Some(Checkpoint::Packing(e)) = &mut self.checkpoint {
+                        e.observe(request, c, writes)?;
+                        if choice.route == Route::Adapted {
+                            self.picture.list = e.list();
+                        }
                     }
                     self.picture.terminal(c, stats)?;
                     self.phase = Phase::Foreground;

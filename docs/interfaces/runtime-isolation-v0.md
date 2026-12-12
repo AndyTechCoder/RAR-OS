@@ -245,3 +245,23 @@ during the offer. No other response can open this picker. Stop the sender
 before showing the destination. Consume each confirmation once and check
 the stopped lease and process again before creating a document. Re-entry
 delivers an ordinary Resume command with the current orientation.
+
+## Withdrawing a private document
+
+A worker that received private files may keep them in memory. When an
+external request withdraws an active DOCUMENT grant, retire the actor and
+its outstanding approval immediately, even while the application is paused.
+Display checks must fail before the next shell tick. That tick discards
+the old worker context without delivering application callbacks. Require
+a fresh review to open another invocation. A view-only invocation receives
+no files. The application's normal initial denial behavior still applies.
+
+For a registered document format, the trusted shell uses the catalog's
+checked open path. Validate the whole private snapshot against the
+registered schema before publishing an install or upgrade. Recheck expiry
+after validation. On a view-only opening the private check is temporary.
+Only a second monitor built from an empty snapshot may persist. A format
+error produces a negative opening response with no lease and the worker
+can accept another request. The generic storage bridge accepts opaque
+snapshots and supplies no application schema. It is unsuitable as a
+direct shell launcher.
