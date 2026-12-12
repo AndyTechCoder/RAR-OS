@@ -235,3 +235,64 @@ The 640-wide screen has a sidebar at 110% and switches to a single pane
 at 125%. Compare both painters within one mode. This first series
 predates the larger glyph masks for extreme sizes. The later cache has
 separate small and large entries with a compile-time memory ceiling.
+
+## Native application boundary
+
+[Calculator and the native client protocol](../../interfaces/native-client-v0.md)
+use a distinct unprivileged executable. A request and four response words
+cross the process boundary. Only the workspace accepts input and decides
+whether a result can be inserted in Notes. The client receives no note,
+file name, selection, pixels or compatibility-service address. Only a
+completed result can replace a native selection, as a single undoable edit.
+
+[Two-board run](clients.json) at source
+`f9fecf59092ed8f6ee29752fe3eaacdc4e4bbbf3`, using reviewed controller
+`32f711083a64164703ce20acdff4b5bf073ddacc` with profile `clients`.
+On each board the lab built two identical copies **of each composition**.
+The four mixed and native-only images used one Calculator binary per ISA.
+Each board continued its private disk through three fresh boots.
+
+1. Calculate 7 × 2, leave it open while upgrading Trail across the
+   application boundary, return to 14 and close the optional service.
+2. Boot without the compatibility executable. Exercise word selection,
+   division by zero, a fresh input derived from the lab challenge,
+   redocking, explicit transfer to Notes, undo, redo, percentage entry,
+   theme, size, scale and durable save.
+3. Restore the optional service. Verify the new note contents and the
+   untouched app volume, reopen Trail on its original path, advance the
+   saved count from three to five and check the new Calculator starts at zero.
+
+The guest confirmed closure of the optional worker on both mixed boots.
+All six runs ended with the independent terminal acknowledgement,
+deliberate Calculator display fault, dead channel, return to Notes and
+matching native state. The host reference rebuilt from the same revision
+replayed both input traces. All 48 captured frames and six end states
+matched. Each board completed 5, 24 and 1 Calculator requests over the three boots.
+All 60 exchanges completed within their starting 100 Hz tick. The clock
+cannot resolve the individual latencies. No physical timing is inferred.
+
+| Measurement in bytes | ARM64 | x86-64 |
+| --- | ---: | ---: |
+| Calculator ELF | 29,024 | 29,248 |
+| Calculator mapped image | 28,672 | 28,672 |
+| Calculator maximum sampled stack | 368 | 304 |
+| Native workspace mapped image | 1,503,232 | 1,560,576 |
+| Mixed workspace mapped image | 1,785,856 | 1,826,816 |
+| Mixed workspace maximum sampled stack | 2,173,792 | 2,172,160 |
+
+Stack samples are lower bounds. Each task has a separate 3 MiB stack
+reservation. Mapped images exclude that reservation and board overhead.
+The mixed workspace uses size optimization. The native binary does not
+link the optional guest interpreter.
+
+An [earlier x86-64 run](client-baseline.json) at the controller revision
+passed before review tightened failure handling. The final source retires
+a malformed, late or unconfirmed channel, clears both queues and prevents
+delayed replies waking the workspace. A preempted client may finish a
+25-tick park before observing closure. This does not hold the workspace.
+Unit coverage includes abandoned requests, isolation from storage and
+application queues, late payloads, terminal sequence exhaustion and
+80,000 consecutive operations. The separate host arithmetic check compared
+32,000 expressions with a rational oracle including rounding and refusal.
+The supported decimal profile has 12 input digits and six fractional places.
+There is no general installation service or third-party native ABI here.
