@@ -173,3 +173,28 @@ The next change clears the hint on page transitions and updates the
 affected scrolling and sidebar controls on navigation and Delete. All 226
 combined host checks passed after the fixes, including the offline draft,
 scaled pointer edges, revoked views and complete replay of these journeys.
+
+## Touch text and application continuity
+
+[Expanded input runs](touch.json) use reviewed controller and source
+`b0e72a1c6cc6bac8bb37d79f9f68c365c5f80a74`. Each CPU ran both
+application architectures. Each run used two boots of the same assigned
+volume, 82 then 58 input frames, including one deliberately stale event.
+The controller chose key coordinates for three fresh eight-character
+challenges independently of the UI. These characters arrived as taps.
+The scripts also cover accent selection, case changes, correction,
+Done and Send, an application update, a physical keyboard and a 125%
+touch display. The second boot reopens saved state in direct execution.
+All eight semantic digests and 92 guest scanout captures matched the
+host replay of the same sources. The replay also compared full and
+retained presentation on every accepted frame.
+
+| Journey | Full paints | Partial paints | Submitted pixels | Whole-frame pixels |
+| --- | ---: | ---: | ---: | ---: |
+| Provision | 35 | 46 | 9961846 | 15360000 |
+| Reopen | 37 | 21 | 9353332 | 11679744 |
+
+The four runs agree on area. This script submits 28.6% fewer logical
+pixels than drawing the entire screen at every presentation. It covers
+more typing than the previous measurement. Compare each result against
+its own full-frame denominator. It does not measure a battery or GPU.
