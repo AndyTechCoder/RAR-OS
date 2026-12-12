@@ -124,3 +124,21 @@ The terminal probe is enabled by a separate tester acknowledgement after
 the event loop. The workspace drops the cached view and retires the
 channel before showing the document again. A native application may
 rely on its caller-stamped slot number only within one boot.
+
+## Abandoning a channel
+
+In the two native-client configurations only, private trap 17 with the
+Calculator slot and zero closes the calling workspace's own connection.
+Only the workspace can invoke it. No arbitrary task control, slot reuse,
+process termination or memory access. Clear both four-word queues exactly
+once, wake the client and make all later sends and receives on this pair
+report a closed peer. This also handles a late response after timeout.
+The fixed client exits when its only peer closes. The scheduler can park
+the workspace normally while the client is still live. Ordinary closure
+of a calculator window sends Clear and retains the boot channel.
+
+Check both the arrival and the return time of a terminal acknowledgement.
+An absent client, interrupted exchange or incomplete retirement invalidates
+the lab evidence. Native storage, other channels and the workspace remain
+available. The monitor represents a retired client with an impossible
+request count. It never interprets a prior readout as a current result.

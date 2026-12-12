@@ -43,12 +43,17 @@ pub fn begin(ok: bool) {
 
 pub fn attach(w: &mut Workspace<'_>) {
     w.pad
-        .attach(|word| {
-            let (reply, cost) = request::exchange(&mut Registers, word)?;
-            TOTAL.fetch_add(cost, Relaxed);
-            WORST.fetch_max(cost, Relaxed);
-            Some(reply)
-        })
+        .connect(
+            |word| {
+                let (reply, cost) = request::exchange(&mut Registers, word)?;
+                TOTAL.fetch_add(cost, Relaxed);
+                WORST.fetch_max(cost, Relaxed);
+                Some(reply)
+            },
+            || {
+                assert_eq!(call(CLOSE_NATIVE, CALCULATOR, 0), 0);
+            },
+        )
         .unwrap();
     if !READY.load(Relaxed) || call(LIVE, 0, 0) & (1 << CALCULATOR) == 0 {
         w.pad.disconnect();
@@ -74,7 +79,8 @@ pub fn finish(w: &mut Workspace<'_>) {
     .unwrap();
     line(report.as_str().as_bytes());
     line(b"RAR-LAB:CLIENT-CHECK");
-    let acknowledged = read(ticks().saturating_add(500)) == Some(b'Y');
+    let deadline = ticks().saturating_add(500);
+    let acknowledged = read(deadline) == Some(b'Y') && ticks() < deadline;
     let finished = acknowledged && measured && terminal_check();
     w.pad.disconnect();
     assert!(!w.pad.live() && w.pad.display().is_empty() && w.pad.result().is_none());
@@ -98,5 +104,5 @@ fn terminal_check() -> bool {
         }
         park(1);
     }
-    call(SEND, CALCULATOR, 0) == DEAD && call(RECV, CALCULATOR, 0) == DEAD
+    call(SEND, CALCULATOR, 0) == DEAD && call(RECV, CALCULATOR, 0) == DEAD && ticks() < until
 }

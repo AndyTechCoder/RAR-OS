@@ -256,3 +256,21 @@ fn every_button_is_reachable_and_partial_paint_matches_full() {
         }
     }
 }
+
+#[test]
+fn quarantining_a_client_abandons_its_endpoint_exactly_once() {
+    use std::cell::Cell;
+    thread_local! {static CLOSED:Cell<u32>=const{Cell::new(0)};}
+    CLOSED.set(0);
+    let (mut docs, mut scratch) = ([0; 8192], [0; 4096]);
+    let mut w = Workspace::sample(77, &mut docs, &mut scratch).unwrap();
+    w.pad
+        .connect(|_| None, || CLOSED.set(CLOSED.get() + 1))
+        .unwrap();
+    w.switch(App::Calculator).unwrap();
+    assert_eq!(CLOSED.get(), 1);
+    w.pad.disconnect();
+    assert!(w.pad.attach(|_| None).is_err());
+    assert!(w.perform(Action::Submit, 3).is_err());
+    assert_eq!(CLOSED.get(), 1);
+}

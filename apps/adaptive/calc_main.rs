@@ -49,6 +49,7 @@ fn check(slot: u64) {
     ] {
         assert_eq!(call(op, if op == OUTPUT { 65 } else { 0 }, 0), DENIED);
     }
+    assert_eq!(call(CLOSE_NATIVE, slot, 0), DENIED);
     for target in [1, 2, 3, 4, 5, 6, u64::MAX] {
         assert_eq!(call(SEND, target, 42), DENIED);
         assert_eq!(call(RECV, target, 0), DENIED);

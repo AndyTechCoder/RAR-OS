@@ -15,6 +15,7 @@ pub type Exchange = fn(u32) -> Option<[u32; 4]>;
 pub struct Pad {
     port: Client<Calculator>,
     exchange: Option<Exchange>,
+    close: Option<fn()>,
     status: Text<32>,
     value: Text<16>,
 }
@@ -24,6 +25,7 @@ impl Default for Pad {
         Self {
             port: Client::default(),
             exchange: None,
+            close: None,
             status: Text::new(),
             value: Text::new(),
         }
@@ -32,14 +34,21 @@ impl Default for Pad {
 
 impl Pad {
     pub fn attach(&mut self, exchange: Exchange) -> Result<(), Failure> {
-        if self.exchange.is_some() {
+        self.connect(exchange, || {})
+    }
+    pub fn connect(&mut self, exchange: Exchange, close: fn()) -> Result<(), Failure> {
+        if self.exchange.is_some() || self.port.retired() {
             return Err(Failure::Busy);
         }
         self.exchange = Some(exchange);
+        self.close = Some(close);
         Ok(())
     }
     pub fn disconnect(&mut self) {
         self.port.retire();
+        if let Some(close) = self.close.take() {
+            close();
+        }
         self.status.clear();
         self.value.clear();
     }
@@ -100,9 +109,14 @@ impl Pad {
     fn send(&mut self, key: Key) -> Result<(), Failure> {
         self.status.clear();
         self.value.clear();
-        self.port
+        if self
+            .port
             .submit(key, self.exchange.ok_or(Failure::Offline)?)
-            .map_err(|_| Failure::Offline)?;
+            .is_err()
+        {
+            self.disconnect();
+            return Err(Failure::Offline);
+        }
         let v = self.view().ok_or(Failure::Offline)?;
         // At most a sign, twelve digits and a point, or zero and a
         // fraction with at most six places. Both buffers exceed this.

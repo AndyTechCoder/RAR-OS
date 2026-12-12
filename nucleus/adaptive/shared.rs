@@ -108,6 +108,8 @@ pub struct Scheduler {
     pub current: usize,
     live: u8,
     queues: [[Mailbox; TASKS]; TASKS],
+    #[cfg(rar_pad)]
+    native_closed:bool,
     preemptions: [u64; TASKS],
     #[cfg(any(rar_compat,rar_pad))]
     samples:[u64;TASKS],
@@ -124,6 +126,8 @@ impl Scheduler {
             current:0, live:(1 << TASKS) - 1, queues:[[Mailbox::EMPTY; TASKS]; TASKS],
             #[cfg(any(rar_compat,rar_pad))]
             samples:[0;TASKS],
+            #[cfg(rar_pad)]
+            native_closed:false,
             preemptions:[0;TASKS], ticks:0, idle:0, wake:[0;TASKS], remaining:4096,link:wire_gate::Gate::new(),
         }
     }
@@ -182,10 +186,24 @@ impl Scheduler {
             PREEMPTIONS => self.preemptions[from],
             #[cfg(any(rar_compat,rar_pad))]
             STACK_SAMPLE if from==0&&(a==0||app(a))&&b==0=>self.samples[a as usize],
+            // Only the workspace can abandon its dedicated client pair.
+            // No target selection, process termination or reassignment.
+            #[cfg(rar_pad)]
+            CLOSE_NATIVE if from==0 && a==CALCULATOR && b==0=>{
+                if !self.native_closed{
+                    self.native_closed=true;
+                    self.queues[0][PAD_SLOT]=Mailbox::EMPTY;
+                    self.queues[PAD_SLOT][0]=Mailbox::EMPTY;
+                    self.wake[PAD_SLOT]=0;
+                }
+                0
+            }
             LIVE if from == 0 => u64::from(self.live),
             EXIT => { self.retire(); 0 }
             SEND | RECV if matches!((from,a), (0,1|3)|(1|3,0)) || application_peer(from,a) => {
                 let to=a as usize;
+                #[cfg(rar_pad)]
+                if self.native_closed && (from==PAD_SLOT||to==PAD_SLOT){return DEAD;}
                 if self.live & (1<<to) == 0 {return DEAD;}
                 if op == SEND {
                     let result=self.queues[from][to].send(b);
@@ -294,6 +312,48 @@ mod tests {
         for other in [1,2,3,TASKS as u64,u64::MAX]{assert_eq!(s.call(STACK_SAMPLE,other,0,&mut board),DENIED);}
         assert_eq!(s.call(STACK_SAMPLE,0,1,&mut board),DENIED);
         assert_eq!(board.0,0);
+    }
+
+    #[cfg(rar_pad)]
+    #[test]
+    fn abandoned_client_cannot_keep_the_shell_awake(){
+        let mut io=Probe(0);
+        let mut s=Scheduler::new();
+        for id in 0..TASKS{
+            s.current=id;
+            for target in [0,1,2,3,4,5,6,u64::MAX]{
+                if id==0 && target==CALCULATOR{continue;}
+                assert_eq!(s.call(CLOSE_NATIVE,target,0,&mut io),DENIED);
+            }
+        }
+        s.current=0;
+        assert_eq!(s.call(CLOSE_NATIVE,CALCULATOR,1,&mut io),DENIED);
+        assert_eq!(s.call(SEND,CALCULATOR,513,&mut io),0);
+        assert_eq!(s.call(SEND,1,96,&mut io),0);
+        s.current=PAD_SLOT;
+        for value in [127,128,129,130]{assert_eq!(s.call(SEND,0,value,&mut io),0);}
+        s.current=0;
+        assert_eq!(s.call(PARK,40,0,&mut io),0);
+        assert_eq!(s.wake[0],0);
+        for _ in 0..2{assert_eq!(s.call(CLOSE_NATIVE,CALCULATOR,0,&mut io),0);}
+        assert!(s.alive(PAD_SLOT));
+        assert_eq!(s.call(PARK,40,0,&mut io),0);
+        assert_eq!(s.wake[0],40);
+        for (from,to) in [(0,PAD_SLOT),(PAD_SLOT,0)]{
+            assert_eq!(s.queues[from][to].words,[0;4]);
+            s.current=from;
+            for op in [RECV,SEND]{assert_eq!(s.call(op,to as u64,0,&mut io),DEAD);}
+        }
+        assert_eq!(s.wake[0],40);
+        s.current=1;
+        assert_eq!(s.call(RECV,0,0,&mut io),96);
+        assert_eq!(s.call(SEND,0,171,&mut io),0);
+        assert_eq!(s.wake[0],0);
+        #[cfg(rar_compat)]
+        {
+            s.current=APP_SLOT;
+            assert_eq!(s.call(SEND,0,994,&mut io),0);
+        }
     }
 
     #[test]
