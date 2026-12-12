@@ -46,6 +46,10 @@ impl<T: Schema> Client<T> {
     pub fn view(&self) -> Option<&T::View> {
         self.view.as_ref()
     }
+    pub fn retire(&mut self) {
+        self.next = 0;
+        self.view = None;
+    }
     pub fn retired(&self) -> bool {
         self.next == 0
     }

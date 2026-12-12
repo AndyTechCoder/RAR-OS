@@ -8,6 +8,8 @@ pub mod calculator;
 pub mod calculator_api;
 #[path = "../../sdk/adaptive/client.rs"]
 pub mod client;
+#[path = "../../sdk/adaptive/request.rs"]
+pub mod request;
 
 #[cfg(test)]
 mod tests {

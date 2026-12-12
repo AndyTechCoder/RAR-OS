@@ -103,3 +103,24 @@ and pointer input on both guest architectures. Confirm insertion, undo,
 redo, save and fresh readback, and coexistence with an optional release.
 Capture pixels, deployment size and guest timing separately for each
 configuration. No physical-device or production performance claim.
+
+## Connector binding
+
+An installed client adds shortcut 35 on the keyboard and a Calculator
+launcher with a short Calc tab. At 256 logical pixels with the optional
+worker active, Apps holds the fifth client to keep every tab at least
+44 pixels wide. The full name remains in the semantic tree. Hardware
+digits and decimal points, comma, +, -, *, /, %, = and C or c use exact
+ASCII input. Enter evaluates, Backspace erases and Escape returns home.
+Validate a complete one to eight byte commitment before forwarding any
+key. A stale generation or wrong device dispatches no key. During number
+entry repaint only the readout unless focus, a pointer, navigation or an
+error requires greater coverage. The reference compares retained pixels
+with complete renders across all three scales and themes.
+
+In the lab, use one absolute deadline from the first queue check through
+the last read and reject a nonempty queue before or after the exchange.
+The terminal probe is enabled by a separate tester acknowledgement after
+the event loop. The workspace drops the cached view and retires the
+channel before showing the document again. A native application may
+rely on its caller-stamped slot number only within one boot.

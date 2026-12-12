@@ -376,3 +376,29 @@ endings. Each job has four through nine images. The reference chooses
 the expected scenes independently of guest state. The post-run audit
 checks them against full QMP RGB readback, the signed-off launcher,
 both reproducible build pairs and the exact network and disk outcomes.
+
+### Separately linked native client
+
+The clients profile extends the three-boot removal scenario. Use a
+reviewed pin that includes this profile and run it on both boards. It
+adds no device or network. The first and third boots use the combined
+workspace and the middle boot omits the compatibility worker. All three
+include the same Calculator executable for that board. Build both images
+twice. The combined shell uses size optimization to stay within its
+existing two MiB reservation. Both workers use level 2 throughout.
+
+Check the 60 fixed events in tests/compat/clients.hex with the host
+tests for tests/compat/portal.rs built with --cfg rar_pad. Follow the
+removal replay procedure with RAR_REMOVAL_REPLAY set to the opposite CPU
+and the second nonce. The reference has 33 lines including SOURCE and
+JOB, 24 images, two model and two area records and three document trees.
+Never pass the challenge or a result obtained from one VM to a later
+guest. The native-only user script supplies a five-digit operand derived
+from its own challenge. The last guest reads the resulting number from
+its disk. The final eight MiB synthetic disk has the usual two volumes.
+
+After each event loop, one controller acknowledgement requests the
+separate client's terminal display isolation check. Verify its death,
+dead channel, continued workspace, stack samples and round-trip timings.
+Use audit.py to compare all 24 scanouts for each board and check the
+repeated client executable digest even as its task number changes.

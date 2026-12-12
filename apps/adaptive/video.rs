@@ -254,8 +254,16 @@ pub fn session(token:u32){
 #[cfg(not(rar_compat))]
 #[inline(never)]
 pub fn continued(token:u32){
-    assert_eq!(call(LIVE,0,0),0b1011);
-    for op in [SEND,RECV]{assert_eq!(call(op,4,0),DENIED);}
+    #[cfg(not(rar_pad))]
+    {
+        assert_eq!(call(LIVE,0,0),0b1011);
+        for op in [SEND,RECV]{assert_eq!(call(op,4,0),DENIED);}
+    }
+    #[cfg(rar_pad)]
+    {
+        assert_eq!(call(LIVE,0,0),0b1011|(1<<CALCULATOR));
+        for op in [SEND,RECV]{assert_eq!(call(op,5,0),DENIED);}
+    }
     line(b"RAR-CONTINUE:NATIVE");
     let mut store=[0;256*1024];
     let mut scratch=[0;128*1024];
@@ -263,11 +271,29 @@ pub fn continued(token:u32){
     let id=docs.resolve(0,"Journal/Coast path").unwrap();
     let mut w=Workspace::new(u64::from(token)+1,docs,&mut scratch,id,false).unwrap();
     w.gallery=id;
+    #[cfg(rar_pad)]
+    crate::pad::attach(&mut w);
     proof(&w);
     run(&mut w,0);
+    #[cfg(rar_pad)]
+    {
+        crate::pad::finish(&mut w);
+        client_return(&mut w);
+    }
     assert!(!w.dirty()&&w.save_error.is_none());
     crate::storage::finish_session();
     proof(&w);
+}
+
+#[cfg(all(rar_pad,not(rar_compat)))]
+#[inline(never)]
+fn client_return(w:&mut Workspace<'_>){
+    w.switch(crate::services::ui::App::Notes).unwrap();
+    let mut frame=[0;MAX_PIXELS];
+    paint(w,&mut frame,&mut Cache::new(),Scene::new(w).g.screen);
+    line(b"RAR-LAB:RETURN");
+    assert_eq!(read(ticks()+500),Some(b'Y'));
+    line(b"RAR-APP:NATIVE-RESUMED");
 }
 
 pub fn proof(w:&Workspace<'_>){

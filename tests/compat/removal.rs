@@ -24,7 +24,12 @@ use crate::{
 fn inputs(episode: usize, nonce: &str) -> Vec<(Vec<u8>, &'static str)> {
     let mut stage = 1;
     let mut result = Vec::new();
-    for row in include_str!("removal.hex").lines() {
+    let script = if cfg!(rar_pad) {
+        include_str!("clients.hex")
+    } else {
+        include_str!("removal.hex")
+    };
+    for row in script.lines() {
         let (data, label) = row.split_once(' ').unwrap();
         let mut packet: Vec<u8> = (0..data.len())
             .step_by(2)
@@ -36,6 +41,11 @@ fn inputs(episode: usize, nonce: &str) -> Vec<(Vec<u8>, &'static str)> {
                 assert_eq!(stage, 2);
                 packet[3..].copy_from_slice(nonce.as_bytes());
             }
+            #[cfg(rar_pad)]
+            if packet.ends_with(b"24270") {
+                assert_eq!(stage, 2);
+                packet[3..].copy_from_slice(operand(nonce).to_string().as_bytes());
+            }
             result.push((packet, label));
         }
         if end {
@@ -43,7 +53,12 @@ fn inputs(episode: usize, nonce: &str) -> Vec<(Vec<u8>, &'static str)> {
         }
     }
     assert_eq!(stage, 4);
-    assert_eq!(result.len(), [14, 14, 6][episode - 1]);
+    let counts = if cfg!(rar_pad) {
+        [22, 30, 8]
+    } else {
+        [14, 14, 6]
+    };
+    assert_eq!(result.len(), counts[episode - 1]);
     result
 }
 fn picture(episode: usize, name: &str, d: Display, frame: &[u32]) {
@@ -75,10 +90,30 @@ fn restored<'a>(home: &[u8], storage: &'a mut [u8], edit: &'a mut [u8]) -> Works
     w.gallery = id;
     w
 }
+#[cfg(rar_pad)]
+fn operand(token: &str) -> u32 {
+    10000 + u32::from_str_radix(token, 16).unwrap() % 90000
+}
+fn check_document(w: &Workspace<'_>, token: &str) {
+    #[cfg(not(rar_pad))]
+    assert!(w.note.text().ends_with(&format!(" / Saturday {token}")));
+    #[cfg(rar_pad)]
+    {
+        assert!(
+            w.note
+                .text()
+                .starts_with(&format!("{} morning\nRoute  ", operand(token) * 123))
+        );
+        assert_eq!(w.preferences.theme, crate::services::ui::Theme::Ink);
+        assert!(w.preferences.large_text);
+    }
+}
 fn middle(home: &[u8], nonce: &str) -> Vec<u8> {
     let mut body = vec![0; 65536];
     let mut edit = vec![0; 32768];
     let mut w = restored(home, &mut body, &mut edit);
+    #[cfg(rar_pad)]
+    crate::services::pad::attach(&mut w);
     let mut saved = Vec::new();
     let before = tree(&w);
     for (i, (bytes, name)) in inputs(2, nonce).into_iter().enumerate() {
@@ -88,7 +123,7 @@ fn middle(home: &[u8], nonce: &str) -> Vec<u8> {
         let result =
             input::frame(&mut w, connector::parse(&bytes).unwrap(), i as u64 + 10).unwrap();
         if result == Dispatch::Save {
-            assert!(saved.is_empty());
+            assert_eq!(saved.is_empty(), !cfg!(rar_pad) || i == 19);
             w.save(|docs| {
                 saved = docs.snapshot().to_vec();
                 Ok(())
@@ -98,12 +133,48 @@ fn middle(home: &[u8], nonce: &str) -> Vec<u8> {
         if matches!(i, 2 | 3) {
             assert_eq!(&w.note.text()[w.note.position().selection()], "Saturday");
         }
+        #[cfg(not(rar_pad))]
         if i == 4 {
             assert!(w.has_copy());
         }
-        assert_eq!(result == Dispatch::Finish, i == 13);
+        #[cfg(rar_pad)]
+        {
+            let product = (operand(nonce) * 123).to_string();
+            match i + 1 {
+                4 => assert_eq!(w.pad.display(), "0"),
+                8 => assert_eq!(w.pad.status(), "Divide by zero"),
+                13 | 14 => {
+                    assert_eq!(w.pad.status(), "123 ×");
+                    assert_eq!(w.pad.requests(), Some(10));
+                }
+                16 => {
+                    assert_eq!(w.pad.result(), Some(product.as_str()));
+                    assert_eq!(&w.note.text()[w.note.position().selection()], "Saturday");
+                }
+                17 | 19 | 20 => {
+                    assert_eq!(w.app(), App::Notes);
+                    assert!(w.note.text().starts_with(&format!("{product} morning")));
+                }
+                18 => assert_eq!(&w.note.text()[w.note.position().selection()], "Saturday"),
+                21 => assert_eq!(w.pad.result(), Some(product.as_str())),
+                22 | 27..=30 => assert_eq!(w.pad.result(), Some("18")),
+                _ => (),
+            }
+        }
+        assert_eq!(
+            result == Dispatch::Finish,
+            i == if cfg!(rar_pad) { 29 } else { 13 }
+        );
     }
-    assert!(!w.dirty() && w.note.text().ends_with(&format!(" / Saturday {nonce}")));
+    assert!(!w.dirty());
+    check_document(&w, nonce);
+    #[cfg(rar_pad)]
+    {
+        assert_eq!(w.pad.requests(), Some(24));
+        w.pad.disconnect();
+        w.switch(App::Notes).unwrap();
+        native(2, "returned", &w);
+    }
     assert_eq!(w.docs().snapshot(), saved);
     assert_ne!(tree(&w), before);
     println!("TREE 2 {before} {}", tree(&w));
@@ -124,9 +195,11 @@ fn optional(
             Workspace::sample(1, &mut body, &mut edit).unwrap()
         } else {
             let w = restored(&home, &mut body, &mut edit);
-            assert!(w.note.text().ends_with(&format!(" / Saturday {nonce}")));
+            check_document(&w, &nonce);
             w
         };
+        #[cfg(rar_pad)]
+        crate::services::pad::attach(&mut w);
         let before = tree(&w);
         assert_eq!(p.catalog().invocation(), None);
         let mut frame = vec![u32::MAX; 640 * 480];
@@ -152,7 +225,25 @@ fn optional(
             }
             draws.check(&mut ui, &mut retained, &mut frame, &mut font);
             let (mark, _) = obs.observe(&mut ui).unwrap();
-            let step = i + 1;
+            #[cfg(rar_pad)]
+            match (episode, i + 1) {
+                (1, 1) | (3, 6) => {
+                    assert_eq!(ui.workspace.app(), App::Calculator);
+                    assert_eq!(ui.workspace.pad.display(), "0");
+                }
+                (1, 3) => assert_eq!(ui.workspace.pad.status(), "7 ×"),
+                (1, 5) | (1, 20) => {
+                    assert_eq!(ui.workspace.app(), App::Calculator);
+                    assert_eq!(ui.workspace.pad.result(), Some("14"));
+                    assert_eq!(ui.workspace.pad.requests(), Some(5));
+                }
+                _ => (),
+            }
+            let step = if cfg!(rar_pad) && episode == 1 {
+                (i + 1).saturating_sub(6)
+            } else {
+                i + 1
+            };
             if ui.page() == Page::Application {
                 let rights = ui.access().bits();
                 let nodes = ui.portal.picture().unwrap().controls.nodes();
@@ -199,6 +290,11 @@ fn optional(
         p.shutdown().unwrap();
         assert_eq!(p.session(), None);
         assert!(p.deliver(stale).is_err());
+        #[cfg(rar_pad)]
+        {
+            assert_eq!(w.pad.requests(), Some(if episode == 1 { 5 } else { 1 }));
+            w.pad.disconnect();
+        }
         w.app_library = false;
         w.cursor = None;
         w.switch(App::Notes).unwrap();

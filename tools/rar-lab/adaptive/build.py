@@ -80,7 +80,7 @@ def image_usage(data, arch):
     return dict(file=len(data), mapped=end-entry, sha256=digest(data), **allocated)
 
 
-def build(arch, packer, optional=False, interrupted=False):
+def build(arch, packer, optional=False, interrupted=False, clients=False):
     resource.setrlimit(resource.RLIMIT_AS, (256 * 1024**2, 2147483648))
     src = sys.stdin.buffer.read(16777217)
     check(0 < len(src) <= 16777216, "source cap")
@@ -100,10 +100,12 @@ def build(arch, packer, optional=False, interrupted=False):
               "-Ccodegen-units=1",
               "-Clinker=/usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld", "-Cdebuginfo=0", "-Cstrip=symbols", "-Cno-redzone=yes",
               "-Coverflow-checks=yes", "--remap-path-prefix=/tmp=rar"]
-    check(type(optional) is bool and type(interrupted) is bool
-          and not (optional and interrupted), "profile")
+    check(type(optional) is bool and type(interrupted) is bool and type(clients) is bool
+          and not ((optional or clients) and interrupted), "profile")
     if interrupted:
         common += ["--cfg", "rar_interrupted"]
+    if clients:
+        common += ["--cfg", "rar_pad"]
     if optional:
         common += ["--cfg", "rar_compat"]
     elf = common + ["--target", isa + "-unknown-none", "-Crelocation-model=static",
@@ -113,8 +115,21 @@ def build(arch, packer, optional=False, interrupted=False):
     users = [("apps/adaptive/main.rs", "application.elf")]
     if optional:
         users.append(("apps/compat/main.rs", "runtime.elf"))
+    if clients:
+        users.append(("apps/adaptive/calc_main.rs", "calculator.elf"))
     for source, name in users:
-        run([*elf, source, "-o", name])
+        flags = elf.copy()
+        if clients and optional:
+            if name == "calculator.elf":
+                # The same application binary must run on either system.
+                cfg = flags.index("rar_compat")
+                check(flags[cfg-1] == "--cfg", "compatibility flag")
+                del flags[cfg-1:cfg+1]
+            elif name == "application.elf":
+                # Keep the combined shell within the fixed two MiB ELF
+                # mapping. Preserve code generation for both app workers.
+                flags[flags.index("-Copt-level=2")] = "-Copt-level=s"
+        run([*flags, source, "-o", name])
         path = Path(name)
         check(path.stat().st_size <= 2097152, "user file reservation")
         usage = image_usage(path.read_bytes(), arch)

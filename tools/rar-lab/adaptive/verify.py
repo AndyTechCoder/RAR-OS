@@ -479,7 +479,7 @@ def image_report(directory, name, arch):
     reports = [entry.split(" ", 2) for entry in logs if entry.startswith("RAR-LAB:elf ")]
     if not reports:  # Older development controllers did not emit these measurements.
         return {}
-    require(1 <= len(reports) <= 2, "user image count")
+    require(1 <= len(reports) <= 3, "user image count")
     positions, cursor = [], 0
     while (pos := data.find(b"\x7fELF\x02\x01\x01", cursor)) != -1:
         cursor = pos + 1
@@ -491,7 +491,7 @@ def image_report(directory, name, arch):
     used = set()
     for _, filename, encoded in reports:
         plan = json.loads(encoded)
-        require(filename in ("application.elf", "runtime.elf") and filename not in result and
+        require(filename in ("application.elf", "runtime.elf", "calculator.elf") and filename not in result and
                 set(plan) == {"file","sha256","mapped","code","constant","mutable"} and
                 232 <= plan["file"] <= 2**21, "image report")
         matches = [i for i in positions
@@ -702,6 +702,15 @@ REMOVAL = {
 }
 
 
+CLIENTS = {
+    1: (("catalog","factor","review","trail","upgrade","updated","retained","native"),
+        (320,320,320,320,640,320,320,320),".NNNNN.???TTTT^^UUU.N."),
+    2: (("opening","selected","clear","division","docked","product","restored","saved",
+         "percent","large","returned"),(320,320,320,320,640,640,640,640,640,320,320),None),
+    3: (("fresh","prior","advanced","cleared","native"),(320,320,320,320,320),".??uu.N."),
+}
+
+
 def removal_reference(run, raw):
     require(len(raw)<=4096 and raw.endswith(b"\n") and re.fullmatch(rb"[ -~\n]+",raw), "removal replay length")
     lines = iter(raw.decode("ascii").splitlines())
@@ -717,7 +726,8 @@ def removal_reference(run, raw):
     previous = None
     result = {}
     value = "([0-9a-f]{64})"
-    for i,(names,widths,pages) in REMOVAL.items():
+    views = CLIENTS if run.get("scenario")=="clients" else REMOVAL
+    for i,(names,widths,pages) in views.items():
         record = dict(labels=names, widths=widths, images=[], compared=True)
         for name in names:
             if name=="native":
@@ -740,7 +750,9 @@ def removal_proof(run,boot,events,episodes,reference):
     i = len(episodes)+1
     stage = reference[i].copy()
     times = boot["elapsed_ms"]
-    require(len(times)==(21,20,13)[i-1] and all(type(t) is int and 0<=t<=40001 for t in times)
+    clients = run.get("scenario")=="clients"
+    triggers = (30,38,16) if clients else (21,20,13)
+    require(len(times)==triggers[i-1] and all(type(t) is int and 0<=t<=40001 for t in times)
             and sorted(times)==times, "removal triggers")
     require(re.fullmatch("[0-9a-f]{64}",boot["disk"]) and
             all(e["disk"]!=boot["disk"] for e in episodes), "removal disk")
@@ -774,14 +786,17 @@ def removal_proof(run,boot,events,episodes,reference):
         expect(f"RAR-LAB:VOLUME-{n}")
     expect("RAR-WORK:SNAPSHOT="+stage["before"])
     if i==2:
-        for _ in range(14):
+        packets,commits = (30,2) if clients else (14,1)
+        for _ in range(packets):
             expect("RAR-LAB:NEXT")
         count,saves,auto,worst = numbers("RAR-WORK:SESSION=",4)
-        require(count==14 and saves==1 and auto<=1 and worst<6000, "continued session")
+        require(count==packets and saves==commits and auto<=commits and worst<6000, "continued session")
         stage.update(commits=saves, autosaves=auto, max_event_ticks=worst)
     else:
         expect("RAR-CPU:" + ("62" if run["arch"]=="arm64" else "183"))
         opens = {4:("T",15),10:("U",11)} if i==1 else {3:("u",3)}
+        if clients and i==1:
+            opens = {10:("T",15),16:("U",11)}
         times = []
         for step in range(1,len(stage["pages"])+1):
             expect("RAR-LAB:NEXT")
@@ -811,11 +826,23 @@ def removal_proof(run,boot,events,episodes,reference):
         expect("RAR-CONTINUE:SHUTDOWN" if original else "RAR-CONTINUE:ACK-RELEASE")
         if not original:
             stage["worker_acknowledged"] = True
+    if clients:
+        slot,actions,total,peak,client,sampled = numbers("RAR-CLIENT:",6)
+        require(slot==(4 if i==2 else 5) and actions==(5,24,1)[i-1] and
+                0<=peak<250 and peak<=total<=peak*actions and
+                0<client<3145728 and 640*480*4<=sampled<3145728,"client report")
+        expect("RAR-LAB:CLIENT-CHECK")
+        expect("RAR-ISOLATION:NATIVE-DISPLAY")
+        expect("RAR-CLIENT:RETIRED")
+        stage.update(client=dict(slot=slot,requests=actions,total_ticks=total,max_ticks=peak,
+                                 sampled_stack_bytes=client,shell_stack_bytes=sampled,retired=True))
+    if i!=2:
         shell,worker = numbers("RAR-SAMPLED:",2)
         require(scratch<=shell<3145728 and 0<worker<3145728,"removal tasks")
+        stage.update(opens=times, notices=alerts, exchange_count=ipc)
+    if i!=2 or clients:
         expect("RAR-LAB:RETURN")
         expect("RAR-APP:NATIVE-RESUMED")
-        stage.update(opens=times, notices=alerts, exchange_count=ipc)
     expect("RAR-WORK:SNAPSHOT="+stage["after"])
     if i!=2:
         expect("RAR-APP:STORAGE-OK")
@@ -835,7 +862,8 @@ def verify(directory, app_fixture=None, native_reference=None):
     routes = run["scenario"] in ("routes_arm64","routes_x64")
     cards = run["scenario"] in ("cards_arm64","cards_x64")
     applications = routes or cards or run["scenario"] in ("apps_arm64","apps_x64")
-    removal = run["scenario"]=="removal"
+    clients = run["scenario"]=="clients"
+    removal = clients or run["scenario"]=="removal"
     require(pair or applications or removal or run["scenario"] in ("session","boot","workspace","persistence","recovery"),
             "unknown scenario")
     require(run["arch"] in ("arm64","x86_64") and
@@ -867,10 +895,15 @@ def verify(directory, app_fixture=None, native_reference=None):
         require(measured == image_report(directory,label+"-b",arch), "image measurements")
         if measured:
             expected={"application.elf","runtime.elf"} if applications or (removal and label=="build") else {"application.elf"}
+            if clients:
+                expected.add("calculator.elf")
             require(set(measured)==expected, "wrong user programs")
             summary[label+"_images"]=measured
         else:
             require(not applications and not removal, "no optional image measurements")
+    if clients:
+        require(summary["native_images"]["calculator.elf"]==summary["build_images"]["calculator.elf"],
+                "different native client")
     if applications:
         if native_reference is None:
             with (directory/"reference.txt").open("rb") as src:

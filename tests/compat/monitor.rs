@@ -134,6 +134,12 @@ impl Monitor {
             Page::Native => {
                 self.field(ui.workspace.note.text().as_bytes());
                 self.field(&ui.workspace.preferences.encode());
+                #[cfg(rar_pad)]
+                if ui.workspace.app() == super::services::ui::App::Calculator {
+                    self.field(ui.workspace.pad.display().as_bytes());
+                    self.field(ui.workspace.pad.status().as_bytes());
+                    self.field(&ui.workspace.pad.requests().ok_or(Error::State)?.to_le_bytes());
+                }
                 b'N'
             }
             Page::Library => b'.',

@@ -448,6 +448,8 @@ fn run<'a>(
         }
         (w, t)
     };
+    #[cfg(rar_pad)]
+    crate::pad::attach(&mut workspace);
     let store = Private::open(private, storage::private).unwrap();
     let mut packet = [0; LIMIT];
     let link = Link::new(Mailport::shell(), &mut packet, true);
@@ -490,6 +492,8 @@ fn run<'a>(
     } else {
         p.isolate().unwrap();
     }
+    #[cfg(rar_pad)]
+    crate::pad::finish(&mut workspace);
     native_return(&mut workspace);
     workspace.save(storage::save).unwrap();
     if detach {

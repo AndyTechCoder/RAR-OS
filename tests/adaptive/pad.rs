@@ -19,7 +19,7 @@ use std::cell::RefCell;
 thread_local! {
     static DEVICE:RefCell<(Server,Machine)>=RefCell::new(Default::default());
 }
-fn attach(w: &mut Workspace<'_>) {
+pub fn attach(w: &mut Workspace<'_>) {
     DEVICE.replace(Default::default());
     w.pad
         .attach(|word| {

@@ -17,7 +17,7 @@ pub mod terminal;
 #[cfg(rar_pad)] pub mod calc;
 #[cfg(rar_pad)] pub mod keypad;
 #[cfg(all(test,rar_pad))] #[path="../../apps/adaptive/calculator.rs"] pub mod calculator;
-#[cfg(all(test,rar_pad))] #[path="../../tests/adaptive/pad.rs"] mod pad;
+#[cfg(all(test,rar_pad))] #[path="../../tests/adaptive/pad.rs"] pub mod pad;
 pub mod workspace;
 pub mod connector;
 pub mod font;

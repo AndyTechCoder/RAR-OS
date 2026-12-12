@@ -130,8 +130,10 @@ def boot(arch, scenario, nonce, episode, volume):
     routes = scenario in ("routes_arm64","routes_x64")
     cards = scenario in ("cards_arm64","cards_x64")
     optional = routes or cards or scenario in ("apps_arm64", "apps_x64")
-    detach = scenario == "removal"
+    clients = scenario == "clients"
+    detach = clients or scenario == "removal"
     mode = {"removal": {1:b"E",2:b"N",3:b"e"}.get(episode),
+            "clients": {1:b"E",2:b"N",3:b"e"}.get(episode),
             "cards_arm64": b"F" if episode == 1 else b"f",
             "cards_x64": b"O" if episode == 1 else b"o",
             "routes_arm64": b"I" if episode == 1 else b"i",
@@ -163,9 +165,12 @@ def boot(arch, scenario, nonce, episode, volume):
         frames, snapshots = session_frames(nonce)
         exchanges.extend((b"RAR-LAB:NEXT", payload) for payload in frames)
     if detach:
-        frames, snapshots = removal_frames(nonce, episode)
+        frames, snapshots = removal_frames(nonce, episode, clients)
+        check(0 < len(frames) <= 30 and len(snapshots) <= 10, "removal input bound")
         exchanges.extend((b"RAR-LAB:NEXT", payload) for payload in frames)
-        if episode != 2:
+        if clients:
+            exchanges.append((b"RAR-LAB:CLIENT-CHECK", b"Y"))
+        if clients or episode != 2:
             exchanges.append((b"RAR-LAB:RETURN", b"Y"))
     if optional:
         generate = postcard_frames if cards else route_frames if routes else app_frames

@@ -47,6 +47,7 @@ pub use services::tree;
 #[path="../../services/adaptive/launch.rs"] pub mod launch;
 #[cfg(rar_compat)]
 mod optional;
+#[cfg(rar_pad)] mod pad;
 mod nic;
 mod peer;
 mod storage;
@@ -124,10 +125,17 @@ pub extern "C" fn _start(id:u64)->! {
     probe(3,!value);
     #[cfg(rar_compat)]
     probe(4,value^0xcafe4711);
-    assert_eq!(call(LIVE,0,0),if cfg!(rar_compat){0b11011}else{0b1011});
+    #[cfg(rar_pad)]
+    probe(CALCULATOR,value^0x70616430);
+    let live=if cfg!(rar_compat){0b11011}else{0b1011};
+    #[cfg(rar_pad)]
+    let live=live|(1<<CALCULATOR);
+    assert_eq!(call(LIVE,0,0),live);
     assert_eq!(call(SEND,2,0),DENIED);
     line(&text);
     line(b"RAR-APP:IPC-OK");
+    #[cfg(rar_pad)]
+    assert!(if cfg!(rar_compat){matches!(mode,b'E'|b'e')}else{mode==b'N'});
     match mode {
         #[cfg(rar_compat)]
         b'G'|b'X'|b'g'|b'x'|b'E'|b'e'|b'I'|b'i'|b'K'|b'k'|b'F'|b'f'|b'O'|b'o'=>optional::session(mode,value),

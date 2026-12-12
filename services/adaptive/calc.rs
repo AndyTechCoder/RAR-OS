@@ -38,6 +38,11 @@ impl Pad {
         self.exchange = Some(exchange);
         Ok(())
     }
+    pub fn disconnect(&mut self) {
+        self.port.retire();
+        self.status.clear();
+        self.value.clear();
+    }
     pub fn installed(&self) -> bool {
         self.exchange.is_some()
     }

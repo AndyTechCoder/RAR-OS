@@ -33,7 +33,8 @@ fn receive() -> u32 {
 }
 
 fn check(slot: u64) {
-    assert_eq!(slot, CALCULATOR);
+    // This exact executable also runs without the optional worker.
+    assert!(matches!(slot, 4 | 5));
     for op in [
         INPUT,
         OUTPUT,

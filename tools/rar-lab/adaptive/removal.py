@@ -1,7 +1,7 @@
 """One isolated board, two immutable boot artifacts, one synthetic disk."""
 
 
-def removal_frames(token, episode):
+def removal_frames(token, episode, clients=False):
     if not isinstance(token, bytes) or len(token) != 8 or any(c not in b"0123456789abcdef" for c in token):
         raise ValueError("challenge")
     events = []
@@ -23,6 +23,15 @@ def removal_frames(token, episode):
 
     dock = bytes([2, 128, 2, 224, 1, 6])
     if episode == 1:
+        if clients:
+            see("catalog")
+            send(b"T", coords(281, 94))  # Native calculator
+            send(b"T", coords(50, 207))  # 7
+            send(b"T", coords(269, 207))  # multiply
+            see("factor")
+            send(b"T", coords(123, 323))  # 2
+            send(b"T", coords(269, 381))  # equals
+            send(b"T", coords(293, 448))  # library
         send(b"T", coords(100, 197))  # Trail
         send(b"T", coords(251, 271))  # notifications
         send(b"T", coords(251, 321))  # approximate location
@@ -40,7 +49,47 @@ def removal_frames(token, episode):
         send(b"U", b"\x02\x01")
         see("updated")
         send(b"T", coords(48, 448))
+        if clients:
+            send(b"T", coords(281, 94))
+            see("retained")
+            send(b"T", coords(293, 448))
         send(b"S")
+    elif episode == 2 and clients:
+        see("opening")
+        for phase, x in enumerate((20, 102, 102)):
+            send(b"G", bytes([1, 0, phase]) + coords(x, 202), 1)
+        see("selected")
+        send(b"T", coords(288, 448), 1)
+        see("clear")
+        for x, y in [(50, 207), (269, 149), (50, 381), (269, 381)]:
+            send(b"T", coords(x, y), 1)
+        see("division")
+        for x, y in [(50, 149), (50, 323), (123, 323), (196, 323), (269, 207)]:
+            send(b"T", coords(x, y), 1)
+        send(b"D", dock, 1)
+        see("docked")
+        operand = str(10000 + int(token, 16) % 90000).encode("ascii")
+        send(b"K", b"\x05" + operand, 2)
+        send(b"C", b"\x01", 2)  # Enter
+        see("product")
+        send(b"B", coords(543, 69), 2)  # Insert in Notes
+        send(b"C", b"\x06", 2)  # Undo
+        see("restored")
+        send(b"C", b"\x07", 2)  # Redo
+        send(b"C", b"\x08", 2)  # Save
+        see("saved")
+        send(b"C", b"\x23", 2)  # Switch to calculator
+        send(b"K", b"\x08c12+50%=", 2)
+        see("percent")
+        send(b"C", b"\x22", 2)  # Settings
+        send(b"B", coords(401, 155), 2)  # Ink
+        send(b"B", coords(401, 258), 2)  # Larger text
+        send(b"C", b"\x08", 2)
+        send(b"C", b"\x23", 2)
+        send(b"U", b"\x02\x01", 2)
+        send(b"Z", bytes([125]), 3)
+        see("large")
+        send(b"S", epoch=4)
     elif episode == 2:
         see("opening")
         for phase, x in enumerate((20, 102, 102)):
@@ -70,13 +119,18 @@ def removal_frames(token, episode):
         send(b"T", coords(155, 189))
         see("advanced")
         send(b"T", coords(48, 448))
+        if clients:
+            send(b"T", coords(281, 94))
+            see("cleared")
+            send(b"T", coords(293, 448))
         send(b"S")
     else:
         raise ValueError("episode")
     return events, views
 
 
-def removal(arch, split, expected, tokens, volume):
+def removal(arch, split, expected, tokens, volume, clients=False):
+    check(type(clients) is bool, "native client profile")
     check(arch in ("arm64", "x86_64") and 1024 <= split <= 16777216, "removal input")
     check(len(tokens) == len(set(tokens)) == 3 and
           all(re.fullmatch("[0-9a-f]{8}", t) for t in tokens), "boot challenges")
@@ -97,7 +151,7 @@ def removal(arch, split, expected, tokens, volume):
         # The VM is already gone before selecting the next boot image.
         blob = native if episode == 2 else optional
         Path("/tmp/input.bin").write_bytes(blob)
-        result = boot(arch, "removal", token.encode(), episode, volume.encode())
+        result = boot(arch, "clients" if clients else "removal", token.encode(), episode, volume.encode())
         results.append(result)
         if not result["complete"]:
             break

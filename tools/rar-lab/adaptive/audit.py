@@ -120,7 +120,7 @@ def profile(r, pin, rev):
           "run pin or status")
     arch, scenario = r["arch"], r["scenario"]
     check(arch in ("arm64", "x86_64") and
-          scenario in ("boot", "workspace", "session", "persistence", "recovery", "removal", *APPS, *PAIRS), "scenario")
+          scenario in ("boot", "workspace", "session", "persistence", "recovery", "removal", "clients", *APPS, *PAIRS), "scenario")
     pair = scenario in PAIRS
     challenges = [r["nonce"], r["second"]]
     volumes = [r["volume"]]
@@ -131,12 +131,12 @@ def profile(r, pin, rev):
         check(arch != r["peer"] and r["peer"] in ("arm64", "x86_64"), "peer identity")
         challenges.append(r["third"])
         volumes.append(r["other_volume"])
-    elif scenario == "removal":
+    elif scenario in ("removal","clients"):
         challenges.append(r["third"])
     for cells, size in [(challenges, 8), (volumes, 32)]:
         check(all(hex_value(v, size) for v in cells) and len(set(cells)) == len(cells),
               "test fixture identities")
-    other = ["peer-a","peer-b"] if pair else ["native-a","native-b"] if scenario=="removal" else []
+    other = ["peer-a","peer-b"] if pair else ["native-a","native-b"] if scenario in ("removal","clients") else []
     phases = ["build-a", "build-b", *other, "launch"]
     check([a["phase"] for a in r["records"]] == phases, "phases")
     return arch, scenario
@@ -154,13 +154,17 @@ def program(r, scripts, record, primary_length):
     if kind == "build":
         args = [r["peer"] if peer else arch, scripts["packer"]]
         if not peer:
-            args.append(mode in APPS or mode=="removal" and not phase.startswith("native-"))
+            args.append(mode in APPS or mode in ("removal","clients") and not phase.startswith("native-"))
             if mode == "recovery":
                 args.append(True)
+            if mode == "clients":
+                args.extend([False,True])
         return header + "build(" + ",".join(map(repr, args)) + ")"
-    if mode == "removal":
+    if mode in ("removal","clients"):
         hashes = tuple(r["records"][n]["output"] for n in (0, 2))
         args = [arch, primary_length, hashes, [r["nonce"],r["second"],r["third"]], r["volume"]]
+        if mode == "clients":
+            args.append(True)
         return header + scripts["removal.py"] + "\nremoval(" + ", ".join(map(repr,args)) + ")"
     if mode in PAIRS:
         hashes = tuple(r["records"][n]["output"] for n in (0, 2))
@@ -203,7 +207,7 @@ class Audit:
             self.scripts["postcards.py"] = git("cat-file","blob",self.pin+":"+LAB+"postcards.py").decode()
         if scenario in ROUTES:
             self.scripts["routes.py"] = git("cat-file","blob",self.pin+":"+LAB+"routes.py").decode()
-        if scenario == "removal":
+        if scenario in ("removal","clients"):
             script = git("cat-file","blob",self.pin+":"+LAB+"removal.py")
             self.scripts["removal.py"] = script.decode()
             audit["gestures_sha256"] = digest(script)
@@ -252,7 +256,7 @@ class Audit:
             audit["readback_renderer_sha256"] = digest(git("cat-file","blob",renderer+":"+LAB+"nearby.rs"))
             if self.pin==FIRST_REVIEW:
                 check(audit["readback_renderer_sha256"]==FIRST_RENDERER,"initial renderer drift")
-        if reviewed_pair or scenario in (*APPS, "removal", "session"):
+        if reviewed_pair or scenario in (*APPS, "removal", "clients", "session"):
             native_reference = read(path/"reference.txt", 1024 if scenario == "session" else 4096)
         elif scenario in ("workspace","recovery"):
             native_reference = read(path/"reference.ppm", 2*MIB)
@@ -267,7 +271,7 @@ class Audit:
                   "missing paired frame comparison")
             check(audit["readback_renderer_sha256"] == result["renderer_sha256"],
                   "expected presenter changed")
-        check(scenario != "removal" or "native_images" in result, "missing native measurements")
+        check(scenario not in ("removal","clients") or "native_images" in result, "missing native measurements")
         check(digest(read(path/"run.json", 256*1024)) == audit["journal_sha256"], "journal changed")
         if scenario == "session":
             check(result["episodes"][0]["application"].get("compared") is True,

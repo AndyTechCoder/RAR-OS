@@ -23,6 +23,7 @@ MIB = 1024 * 1024
 # One count per guest boot, fixed by the reviewed launcher. The guest
 # cannot add an extra capture or choose an alternative input script.
 CAPTURES = {
+    "clients": (8, 11, 5),
     "boot": (0,), "workspace": (3,), "persistence": (0, 0),
     "session": (6, 0), "recovery": (1, 1),
     "localtimeout": (2, 2, 0), "offertimeout": (2, 5, 0),
@@ -215,26 +216,28 @@ def main(controller, source, arch, scenario):
         packer = command([*GIT, "show", pin + ":tools/rar-lab/modern/boot_image.py"]).decode()
         routes = scenario in ("routes_arm64","routes_x64")
         cards = scenario in ("cards_arm64","cards_x64")
-        optional = routes or cards or scenario in ("apps_arm64", "apps_x64", "removal")
-        extra = ",True" if scenario == "recovery" else ""
+        clients = scenario == "clients"
+        optional = routes or cards or clients or scenario in ("apps_arm64", "apps_x64", "removal")
+        extra = ",False,True" if clients else ",True" if scenario == "recovery" else ""
         images_out = [execute(pin, images, "build", f"build({arch!r},{packer!r},{optional!r}{extra})", src, directory,
                               "build-" + suffix, records) for suffix in ("a", "b")]
         blob = images_out[0]
         require(blob == images_out[1] and 1024 <= len(blob) <= 16 * MIB, "reproducibility")
         call = f"launch({arch!r},{scenario!r},{sha(blob)!r},{nonce!r},{second!r},{volume!r})"
         tokens = [nonce, second] if scenario in ("persistence", "session", "recovery") or optional else [nonce]
-        if scenario == "removal":
+        if clients or scenario == "removal":
             third = secrets.token_hex(4)
             tokens = [nonce, second, third]
             require(len(set(tokens)) == 3, "removal collision")
             summary.update(third=third)
-            native = [execute(pin, images, "build", f"build({arch!r},{packer!r},False)", src,
+            native = [execute(pin, images, "build", f"build({arch!r},{packer!r},False{extra})", src,
                               directory, "native-" + suffix, records) for suffix in ("a","b")]
             other = native[0]
             require(other == native[1] and 1024 <= len(other) <= 16*MIB and other != blob,
                     "native reproduction")
+            profile = ", True" if clients else ""
             call = trusted(pin, "removal.py") + "\n" + (
-                f"removal({arch!r}, {len(blob)}, {(sha(blob),sha(other))!r}, {tokens!r}, {volume!r})")
+                f"removal({arch!r}, {len(blob)}, {(sha(blob),sha(other))!r}, {tokens!r}, {volume!r}{profile})")
             blob += other
         elif optional:
             name = "postcards.py" if cards else "routes.py" if routes else "app_frames.py"

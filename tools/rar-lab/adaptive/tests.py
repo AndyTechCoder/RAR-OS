@@ -44,7 +44,7 @@ class Lab(unittest.TestCase):
     def test_reviewed_capture_limits_match_the_input_fixtures(self):
         limits=scope["CAPTURES"]
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair",
-                                      "recovery","apps_arm64","apps_x64","removal",
+                                      "recovery","apps_arm64","apps_x64","removal","clients",
                                       "routes_arm64","routes_x64","cards_arm64","cards_x64","offline","decline",
                                       "silent","unpaired","lostreceipt","localtimeout","offertimeout"})
         for token in [b"12345678",b"deadbeef"]:
@@ -72,6 +72,37 @@ class Lab(unittest.TestCase):
         self.assertEqual(limits["boot"],(0,))
         self.assertEqual(limits["recovery"],(1,1))
         self.assertEqual(limits["persistence"],(0,0))
+
+    def test_native_client_inputs_and_bounds(self):
+        limits=scope["CAPTURES"]["clients"]
+        self.assertEqual(limits,(8,11,5))
+        fixture=[]
+        wire=0
+        for n,count in enumerate((22,30,8),start=1):
+            packets,views=scope["removal_frames"](b"feedc0de",n,True)
+            labels,widths,pages=scope["CLIENTS"][n]
+            self.assertEqual(len(packets),count)
+            self.assertEqual(len(views)+1,limits[n-1])
+            self.assertEqual(list(views.values()),list(labels[:-1]))
+            self.assertEqual(len(labels),len(widths))
+            self.assertTrue(all(2<=len(e)<=11 for e in packets))
+            self.assertTrue(all(0<=k<count for k in views))
+            self.assertEqual(packets[-1][0],ord("S"))
+            if n!=2:
+                self.assertEqual(len(pages),count)
+            for at,packet in enumerate(packets):
+                fixture.append(packet.hex()+" "+views.get(at,"-"))
+            wire+=sum(4*((w*480*3+32)//3+1) for w in widths)
+            for token in (b"00000000",b"ffffffff",b"189abcde"):
+                changed,captures=scope["removal_frames"](token,n,True)
+                self.assertEqual(views,captures)
+                self.assertEqual(len(changed),count)
+                if n==2:
+                    self.assertEqual(changed[14],b"K\x02\x05"+str(10000+int(token,16)%90000).encode())
+                    changed[14]=packets[14]
+                self.assertEqual(packets,changed)
+        self.assertEqual(fixture,(HERE.parents[2]/"tests/compat/clients.hex").read_text().splitlines())
+        self.assertLess(wire+1024*1024,20*1024*1024)
 
     def test_route_challenges_and_bounded_capture_list(self):
         self.assertEqual(scope["route_fixture"](),
@@ -556,6 +587,28 @@ class Lab(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(run,boot,bad,prior,ref)
 
+    def test_native_client_requires_the_task_and_exact_fault(self):
+        check=scope["removal_proof"]
+        run=dict(scenario="clients",records=[{"output":c*64} for c in "aabb"])
+        prior=[dict(disk="1"*64,removal=dict(apps_sha256="4"*64,documents_sha256="2"*64))]
+        ref={2:dict(before="a"*64,after="b"*64,images=[],widths=[])}
+        boot=dict(episode=2,artifact="b"*64,applications="4"*64,documents="3"*64,
+                  disk="5"*64,elapsed_ms=list(range(38)),frames=[])
+        events=["RAR-APP:IPC-OK","RAR-CONTINUE:NATIVE"]+[f"RAR-LAB:VOLUME-{i}" for i in range(4)]
+        events+=["RAR-WORK:SNAPSHOT="+"a"*64]+["RAR-LAB:NEXT"]*30
+        events+=["RAR-WORK:SESSION=30,2,0,1","RAR-CLIENT:4,24,7,1,1024,2000000",
+                 "RAR-LAB:CLIENT-CHECK","RAR-ISOLATION:NATIVE-DISPLAY","RAR-CLIENT:RETIRED",
+                 "RAR-LAB:RETURN","RAR-APP:NATIVE-RESUMED",
+                 "RAR-WORK:SNAPSHOT="+"b"*64,"RAR-LAB:COMPLETE"]
+        self.assertEqual(check(run,boot,events,prior,ref)["client"]["requests"],24)
+        for i in range(36,len(events)-1):
+            with self.assertRaises(ValueError):
+                check(run,boot,events[:i]+events[i+1:],prior,ref)
+        for old,new in [("4,24","5,24"),("7,1,1024","25,1,1024"),("7,1,1024","250,250,1024"),
+                        ("24,7","25,7"),("1024,","0,"),("NATIVE-DISPLAY","APP-STORAGE")]:
+            with self.assertRaises(ValueError):
+                check(run,boot,[s.replace(old,new) for s in events],prior,ref)
+
     def test_audit_inputs(self):
         import runpy
         audit = runpy.run_path(str(HERE/"audit.py"))
@@ -584,6 +637,17 @@ class Lab(unittest.TestCase):
                                           dict(record,phase="build-b"),0),
                          "g\nmake\nguard({})\nbuild('arm64','pack',False)")
 
+        test=dict(r,scenario="clients",third="12345678",
+                  records=[dict(phase=k,output="0"*64) for k in
+                           ("build-a","build-b","native-a","native-b","launch")])
+        scripts["removal.py"]="rotate"
+        self.assertEqual(audit["profile"](test,pin,source),("arm64","clients"))
+        for phase,option in [("build-a","True"),("native-a","False")]:
+            self.assertEqual(audit["program"](test,scripts,dict(record,phase=phase),0),
+                             f"g\nmake\nguard({{}})\nbuild('arm64','pack',{option},False,True)")
+        rotate=audit["program"](test,scripts,record,5)
+        self.assertIn("\nrotate\nremoval('arm64', 5, ",rotate)
+        self.assertTrue(rotate.endswith(", True)"))
         test=dict(r,scenario="routes_x64")
         self.assertEqual(audit["profile"](test,pin,source),("arm64","routes_x64"))
         self.assertEqual(audit["program"](test,scripts,dict(record,phase="build-a"),0),
