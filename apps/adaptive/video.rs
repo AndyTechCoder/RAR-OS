@@ -102,6 +102,10 @@ pub fn journey(token:u32){
                 mode(w.seat.active().width);
                 full=full.max(paint(&w,&mut frame,&mut cache,Scene::new(&w).g.screen));
             }
+            Dispatch::Edit(regions)=>{
+                for r in regions {if !r.empty(){paint(&w,&mut frame,&mut cache,r);}}
+                input_ticks=input_ticks.max(ticks()-began);
+            }
             Dispatch::Redraw(r)=>{
                 paint(&w,&mut frame,&mut cache,r);
                 if matches!(event.event,Event::Text(..)){input_ticks=input_ticks.max(ticks()-began);}

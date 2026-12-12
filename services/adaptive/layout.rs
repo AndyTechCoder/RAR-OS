@@ -214,7 +214,7 @@ impl<'a,'b> Scene<'a,'b>{
             let b=g.modal;
             visit(cell(match dialog{Dialog::NewNote=>"New note",Dialog::Folder=>"New folder",Dialog::Rename=>"Rename"},
                  Role::Heading,b,Action::None,Look::Dialog));
-            visit(cell(w.field.as_str(),Role::TextField,Rect::new(b.x+14,b.y+38,b.w-28,b.h-94),Action::None,Look::TextField));
+            visit(cell(w.field.as_str(),Role::TextField,Rect::new(b.x+14,b.y+38,b.w-28,b.h-94),Action::FocusField,Look::TextField));
             for (i,(name,action)) in [("Cancel",Action::Dismiss),("Done",Action::Submit)].into_iter().enumerate(){
                 visit(cell(name,Role::Button,Rect::new(b.x+8+(b.w/2-4)*i as i32,b.bottom()-50,b.w/2-12,44),
                     action,Look::Button).enabled(i==0||!w.field.as_str().is_empty()));
@@ -245,27 +245,43 @@ impl<'a,'b> Scene<'a,'b>{
         self.visit(|c|if c.interactive()&&c.node.bounds.contains(x,y){result=Some(c.node.action)});
         result
     }
-    pub fn index_of(&self,action:Action)->Option<usize>{
+    /// One keyboard stop for each action. The side pane and the dock
+    /// deliberately offer the same destinations, as can the touch keys.
+    fn stops(&self,mut visit:impl FnMut(Action,usize)){
+        let mut switches=[false;4];
+        let mut keyboard=false;
+        let mut submit=false;
         let mut i=0;
-        let mut found=None;
-        self.visit(|c|if c.interactive(){
-            if c.node.action==action && found.is_none(){found=Some(i);}
+        self.visit(|c|{
+            if !c.interactive(){return;}
+            let action=c.node.action;
+            let seen=match action{
+                Action::Switch(app)=>Some(&mut switches[app.index()]),
+                Action::Keyboard=>Some(&mut keyboard),
+                Action::Submit=>Some(&mut submit),
+                _=>None,
+            };
+            if let Some(flag)=seen {
+                if *flag{return;}
+                *flag=true;
+            }
+            visit(action,i);
             i+=1;
         });
+    }
+    pub fn index_of(&self,action:Action)->Option<usize>{
+        let mut found=None;
+        self.stops(|a,i|if action==a{found=Some(i)});
         found
     }
     pub fn action_at(&self,index:usize)->Option<Action>{
-        let mut n=0;
-        let mut result=None;
-        self.visit(|c|if c.interactive(){
-            if n==index{result=Some(c.node.action);}
-            n+=1;
-        });
-        result
+        let mut found=None;
+        self.stops(|a,i|if index==i{found=Some(a)});
+        found
     }
     pub fn count(&self)->usize{
         let mut n=0;
-        self.visit(|c|n+=usize::from(c.interactive()));
+        self.stops(|_,_|n+=1);
         n
     }
     pub fn position(&self,x:i32,y:i32)->usize{
@@ -284,13 +300,13 @@ impl<'a,'b> Scene<'a,'b>{
         let text=self.w.note.text();
         let top=self.w.note.position().top;
         if down{
-            let mut rows=Rows::unbounded(text,top,self.g.body,self.style.body);
+            let mut rows=Rows::through(text,top,self.g.body,self.style.body);
             return rows.nth(1).map_or(top,|r|r.start);
         }
         if top==0{return 0;}
         let previous=text[..top].strip_suffix('\n').unwrap_or(&text[..top]);
         let start=previous.rfind('\n').map_or(0,|i|i+1);
-        Rows::unbounded(text,start,self.g.body,self.style.body).take_while(|r|r.start<top)
+        Rows::through(text,start,self.g.body,self.style.body).take_while(|r|r.start<top)
             .last().map_or(start,|r|r.start)
     }
     pub fn rows(&self)->Rows<'a>{
@@ -302,7 +318,7 @@ impl<'a,'b> Scene<'a,'b>{
 /// At most one extra empty row follows a trailing newline.
 pub struct Rows<'a>{text:&'a str,at:usize,left:usize,width:i32,face:Face}
 impl<'a> Rows<'a>{
-    fn unbounded(text:&'a str,at:usize,area:Rect,face:Face)->Self{
+    pub(super) fn through(text:&'a str,at:usize,area:Rect,face:Face)->Self{
         Self{left:text.len().saturating_add(1),..Self::new(text,at,area,face)}
     }
     pub fn new(text:&'a str,at:usize,area:Rect,face:Face)->Self{

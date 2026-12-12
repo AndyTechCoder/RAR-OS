@@ -105,6 +105,7 @@ extern "C" fn dispatch(irq:u64,address:u64)->u64 {
     let next=loop{
         if let Some(task)=r.cpu.next(){break task;}
         if !r.cpu.running(){
+            unsafe{asm!("msr cntp_ctl_el0,xzr","isb",options(nostack));}
             loop{unsafe{asm!("wfi",options(nostack));}}
         }
         // IRQ remains masked. GIC timer pending wakes WFI. Check ISTATUS

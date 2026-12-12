@@ -16,6 +16,18 @@ fn receive(from:u64)->u32 {
     }
 }
 
+// A service waiting for its client has no request in flight. Do not
+// convert a quiet desktop into a transport error. Peer death is final.
+fn request()->u32{
+    loop{
+        match call(RECV,0,0){
+            RETRY=>crate::native::park(250),
+            DEAD=>exit(),
+            word=>return u32::try_from(word).unwrap(),
+        }
+    }
+}
+
 fn outbox(bytes:&[u8]){
     assert!(bytes.len()<=EXCHANGE_SIZE as usize);
     // SAFETY: mapped solely in the two roles. No references into this
@@ -124,14 +136,14 @@ const SAVE:u32=0x10000000;
 const STOP:u32=3;
 
 fn serve()->Result<(),Error>{
-    let request=receive(0);
+    let command=request();
     let mut seed=[0;32];
     inbox(&mut seed);
     let key=sha256(&seed).map_err(|_|Error::Invalid)?;
     let mut medium=Media::open()?;
     // This task owns its entire static scratch in its private address space.
     let scratch=unsafe{&mut *core::ptr::addr_of_mut!(STAGING)};
-    let mut volume=match request {
+    let mut volume=match command {
         CREATE=>{
             let vol=Volume::provision_lab(&mut medium,key)?;
             send(0,1);
@@ -142,14 +154,14 @@ fn serve()->Result<(),Error>{
             if vol.read_only() || vol.generation()!=2 {return Err(Error::Corrupt);}
             outbox(&scratch[..size]);
             send(0,size as u32);
-            if receive(0)!=STOP{return Err(Error::Invalid);}
+            if request()!=STOP{return Err(Error::Invalid);}
             return Ok(());
         }
         _=>return Err(Error::Invalid),
     };
     let mut transaction=0u64;
     loop {
-        let word=receive(0);
+        let word=request();
         if word==STOP{return Ok(());}
         let size=word.checked_sub(SAVE).ok_or(Error::Invalid)? as usize;
         transaction=transaction.checked_add(1).ok_or(Error::Capacity)?;
@@ -165,7 +177,7 @@ pub fn service()->! {
     // Stay alive after publishing the last response. Exit revokes mailboxes.
     if serve().is_err() {
         send(0,0);
-        let _=receive(0);
+        let _=request();
     }
     exit()
 }

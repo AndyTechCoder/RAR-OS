@@ -48,6 +48,7 @@ pub struct Workspace<'a>{
     pub keyboard:bool,
     pub shift:bool,
     pub cursor:Option<Point>,
+    pub(super) captured:[Option<Action>;11],
     pub focus:Focus,
     pub error:Option<Failure>,
     pub gallery:u32,
@@ -73,7 +74,7 @@ impl<'a> Workspace<'a>{
         instances[0]=Instance{id:1,status:Life::Foreground};
         Ok(Self{session,docs,note,seat:Seat::new(PANEL,TOUCH)?,terminal:Terminal::new(),
                 preferences,folder,selected:id,first_visible:0,trash:false,dialog:None,
-                field:Text::new(),keyboard:false,shift:false,cursor:None,focus:Focus::Editor,
+                field:Text::new(),keyboard:false,shift:false,cursor:None,captured:[None;11],focus:Focus::Editor,
                 error:None,gallery:0,app:App::Notes,instances,next_instance:2,readonly,
                 changes:None,last_theme:Theme::Paper,note_folder:folder})
     }
@@ -157,7 +158,7 @@ impl<'a> Workspace<'a>{
     }
     pub fn switch(&mut self,target:App)->Result<(),Failure>{
         if self.dialog.is_some(){return Err(Failure::Busy);}
-        if self.app==target{return Ok(());}
+        if self.app==target{self.focus=self.normal_focus();return Ok(());}
         let dst=&mut self.instances[target.index()];
         if dst.status==Life::Closed {
             let id=self.next_instance;
@@ -186,6 +187,7 @@ impl<'a> Workspace<'a>{
     pub fn change(&mut self,epoch:u64,change:Change)->Result<(),Failure>{
         self.seat.change(epoch,change)?;
         self.cursor=None;
+        self.captured.fill(None);
         if self.seat.inputs()&TOUCH==0{self.keyboard=false;}
         Ok(())
     }
@@ -307,7 +309,7 @@ impl<'a> Workspace<'a>{
     }
     fn apply(&mut self,action:Action,now:u64)->Result<Resulting,Failure>{
         use Action::*;
-        if self.dialog.is_some() && !matches!(action,Key(_)|Erase|Submit|Dismiss|Back|Keyboard){
+        if self.dialog.is_some() && !matches!(action,Key(_)|Erase|Submit|Dismiss|Back|Keyboard|FocusField){
             return Err(Failure::Busy);
         }
         match action{
@@ -391,6 +393,7 @@ impl<'a> Workspace<'a>{
             }
             Edit if self.app==App::Notes=>{self.focus=Focus::Editor;return Ok(Resulting::PlaceCaret);}
             FocusCommand if self.app==App::Terminal=>self.focus=Focus::Command,
+            FocusField if self.dialog.is_some()=>self.focus=Focus::Dialog,
             Keyboard if self.seat.inputs()&TOUCH!=0=>self.keyboard=!self.keyboard,
             Key(c)=>{
                 if c=='⇧'{self.shift=!self.shift;}

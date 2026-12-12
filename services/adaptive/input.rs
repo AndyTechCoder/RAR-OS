@@ -13,7 +13,65 @@ pub enum Key {
     Move(Movement,bool), Scroll(bool), Recall, Delete,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub enum Dispatch { Redraw(Rect), Mode, Save, Finish, Ignored }
+pub enum Dispatch { Redraw(Rect), Edit([Rect;4]), Mode, Save, Finish, Ignored }
+
+/// Keep insertion visible without renumbering logical offsets on resize.
+/// For jumps across long paragraphs, scan the affected text once.
+fn reveal(w:&mut Workspace<'_>)->Result<(),Failure>{
+    let s=Scene::new(w);
+    let at=w.note.position().caret;
+    if s.rows().any(|r|r.start<=at && at<=r.end){return Ok(());}
+    let text=w.note.text();
+    let line=text[..at].rfind('\n').map_or(0,|i|i+1);
+    let mut top=line;
+    for row in super::layout::Rows::through(text,line,s.g.body,s.style.body){
+        if row.start>at {break;}
+        top=row.start;
+        if row.end>at {break;}
+    }
+    w.note.scroll_to(top)?;
+    Ok(())
+}
+
+fn edit(w:&mut Workspace<'_>,epoch:u64,device:u8,text:&str,now:u64)->Result<Dispatch,Failure>{
+    if w.focus!=Focus::Editor||w.app()!=App::Notes{
+        w.commit_text(epoch,device,text,now)?;
+        return Ok(Dispatch::Redraw(Scene::new(w).g.screen));
+    }
+    let old=w.note.position();
+    let controls=(!w.note.dirty(),w.note.can_undo(),w.note.can_redo());
+    let first=Scene::new(w).rows().enumerate().find(|(_,row)|row.end>=old.selection().start);
+    w.commit_text(epoch,device,text,now)?;
+    reveal(w)?;
+    let scene=Scene::new(w);
+    let g=scene.g;
+    let mut damage=[Rect::default();4];
+    let new=w.note.position();
+    let mut body=g.body;
+    if old.top==new.top && let Some((i,prior))=first{
+        let advance=scene.style.body.line();
+        let delta=i as i32*advance;
+        let y=(body.y+delta-2).max(body.y);
+        let mut bottom=body.bottom();
+        // Reuse unchanged later rows only if this edit is contained in
+        // one row, both wraps end at the same suffix and no line was split.
+        if old.selection().end<=prior.end && !text.contains(['\n','\r']) &&
+           let Some(after)=scene.rows().nth(i) &&
+           after.start==prior.start && after.end==prior.end-old.selection().len()+text.len() {
+            bottom=bottom.min(body.y+delta+advance+2);
+        }
+        // Wrapping at a word boundary can pull text up from the next row.
+        let top=if i==0{y}else{y-advance};
+        body=Rect::new(body.x,top,body.w,bottom-top).clip(g.body);
+    }
+    damage[0]=body;
+    if controls!=(!w.note.dirty(),w.note.can_undo(),w.note.can_redo()) {
+        damage[1]=Rect::new(g.main.x,g.main.y,g.main.w,g.head);
+        if g.wide{damage[2]=Rect::new(g.pane.x,g.pane.bottom()-60,g.pane.w,60);}
+    }
+    damage[3]=g.footer;
+    Ok(Dispatch::Edit(damage))
+}
 
 fn activate(w:&mut Workspace<'_>,action:Action,now:u64,point:Option<(i32,i32)>)->Result<Dispatch,Failure>{
     let change=w.perform(action,now)?;
@@ -31,11 +89,26 @@ fn activate(w:&mut Workspace<'_>,action:Action,now:u64,point:Option<(i32,i32)>)-
 
 pub fn contact(w:&mut Workspace<'_>,event:Contact,now:u64)->Result<Dispatch,Failure>{
     let old=w.cursor;
-    if let Some(pos)=w.contact(event)?{
-        let (x,y)=(i32::from(pos.x),i32::from(pos.y));
-        if let Some(action)=Scene::new(w).hit(x,y){
-            return activate(w,action,now,Some((x,y)));
+    let up=w.contact(event)?;
+    let slot=if event.device==POINTER{10}else{usize::from(event.slot)};
+    match event.phase{
+        Phase::Cancel=>w.captured[slot]=None,
+        Phase::Down=>{
+            let d=w.seat.active();
+            let scale=100u32;
+            let tx=|v:u16|(u32::from(v)*scale/u32::from(d.scale))as i32;
+            w.captured[slot]=Scene::new(w).hit(tx(event.position.x),tx(event.position.y));
         }
+        Phase::Up=>{
+            let prior=w.captured[slot].take();
+            if let Some(pos)=up{
+                let (x,y)=(i32::from(pos.x),i32::from(pos.y));
+                if let Some(action)=Scene::new(w).hit(x,y) && prior==Some(action){
+                    return activate(w,action,now,Some((x,y)));
+                }
+            }
+        }
+        Phase::Move=>(),
     }
     if old!=w.cursor{
         let region=|p:super::display::Point|Rect::new(i32::from(p.x)-2,i32::from(p.y)-2,19,23);
@@ -64,10 +137,7 @@ pub fn frame(w:&mut Workspace<'_>,frame:Frame<'_>,now:u64)->Result<Dispatch,Fail
             if touch{contact(w,c,now)?;c.phase=Phase::Up;}
             contact(w,c,now)
         }
-        Event::Text(device,text)=>{
-            w.commit_text(epoch,device,text,now)?;
-            Ok(Dispatch::Redraw(Scene::new(w).g.main))
-        }
+        Event::Text(device,text)=>edit(w,epoch,device,text,now),
         Event::Change(change)=>{w.change(epoch,change)?;Ok(Dispatch::Mode)}
         Event::Stop=>Ok(Dispatch::Finish),
     }
@@ -106,6 +176,7 @@ pub fn key(w:&mut Workspace<'_>,epoch:u64,k:Key,now:u64)->Result<Dispatch,Failur
         Key::New=>Action::New,Key::Switch(a)=>Action::Switch(a),
         Key::Move(m,extend)=>{
             w.navigate(epoch,m,extend)?;
+            reveal(w)?;
             return Ok(Dispatch::Redraw(Scene::new(w).g.body));
         }
         Key::Scroll(up)=>if up{Action::Up}else{Action::Down},
@@ -121,4 +192,163 @@ pub fn key(w:&mut Workspace<'_>,epoch:u64,k:Key,now:u64)->Result<Dispatch,Failur
         _=>return Err(Failure::Unsupported),
     };
     activate(w,action,now,None)
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use super::super::{display::{Change,Display,Point},font::Cache,render::render,workspace::EXTERNAL};
+    fn order(w:&mut Workspace<'_>,event:Event<'_>,now:u64)->Result<Dispatch,Failure>{
+        frame(w,Frame{epoch:w.seat.epoch(),event},now)
+    }
+    fn check_damage(w:&Workspace<'_>,cache:&mut Cache,prior:&mut [u32],d:Dispatch){
+        let area=Scene::new(w).g.screen;
+        match d{
+            Dispatch::Edit(regions)=>for r in regions{
+                if !r.empty(){assert!(render(w,prior,cache,r));}
+            }
+            Dispatch::Mode=>assert!(render(w,prior,cache,area)),
+            Dispatch::Redraw(r)=>assert!(render(w,prior,cache,r)),
+            _=>(),
+        }
+        let mut reference=vec![0;(area.w*area.h)as usize];
+        assert!(render(w,&mut reference,cache,area));
+        if let Some((i,_))=reference.iter().zip(prior).enumerate().find(|(_, (a,b))|**a!=**b){
+            panic!("damage mismatch at {},{} for {d:?}",i%area.w as usize,i/area.w as usize);
+        }
+    }
+
+    #[test]
+    fn dirty_regions_match_repaint(){
+        let (mut docs,mut buf)=([0;4096],[0;4096]);
+        let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+        let mut cache=Cache::new();
+        let mut pixels=vec![0;640*480];
+        check_damage(&w,&mut cache,&mut pixels,Dispatch::Mode);
+        for event in [Event::Touch(277,208),Event::Text(TOUCH,"74c28501"),
+                      Event::Change(Change::Dock(EXTERNAL,KEYBOARD|POINTER)),
+                      Event::Pointer(526,219),Event::Text(KEYBOARD," ·"),
+                      Event::Pointer(6,7),Event::Pointer(88,430),Event::Text(KEYBOARD,"é ✨"),
+                      Event::Change(Change::Undock(2,TOUCH)),Event::Text(TOUCH," here and there")]{
+            let d=order(&mut w,event,3).unwrap();
+            check_damage(&w,&mut cache,&mut pixels,d);
+        }
+        for i in 0..28{
+            let fragment=if i%3==0{"added " }else{"words."};
+            let d=order(&mut w,Event::Text(TOUCH,fragment),4).unwrap();
+            check_damage(&w,&mut cache,&mut pixels,d);
+        }
+    }
+    #[test]
+    fn semantic_focus_does_not_move_to_another_action(){
+        let (mut docs,mut buf)=([0;4096],[0;4096]);
+        let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+        w.focus=Focus::Control(Action::Keyboard);
+        order(&mut w,Event::Change(Change::Dock(EXTERNAL,KEYBOARD|POINTER)),1).unwrap();
+        assert_eq!(key(&mut w,2,Key::Enter,2),Err(Failure::Busy));
+        assert_eq!(w.app(),App::Notes);
+        key(&mut w,2,Key::Tab(false),2).unwrap();
+        assert_eq!(w.focus,Focus::Control(Action::Switch(App::Notes)));
+        key(&mut w,2,Key::Tab(false),2).unwrap();
+        key(&mut w,2,Key::Enter,2).unwrap();
+        assert_eq!(w.app(),App::Files);
+    }
+    #[test]
+    fn restore_a_file_or_ancestor_before_edit(){
+        let (mut docs,mut buf)=([0;4096],[0;4096]);
+        let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+        w.switch(App::Files).unwrap();
+        w.perform(Action::Trash,2).unwrap();
+        w.switch(App::Notes).unwrap();
+        for a in [Action::Erase,Action::Redo,Action::Undo,Action::Key('x')]{
+            assert_eq!(w.perform(a,2),Err(Failure::ReadOnly));
+        }
+        w.switch(App::Files).unwrap();
+        w.perform(Action::Restore(2),3).unwrap();
+        assert_eq!(w.note.version(),3);
+        w.switch(App::Terminal).unwrap();
+        w.command("trash Journal",4).unwrap();
+        assert!(!w.note_available());
+        w.command("restore 1",5).unwrap();
+        w.command("open 'Journal/Coast path'",6).unwrap();
+        w.perform(Action::Key('X'),6).unwrap();
+        w.save(|_|Ok(())).unwrap();
+        assert_eq!(w.docs().get(2).unwrap().version,4);
+    }
+    #[test]
+    fn wrap_scroll_both_directions(){
+        let (mut docs,mut buf)=([0;4096],[0;4096]);
+        let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+        w.note.select(0,w.note.text().len()).unwrap();
+        w.note.insert(&"α βϝ🚀 ".repeat(128),2).unwrap();
+        w.note.scroll_to(0).unwrap();
+        let mut positions=vec![0];
+        while Scene::new(&w).step(true)!=w.note.position().top{
+            w.perform(Action::Down,4).unwrap();
+            positions.push(w.note.position().top);
+            assert!(positions.len()<100);
+        }
+        assert!(positions.len()>10);
+        positions.pop();
+        while let Some(last)=positions.pop(){
+            w.perform(Action::Up,5).unwrap();
+            assert_eq!(w.note.position().top,last);
+        }
+    }
+    #[test]
+    fn scaled_targets_and_input_races(){
+        let (mut docs,mut buf)=([0;4096],[0;4096]);
+        let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+        let mut down=Contact{epoch:1,display:1,device:TOUCH,phase:Phase::Down,
+                     position:Point{x:121,y:460},slot:0};
+        contact(&mut w,down,1).unwrap();
+        w.change(1,Change::Mode(Display{id:1,width:480,height:720,scale:150})).unwrap();
+        down.phase=Phase::Up;
+        assert!(contact(&mut w,down,2).is_err());
+        assert_eq!(w.app(),App::Notes);
+        let point=Point{x:181,y:690};
+        for phase in [Phase::Down,Phase::Up]{
+            contact(&mut w,Contact{epoch:2,phase,position:point,..down},3).unwrap();
+        }
+        assert_eq!(w.app(),App::Files);
+    }
+
+    #[test]
+    fn tab_reaches_all_actions_and_fields_after_docking(){
+        let (mut docs,mut buf)=([0;4096],[0;4096]);
+        let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+        w.change(1,Change::Dock(EXTERNAL,KEYBOARD|POINTER)).unwrap();
+        for app in App::ALL{
+            w.switch(app).unwrap();
+            let count=Scene::new(&w).count();
+            for rev in [false,true]{
+                let mut seen=Vec::new();
+                for _ in 0..count {
+                    key(&mut w,2,Key::Tab(rev),3).unwrap();
+                    assert!(!seen.contains(&w.focus),"{app:?} {rev:?} {:?}",w.focus);
+                    seen.push(w.focus);
+                }
+                assert_eq!(seen.len(),count);
+            }
+        }
+        w.switch(App::Files).unwrap();
+        key(&mut w,2,Key::New,2).unwrap();
+        key(&mut w,2,Key::Tab(false),2).unwrap();
+        assert_eq!(w.focus,Focus::Control(Action::FocusField));
+        key(&mut w,2,Key::Enter,2).unwrap();
+        assert_eq!(w.focus,Focus::Dialog);
+        w.commit_text(2,KEYBOARD,"Title",4).unwrap();
+        key(&mut w,2,Key::Enter,4).unwrap();
+        assert_eq!(w.title(),"Title");
+    }
+    #[test]
+    fn drags_do_not_activate_another_target(){
+        let (mut docs,mut buf)=([0;4096],[0;4096]);
+        let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+        let event=Contact{epoch:1,display:1,device:TOUCH,slot:0,phase:Phase::Down,
+                          position:Point{x:30,y:450}};
+        contact(&mut w,event,2).unwrap();
+        contact(&mut w,Contact{position:Point{x:100,y:450},phase:Phase::Up,..event},3).unwrap();
+        assert_eq!(w.app(),App::Notes);
+    }
 }
