@@ -189,8 +189,15 @@ static mut STAGING:[u8;MAX]=[0;MAX];
 pub fn save(t:&Tree<'_>)->Result<(),FileError>{
     let snapshot=t.snapshot();
     outbox(snapshot);
-    send(1,SAVE+snapshot.len()as u32);
-    if receive(1)as usize==snapshot.len(){Ok(())}else{Err(FileError::Corrupt)}
+    if call(SEND,1,u64::from(SAVE)+snapshot.len()as u64)!=0{return Err(FileError::Uncertain);}
+    let end=ticks().saturating_add(2000);
+    loop{
+        match call(RECV,1,0){
+            RETRY if ticks()<end=>crate::native::park(20),
+            reply if reply==snapshot.len()as u64=>return Ok(()),
+            _=>return Err(FileError::Uncertain),
+        }
+    }
 }
 
 /// Independent lab user journey. The second guest knows no old in-memory

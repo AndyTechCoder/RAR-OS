@@ -60,6 +60,7 @@ impl Terminal {
                 Error::Cycle=>"A folder cannot contain itself",
                 Error::Invalid=>"Check the command and its arguments",
                 Error::Corrupt=>"Unable to read the workspace",
+                Error::Uncertain=>"Storage unavailable. Edits are in memory.",
             });
         }
         result

@@ -31,12 +31,12 @@ def transcript(serial, arch, nonce):
     return events
 
 
-def raster(ppm,width):
+def raster(ppm,width,minimum=85):
     header = f"P6\n{width} 480\n255\n".encode()
     require(ppm.startswith(header) and len(ppm) == len(header)+width*480*3, "PPM geometry")
     data = ppm[len(header):]
     samples = {data[n:n+3] for n in range(0,len(data),3*13)}
-    require(len(samples) > 85, "insufficient picture detail")
+    require(len(samples) > minimum, "insufficient picture detail")
     return data
 
 
@@ -85,6 +85,38 @@ def workspace(boot, events, token, directory, source):
                 compared=reference.is_file(), **({"idle_ticks":idle_ticks} if idle_ticks else {}))
 
 
+def session(run,boot,events,episodes):
+    after = events[events.index("RAR-APP:IPC-OK")+1:-1]
+    require(after[:4] == [f"RAR-LAB:VOLUME-{i}" for i in range(4)],"volume handshake")
+    require("RAR-WORK:REFUSED" not in events, "user action refused")
+    identity = re.fullmatch(r"RAR-WORK:SNAPSHOT=([a-f0-9]{64})",after[-1])
+    require(identity is not None, "no snapshot")
+    require(boot["disk"] != sha(bytes(8388608)), "missing session disk")
+    if episodes:
+        first = episodes[0]
+        require(first["disk"] == boot["disk"] and first["events"][-2]==after[-1],
+                "state changed on reopen")
+        require(not boot["frames"] and after[4:-1]==["RAR-WORK:LOGBOOK="+run["nonce"]],
+                "fresh boot did not recover user input")
+        return {"reopened": True}
+    require(after[4:-2]==["RAR-LAB:NEXT"]*39, "missing input")
+    result = re.fullmatch(r"RAR-WORK:SESSION=39,(\d+),(\d+),(\d+)",after[-2])
+    require(result is not None, "session counters")
+    commits,saves,worst = map(int,result.groups())
+    require(commits>=4 and 0<saves<commits, "save behavior")
+    require(len(boot["frames"]) == 6, "session capture count")
+    dimensions = (320,320,320,640,640,320)
+    data = [raster(base64.b64decode(v,validate=True),w,12)
+            for v,w in zip(boot["frames"],dimensions,strict=True)]
+    require(len(set(map(sha,data)))==6, "duplicate frame")
+    for image in data[:3]:
+        require(image.count(bytes.fromhex("fffefa")) > 13000, "light surface")
+    for image in data[3:]:
+        require(image.count(bytes.fromhex("152128")) > 13000, "dark surface")
+    return dict(commits=commits,autosaves=saves,max_event_ticks=worst,
+                physical_widths=dimensions)
+
+
 def verify(directory):
     run = json.loads((directory / "run.json").read_bytes())
     require(run["passed"] is True, "failed run")
@@ -103,7 +135,7 @@ def verify(directory):
     require(a["id"] != b["id"] and a["input"] == b["input"] and a["program"] == b["program"]
             and a["output"] == b["output"] == launch["input"], "reproduction")
     boots = json.loads(out)
-    require(len(boots) == (2 if run["scenario"] == "persistence" else 1), "count")
+    require(len(boots) == (2 if run["scenario"] in ("persistence","session") else 1), "count")
     episodes = []
     for boot, token in zip(boots, (run["nonce"], run["second"])):
         require(boot["complete"] is True and boot["status"] == 0, "guest")
@@ -112,6 +144,8 @@ def verify(directory):
         extra = {}
         if run["scenario"] == "workspace":
             extra["presentation"] = workspace(boot,events,token,directory,run["source"])
+        if run["scenario"] == "session":
+            extra["application"] = session(run,boot,events,episodes)
         if run["scenario"] == "boot":
             require(events[-2] == "RAR-APP:IPC-OK" and not boot["frames"], "unexpected boot events")
         if run["scenario"] == "persistence":

@@ -42,22 +42,12 @@ fn paint(w:&Workspace<'_>,buffer:&mut [u32],cache:&mut Cache,dirty:Rect)->u64 {
     assert!(render::render(w,buffer,cache,dirty));
     if d.scale==100{present(buffer,d.width,dirty);}
     else{
-        // Resampling goes in a dedicated subroutine. Device width/height
-        // bound the destination independently of the layout and clip.
-        assert!(matches!(d.scale,110|125));
-        let layout=w.seat.layout();
-        let stride=usize::from(d.width);
-        let width=usize::from(layout.width);
-        let height=usize::from(layout.height);
-        let project=|v:usize,n:usize|(v*100/usize::from(d.scale)).min(n-1);
-        for y in 0..480{
-            let row=project(y,height)*width;
-            for x in 0..stride{
-                let p=buffer[row+project(x,width)];
-                // SAFETY: exactly stride*480 u32 stores as in present().
-                unsafe{(FRAMEBUFFER as *mut u32).add(y*stride+x).write_volatile(p);}
-            }
-        }
+        assert!(crate::services::scanout::scaled(d,buffer,dirty,|index,pixel|{
+            // SAFETY: the scaled presenter bounds the index independently
+            // of damage and layout. Never address a pixel outside this mode.
+            assert!(index<usize::from(d.width)*480);
+            unsafe{(FRAMEBUFFER as *mut u32).add(index).write_volatile(pixel);}
+        }));
         #[cfg(target_arch="aarch64")]
         unsafe{core::arch::asm!("dsb sy",options(nostack));}
         #[cfg(target_arch="x86_64")]
@@ -172,9 +162,12 @@ fn run(w:&mut Workspace<'_>){
         let mut size=0;
         loop {
             let now=ticks();
-            if w.autosave(now,crate::storage::save).unwrap(){
-                commits+=1;
-                autosaves+=1;
+            if w.due(now){
+                match w.autosave(now,crate::storage::save){
+                    Ok(true)=>{commits+=1;autosaves+=1;}
+                    Err(_)=>line(b"RAR-WORK:UNSAVED"),
+                    _=>(),
+                }
                 paint(w,&mut buffer,&mut cache,Scene::new(w).g.screen);
             }
             if let Some(byte)=read(now+2){
@@ -205,11 +198,14 @@ fn run(w:&mut Workspace<'_>){
             }
             Dispatch::Save|Dispatch::Finish=>{
                 if w.dirty(){
-                    w.save(crate::storage::save).unwrap();
-                    commits+=1;
+                    if w.save(crate::storage::save).is_ok(){commits+=1;}
+                    else{line(b"RAR-WORK:UNSAVED");}
                 }
-                if result==Dispatch::Finish{break;}
                 paint(w,&mut buffer,&mut cache,Scene::new(w).g.screen);
+                if result==Dispatch::Finish && !w.dirty(){
+                    max_ticks=max_ticks.max(ticks()-start);
+                    break;
+                }
             }
             Dispatch::Ignored=>(),
         }
@@ -226,7 +222,7 @@ pub fn session(token:u32){
     let mut scratch=[0;128*1024];
     let mut w=Workspace::sample(u64::from(token),&mut store,&mut scratch).unwrap();
     crate::storage::start_session();
-    crate::storage::save(w.docs()).unwrap();
+    if w.save(crate::storage::save).is_err(){line(b"RAR-WORK:UNSAVED");}
     run(&mut w);
     crate::storage::finish_session();
     proof(&w);

@@ -104,3 +104,34 @@ too coarse to infer a specific sub-tick cost. Resetting the board scanout
 and repainting the full desktop still took up to 6 and 9 ticks respectively.
 The changed launch times include receipt of the new seed and are not directly
 comparable with the previous run.
+
+## Daily session
+
+[Four-app session](session.json) with launcher and source
+163bf1e20e4c0439b70988bbc94cbe74c22d56c8, bootstrap digest
+73db3be4728086188420db8b227f1df44b9068ae16bbc74de482027ad2c4a8d9.
+Each user entered 39 binary input frames, edited the first note, waited for
+autosave, created and saved a new note through Files and Notes, read it in
+Terminal, switched input and display, then copied, created a directory,
+moved, trashed and restored the copy. Settings changed the theme and text
+size. Six captures per board include the 125% layout and return to touch.
+The last frame predates the stop event. The old global “Unsaved” indicator
+included pending directory and settings changes even on a saved note.
+The follow-up split that status and repaints after the last commit.
+
+Both runs made four commits with one on the inactivity timer. The maximum
+event before stop took 4 ticks on ARM and 9 on x86. Each separate next boot
+recovered the edit in both notes, the restored file at revision 4, dark theme
+and larger text. The snapshot digests matched and the whole disk remained
+unchanged during the read-only reboot. These are fresh synthetic workspaces
+opened for independent verification. An existing owner disk was never used.
+The emulator UI uses a limited original glyph set, grapheme handling for a
+subset of Unicode and one active display. No full shaping engine, hardware
+dock detection or assistive device certification is claimed.
+
+The service replay feeds the same packets without hardware. Additional
+failure tests preserve an in-memory draft after uncertain storage completion,
+suppress automatic and manual retries in that state, and cancel a control
+press when another touch changes the selection. Fractional presentation now
+filters adjacent samples and bounds repaint by logical damage. Pixel tests
+compare updates at interior and boundary coordinates against full rendering.

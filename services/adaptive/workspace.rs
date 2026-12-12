@@ -51,6 +51,7 @@ pub struct Workspace<'a>{
     pub(super) captured:[Option<Action>;11],
     pub focus:Focus,
     pub error:Option<Failure>,
+    pub save_error:Option<Failure>,
     pub gallery:u32,
     session:u64,
     app:App,
@@ -75,7 +76,7 @@ impl<'a> Workspace<'a>{
         Ok(Self{session,docs,note,seat:Seat::new(PANEL,TOUCH)?,terminal:Terminal::new(),
                 preferences,folder,selected:id,first_visible:0,trash:false,dialog:None,
                 field:Text::new(),keyboard:false,shift:false,cursor:None,captured:[None;11],focus:Focus::Editor,
-                error:None,gallery:0,app:App::Notes,instances,next_instance:2,readonly,
+                error:None,save_error:None,gallery:0,app:App::Notes,instances,next_instance:2,readonly,
                 changes:None,last_theme:Theme::Paper,note_folder:folder})
     }
 
@@ -130,7 +131,7 @@ impl<'a> Workspace<'a>{
         if self.trash{"Trash"}else{self.docs.get(self.folder).map_or("On this device",|i|i.name)}
     }
     pub fn due(&self,now:u64)->bool{
-        !self.readonly && (self.note.due(now)||self.changes.is_some_and(|(first,last)|
+        self.save_error.is_none() && !self.readonly && (self.note.due(now)||self.changes.is_some_and(|(first,last)|
             now.saturating_sub(last)>=SAVE_AFTER||now.saturating_sub(first)>=MAX_DIRTY))
     }
     fn changed(&mut self,now:u64){
@@ -139,12 +140,15 @@ impl<'a> Workspace<'a>{
     fn may_write(&self)->Result<(),Failure>{if self.readonly{Err(Failure::ReadOnly)}else{Ok(())}}
     pub fn save(&mut self,commit:impl FnOnce(&Tree<'_>)->Result<(),FileError>)->Result<(),Failure>{
         self.may_write()?;
+        if self.save_error==Some(Failure::Offline){return Err(Failure::Offline);}
         if let Err(e)=self.note.save(&mut self.docs,commit){
-            let reason=Failure::File(e);
+            let reason=if e==FileError::Uncertain{Failure::Offline}else{Failure::File(e)};
+            self.save_error=Some(reason);
             self.error=Some(reason);
             return Err(reason);
         }
         self.changes=None;
+        self.save_error=None;
         self.error=None;
         Ok(())
     }
@@ -158,6 +162,7 @@ impl<'a> Workspace<'a>{
     }
     pub fn switch(&mut self,target:App)->Result<(),Failure>{
         if self.dialog.is_some(){return Err(Failure::Busy);}
+        self.captured.fill(None);
         if self.app==target{self.focus=self.normal_focus();return Ok(());}
         let dst=&mut self.instances[target.index()];
         if dst.status==Life::Closed {
@@ -242,6 +247,7 @@ impl<'a> Workspace<'a>{
         Ok(())
     }
     pub fn command(&mut self,line:&str,now:u64)->Result<(),Failure>{
+        self.captured.fill(None);
         if self.app!=App::Terminal || self.dialog.is_some(){return Err(Failure::Busy);}
         let writable=!self.readonly&&!self.note.dirty();
         let effect=self.terminal.execute(&mut self.docs,line,writable)?;
@@ -303,6 +309,9 @@ impl<'a> Workspace<'a>{
         Ok(())
     }
     pub fn perform(&mut self,action:Action,now:u64)->Result<Resulting,Failure>{
+        // A second finger or a keyboard shortcut may have changed the
+        // target since a press. Cancel every other capture before mutation.
+        self.captured.fill(None);
         let result=self.apply(action,now);
         self.error=result.as_ref().err().copied();
         result

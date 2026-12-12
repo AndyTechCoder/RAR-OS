@@ -145,8 +145,10 @@ impl<'a,'b> Scene<'a,'b>{
                 }
                 let touch=w.seat.inputs()&TOUCH!=0;
                 let count=if touch{3}else{2};
-                let status=if w.error.is_some(){"Check changes"}else if !editable{"Read only"}
-                           else if w.dirty(){"Unsaved"}else{"Saved"};
+                let status=if w.save_error==Some(super::workspace::Failure::Offline){"Offline draft"}
+                           else if w.save_error.is_some(){"Save failed"}
+                           else if w.error.is_some(){"Check changes"}else if !editable{"Read only"}
+                           else if w.note.dirty(){"Unsaved"}else if w.dirty(){"Pending"}else{"Saved"};
                 push(cell(status,Role::Status,Rect::new(g.body.x,g.footer.y,
                     (g.footer.w-count*hit-24).max(0),g.footer.h),Action::None,Look::Status));
                 if touch{push(button("Keyboard",bottom(0),Action::Keyboard).selected(w.keyboard));}

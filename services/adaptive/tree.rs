@@ -15,7 +15,7 @@ const DIR:u8=1;
 const TRASH:u8=2;
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub enum Error { Corrupt, Invalid, Missing, Conflict, Full, Cycle, WrongKind, NotEmpty }
+pub enum Error { Uncertain, Corrupt, Invalid, Missing, Conflict, Full, Cycle, WrongKind, NotEmpty }
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub struct Item<'a> {

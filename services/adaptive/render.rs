@@ -210,7 +210,7 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
         Look::Picture=>art::coast(c,r,st.item_corner),
         Look::Editor=>document(c,s),
         Look::Status=>{
-            c.disc(r.x+5,y,4,if s.w.error.is_some(){p.warning}else if s.w.dirty(){p.tint}else{p.muted});
+            c.disc(r.x+5,y,4,if s.w.error.is_some()||s.w.save_error.is_some(){p.warning}else if s.w.dirty(){p.tint}else{p.muted});
             c.label(Rect::new(r.x+16,r.y,r.w-16,r.h),name,st.meta,p.muted,false);
         }
         Look::Switch=>{
@@ -279,6 +279,12 @@ pub fn render(w:&Workspace<'_>,pixels:&mut[u32],cache:&mut Cache,damage:Rect)->b
             let focused=cell.interactive()&&w.focus==Focus::Control(cell.node.action);
             draw(c,&scene,cell,focused);
         });
+        if w.save_error.is_some() && w.app()!=App::Notes && w.dialog.is_none(){
+            let r=scene.g.body;
+            let alert=Rect::new(r.x,r.bottom()-34,r.w,32);
+            c.rounded(alert,9,scene.style.color.warning);
+            c.label(alert,"Storage error · Unsaved",scene.style.label,scene.style.color.paper,true);
+        }
         if let Some(p)=w.cursor {art::cursor(c,p.x.into(),p.y.into());}
     });
     true

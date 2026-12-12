@@ -11,6 +11,13 @@ for name in ("guard", "build", "launch", "controller"):
 
 
 class Lab(unittest.TestCase):
+    def test_session(self):
+        frames, capture = scope["session_frames"](b"feedc0de")
+        self.assertEqual(len(frames),39)
+        self.assertEqual(sorted(capture),[3,5,14,35,36,38])
+        payloads = (HERE.parents[2] / "tests/adaptive/session.hex").read_text().splitlines()
+        self.assertEqual([frame.hex() for frame in frames], payloads)
+
     def test_profiles(self):
         for arch in ("arm64", "x86_64"):
             args = scope["profile"](arch)
