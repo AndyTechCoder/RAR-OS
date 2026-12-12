@@ -22,14 +22,17 @@ use super::{
 mod privacy;
 pub use privacy::{Access, Panel, Profile};
 
-const EXTRA: [Item; 6] = [
+const EXTRA: [Item; 7] = [
     Item::Trail,
     Item::Pages,
     Item::Card,
     Item::Journal,
     Item::Coast,
     Item::Family,
+    Item::Sum,
 ];
+// Native shortcuts, installed applications, view switch and account.
+const CAPACITY: usize = 4 + EXTRA.len() + 2;
 const GRANTS: [(Rights, &str); 4] = [
     (Rights::DOCUMENT, "Private storage"),
     (Rights::NOTIFY, "Notifications"),
@@ -48,6 +51,7 @@ fn family(item: Item) -> &'static str {
 pub enum Target {
     Native(App),
     Package(Item),
+    Browse,
     Profiles,
     Choose(Profile),
     EndAccess,
@@ -140,7 +144,8 @@ pub struct Drawer {
     pub style: Style,
     pub profile: Option<Profile>,
     pub panel: Option<Panel>,
-    controls: [Control; 11],
+    pub all_apps: bool,
+    controls: [Control; CAPACITY],
     count: usize,
 }
 impl Drawer {
@@ -157,6 +162,7 @@ impl Drawer {
         let h = i32::from(height);
         let style = Style::from(prefs);
         let wide = w >= 500;
+        let featured = if !wide && h < 424 { 5 } else { 6 };
         let row = if wide {
             ((h - 116) / 6).clamp(44, 56)
         } else {
@@ -166,7 +172,7 @@ impl Drawer {
             let right = w * 53 / 100;
             Rect::new(w - right - 24, (h - 6 * row - 56) / 2, right, 6 * row + 56)
         } else {
-            let top = h - 6 * row - if h < 420 { 16 } else { 46 };
+            let top = h - featured * row - if h < 424 { 52 } else { 46 };
             Rect::new(0, top, w, h - top)
         };
         let native = if wide {
@@ -185,7 +191,8 @@ impl Drawer {
             controls: [Control {
                 area: Rect::default(),
                 target: Target::Cancel,
-            }; 11],
+            }; CAPACITY],
+            all_apps: false,
             profile: None,
             panel: None,
             count: 0,
@@ -229,17 +236,46 @@ impl Drawer {
                 );
                 ui.add(area, Target::Native(app));
             }
-            for (index, item) in EXTRA.into_iter().enumerate() {
-                let area = Rect::new(
-                    list.x + 9,
-                    list.bottom() - 6 * row - (if wide { 12 } else { 8 }) + index as i32 * row,
-                    list.w - 18,
-                    row,
-                );
+            let first = list.bottom() - featured * row - if wide { 12 } else { 8 };
+            for (index, item) in EXTRA.into_iter().take(featured as usize).enumerate() {
+                let area = Rect::new(list.x + 9, first + index as i32 * row, list.w - 18, row);
                 ui.add(area, Target::Package(item));
             }
+            ui.add(
+                Rect::new(list.right() - 119, first - 44, 108, 44),
+                Target::Browse,
+            );
         }
         Ok(ui)
+    }
+    /// Transform only the lower part of the library. Reviews and account
+    /// controls can never be installed from an application's view tree.
+    pub fn catalog(mut self, all: bool) -> Result<Self> {
+        if !all {
+            return Ok(self);
+        }
+        if self.review.is_some() || self.profile.is_some() || self.panel.is_some() || self.all_apps
+        {
+            return Err(Error::State);
+        }
+        let browse = self.controls[self.count - 1];
+        let first = self.controls[4].area;
+        let bottom = self.controls[self.count - 2].area.bottom();
+        let rows = EXTRA.len().div_ceil(2) as i32;
+        self.count = 4;
+        for (i, item) in EXTRA.into_iter().enumerate() {
+            let (col, row) = (i as i32 % 2, i as i32 / 2);
+            let x = |i| first.x + i * first.w / 2;
+            let y = |i| first.y + i * (bottom - first.y) / rows;
+            let r = Rect::new(x(col), y(row), x(col + 1) - x(col), y(row + 1) - y(row));
+            if r.h < 54 {
+                return Err(Error::Bounds);
+            }
+            self.add(r, Target::Package(item));
+        }
+        self.add(browse.area, browse.target);
+        self.all_apps = true;
+        Ok(self)
     }
     fn add(&mut self, area: Rect, target: Target) {
         self.controls[self.count] = Control { area, target };
@@ -320,8 +356,12 @@ impl Drawer {
         let first = self.controls[4].area;
         if first.y - list.y >= 34 {
             c.label(
-                Rect::new(list.x + 22, list.y + 5, list.w - 44, first.y - list.y - 5),
-                "More apps",
+                Rect::new(list.x + 20, list.y + 3, list.w - 143, first.y - list.y - 3),
+                if self.all_apps {
+                    "All apps"
+                } else {
+                    "Top apps"
+                },
                 st.label,
                 p.accent,
                 false,
@@ -344,6 +384,53 @@ impl Drawer {
                         app.name(),
                         face,
                         if selected { ink } else { sub },
+                        true,
+                    );
+                }
+                Target::Browse => {
+                    let button = Rect::new(r.x, r.bottom() - 34, r.w, 30);
+                    c.rounded(button, 15, if selected { p.accent } else { p.selected });
+                    let tone = if selected { p.paper } else { p.accent };
+                    let (x, y) = (button.x + 17, button.center().1);
+                    if self.all_apps {
+                        for dy in [-5, 0, 5] {
+                            c.fill(Rect::new(x - 5, y + dy - 1, 12, 2), tone);
+                        }
+                    } else {
+                        for dx in [-6, 1] {
+                            for dy in [-6, 1] {
+                                c.rounded(Rect::new(x + dx, y + dy, 5, 5), 1, tone);
+                            }
+                        }
+                    }
+                    c.label(
+                        Rect::new(button.x + 29, button.y, button.w - 32, button.h),
+                        if self.all_apps {
+                            "Top apps"
+                        } else {
+                            "All apps"
+                        },
+                        Face::strong(13),
+                        tone,
+                        true,
+                    );
+                }
+                Target::Package(item) if self.all_apps => {
+                    if selected {
+                        c.rounded(r.inset(2, 1), st.item_corner, p.selected);
+                    }
+                    let face = if r.h < 60 || st.meta.measure(name(item)) + 10 > r.w {
+                        Face::regular(12)
+                    } else {
+                        st.meta
+                    };
+                    let space = (r.h - 54) / 2;
+                    icon(c, item, Rect::new(r.x, r.y + space, r.w, 34));
+                    c.label(
+                        Rect::new(r.x + 2, r.y + space + 34, r.w - 4, 20),
+                        name(item),
+                        face,
+                        p.ink,
                         true,
                     );
                 }
@@ -422,6 +509,8 @@ impl Drawer {
         let version = match item {
             Item::Update if review.update => "Android · Update to v2",
             Item::Update => "Android · Version 2",
+            Item::SumUpdate if review.update => "Linux · Update to v2",
+            Item::SumUpdate => "Linux · Version 2",
             Item::Trail | Item::Pages | Item::Card => "Android · Version 1",
             _ => "Linux · Version 1",
         };
@@ -632,6 +721,46 @@ mod tests {
                     .iter()
                     .any(|c| c.target == Target::Profiles)
             );
+        }
+    }
+    #[test]
+    fn all_app_cells_are_reachable_without_overlaps_at_every_height() {
+        for h in 384..=480 {
+            for w in [256, 290, 320, 499, 500, 512, 581, 640] {
+                let d = Drawer::new(w, h, Preferences::STANDARD, None)
+                    .unwrap()
+                    .catalog(true)
+                    .unwrap()
+                    .bind(Some(Profile::Personal), None)
+                    .unwrap();
+                let mut focus = None;
+                for (i, c) in d.controls().iter().enumerate() {
+                    focus = Some(d.focus(focus, true));
+                    assert_eq!(focus, Some(c.target));
+                    assert_eq!(c.area.clip(d.screen), c.area);
+                    assert!(c.area.w >= 44 && c.area.h >= 44);
+                    let (x, y) = c.area.center();
+                    assert_eq!(d.hit(x, y), focus);
+                    for prior in &d.controls()[..i] {
+                        assert!(
+                            prior.area.clip(c.area).empty(),
+                            "{w} {h} {:?} {:?}",
+                            prior.target,
+                            c.target
+                        );
+                    }
+                }
+                assert_eq!(d.count, CAPACITY);
+                for item in EXTRA {
+                    assert_eq!(
+                        d.controls()
+                            .iter()
+                            .filter(|c| c.target == Target::Package(item))
+                            .count(),
+                        1
+                    );
+                }
+            }
         }
     }
     #[test]

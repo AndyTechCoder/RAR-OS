@@ -78,6 +78,8 @@ pub fn fetch<'a>(
         Item::Card => (artifact!("pocket"), None),
         Item::Divide => (artifact!("divide"), None),
         Item::Journal => application!("journal", s.cpu),
+        Item::Sum => application!("sum", s.cpu),
+        Item::SumUpdate => application!("sum2", s.cpu),
         Item::Family => application!("family", s.cpu),
         Item::Coast => application!("coast", s.cpu),
         Item::Spin => application!("spin", s.cpu),

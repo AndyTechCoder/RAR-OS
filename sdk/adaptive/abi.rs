@@ -26,6 +26,8 @@ pub const LINK:u64=14;
 pub const WIRE:u64=15;
 pub const MAIL:u64=0x1f00000;
 pub const MAIL_BYTES:u64=16384;
+// ARM virtio copies through a fixed page. The ISA PIO board has none.
+#[cfg(target_arch="aarch64")]
 pub const PACKET:u64=0x1e00000;
 pub const CLIENT_MAC:[u8;6]=[2,0x52,0x41,0x52,7,1];
 pub const SERVICE_MAC:[u8;6]=[2,0x52,0x41,0x52,7,2];

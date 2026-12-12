@@ -90,6 +90,7 @@ pub struct Front<'a, 'b, S, C> {
     pub portal: &'a mut Portal<S, C>,
     cpu: Cpu,
     focus: Option<Target>,
+    all_apps: bool,
     active: Option<Start>,
     grants: Rights,
     page: Page,
@@ -113,6 +114,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             portal,
             cpu,
             focus: None,
+            all_apps: false,
             active: None,
             grants: Rights::NONE,
             page: Page::Library,
@@ -155,13 +157,16 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     pub fn window(&self) -> Result<Window> {
         let start = self.active.ok_or(Error::Closed)?;
         let d = self.workspace.seat.layout();
-        let w = Window::new(
+        let mut w = Window::new(
             d.width,
             d.height,
             self.workspace.preferences,
             start.item,
             self.portal.selected()?.route,
         )?;
+        if start.item == Item::Sum {
+            w.upgrade = self.draft.is_empty() && self.portal.waiting_for_line();
+        }
         if self.keys.is_some() {
             w.editing()
         } else {
@@ -200,6 +205,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         };
         let d = self.workspace.seat.layout();
         Drawer::new(d.width, d.height, self.workspace.preferences, review)?
+            .catalog(self.all_apps && self.page == Page::Library)?
             .bind(self.profile(), panel)
     }
     fn validate(&mut self) -> Result<()> {
@@ -239,6 +245,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         self.notice = None;
     }
     fn retire(&mut self) {
+        if self.owner != self.portal.session() {
+            self.all_apps = false;
+        }
         self.owner = self.portal.session();
         self.active = None;
         self.grants = Rights::NONE;
@@ -301,6 +310,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         if self.owner != self.portal.session() {
             self.sequence = self.sequence.checked_add(1).ok_or(Error::Budget)?;
             self.owner = self.portal.session();
+            self.all_apps = false;
             self.workspace.leave_surface();
             self.painted = None;
             self.native_damage = None;
@@ -352,10 +362,10 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             Selection::Worker(choice) => choice,
             Selection::Native(_) => return Err(Error::Policy),
         };
-        if item == Item::Trail {
+        if let Some(next) = item.upgrade() {
             match self.portal.catalog().installed(choice)? {
                 Some(2) => {
-                    start.item = Item::Update;
+                    start.item = next;
                     choice = library::review(start)?;
                 }
                 Some(1) | None => (),
@@ -381,6 +391,10 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 };
                 self.workspace.switch(resolved).map_err(|_| Error::State)?;
                 self.show(Page::Native);
+            }
+            (Page::Library, Target::Browse) => {
+                self.all_apps = !self.all_apps;
+                self.show(Page::Library);
             }
             (Page::Library, Target::Package(item)) => self.review(item, false)?,
             (Page::Library, Target::Profiles)
@@ -523,7 +537,8 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             }
             Hit::Pause => self.invoke(Action::Pause),
             _ if !foreground => Ok(()),
-            Hit::Upgrade => self.review(Item::Update, true),
+            Hit::Upgrade if w.upgrade => self.review(w.item.upgrade().ok_or(Error::State)?, true),
+            Hit::Upgrade => Ok(()),
             Hit::Control(command) => {
                 let result = self.portal.deliver(command)?;
                 self.complete(result)
@@ -749,6 +764,8 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     }
                 }
                 2 if self.page != Page::Library => self.select(Target::Cancel, now)?,
+                2 if self.all_apps => self.select(Target::Browse, now)?,
+                21 if self.page == Page::Library => self.select(Target::Browse, now)?,
                 20 if self.page == Page::Library && self.profile().is_some() => {
                     self.select(Target::Profiles, now)?
                 }
@@ -774,9 +791,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                         }))?
                     }
                     5 => self.text(None)?,
-                    8 if self.active.is_some_and(|v| v.item == Item::Trail) => {
-                        self.review(Item::Update, true)?
-                    }
+                    8 => self.press(Hit::Upgrade, 0, 0)?,
                     16 | 17 => {
                         self.reveal = false;
                         self.scroll = (self.scroll + if key == 16 { -48 } else { 48 }).max(0);
@@ -811,6 +826,18 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             return Ok(match result {
                 Ok(Dispatch::Mode) => {
                     self.dismiss_keys();
+                    // On shorter screens the last shortcut may disappear.
+                    // Keep the selection visible before accepting Enter.
+                    if self.page == Page::Library
+                        && let Some(Target::Package(item)) = self.focus
+                        && !self
+                            .drawer()?
+                            .controls()
+                            .iter()
+                            .any(|c| c.target == Target::Package(item))
+                    {
+                        self.all_apps = true;
+                    }
                     if self.active.is_some() && self.portal.phase() == Phase::Foreground {
                         self.invoke(Action::Resize)?;
                     }

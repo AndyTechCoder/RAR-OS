@@ -315,6 +315,25 @@ delivery again on return. Never layer an app notice over consent or
 access controls. A tap dismissing a notice cannot activate a button
 under it.
 
+## Launcher expansion
+
+Keep the native shortcuts first at every scale, with an explicit control
+to switch between the featured list and the complete app grid. The
+narrowest compact height can show fewer featured rows. Keep every
+published app reachable by touch and keyboard from both display classes.
+Switching views retires the old input sequence and requires fresh pixels.
+Preserve the view when returning from the selected app. Reset the view
+on an account change.
+
+Private catalog entries 13 and 14 are Sum and its signed revision 2.
+These are VIEW-only Linux ABI applications. Neither a second revision
+nor the optional CPU plan grants private storage, process creation,
+location, notices or a network endpoint. The registered revision and
+signer must match the worker's independent admission for the selected ISA.
+Changing the version uses the same explicit review, quiescence and
+rollback protection as an Android update. Disallow an update with an
+unsubmitted console line.
+
 ## Removal and authenticated reattachment
 
 The lab supervisor selects either the native-only boot artifact or the

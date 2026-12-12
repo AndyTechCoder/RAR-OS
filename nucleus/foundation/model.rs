@@ -1,5 +1,5 @@
 //! Pure bounded Foundation algorithms. Shared verbatim by kernel and cloud tests.
-#![cfg_attr(not(test), no_std)]
+#![cfg_attr(not(any(test,rar_adaptive)), no_std)]
 
 pub const PAGE: u64 = 4096;
 pub const MAX_REGIONS: usize = 512;

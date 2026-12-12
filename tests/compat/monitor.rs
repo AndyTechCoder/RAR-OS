@@ -37,6 +37,8 @@ fn code(item: Item, r: Route) -> Result<u8> {
         Item::Journal => b'J',
         Item::Coast => b'B',
         Item::Family => b'F',
+        Item::Sum => b'S',
+        Item::SumUpdate => b'H',
         _ => return Err(Error::Policy),
     };
     Ok(match r {

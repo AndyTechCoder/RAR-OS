@@ -3,7 +3,8 @@ use core::{mem,ptr};
 use super::BootHardware;
 #[cfg(rar_modern)] use super::support as geometry;
 #[cfg(not(rar_modern))] use super::model as geometry;
-use crate::{fatal,input,out};
+use crate::fatal;
+#[cfg(not(rar_adaptive))] use crate::{input,out};
 #[repr(C)]struct Guid{a:u32,b:u16,c:u16,d:[u8;8]}
 const GOP:Guid=Guid{a:0x9042a9de,b:0x23dc,c:0x4a38,d:[0x96,0xfb,0x7a,0xde,0xd0,0x80,0x51,0x6a]};
 #[repr(C)]#[derive(Clone,Copy)]
@@ -52,18 +53,23 @@ pub unsafe fn configure(functions:&[usize;44],image_base:u64,image_size:u64)->Bo
         .unwrap_or_else(|_|fatal("RAR-PANIC:CODE=GOP-RANGE"));
     BootHardware{image_base,image_size,framebuffer,framebuffer_bytes:rounded,pitch:value.pitch as u64,format:value.format as u64}
 }
+#[cfg(not(rar_adaptive))]
 unsafe fn wait_write(){
     for _ in 0..100_000{if unsafe{input(0x64)}&2==0{return;}core::hint::spin_loop();}
     fatal("RAR-PANIC:CODE=PS2-BUSY");
 }
+#[cfg(not(rar_adaptive))]
 unsafe fn command(value:u8){unsafe{wait_write();out(0x64,value);}}
+#[cfg(not(rar_adaptive))]
 unsafe fn data(value:u8){unsafe{wait_write();out(0x60,value);}}
+#[cfg(not(rar_adaptive))]
 unsafe fn read()->u8{
     for _ in 0..100_000{if unsafe{input(0x64)}&1!=0{return unsafe{input(0x60)};}core::hint::spin_loop();}
     fatal("RAR-PANIC:CODE=PS2-EMPTY");
 }
 /// Fixed setup only: no reset command, arbitrary port write or hardware passthrough.
 /// IRQs remain disabled for PS/2; the isolated ring3 service polls the read broker.
+#[cfg(not(rar_adaptive))]
 pub unsafe fn keyboard(){
     unsafe{command(0xad);command(0xa7);}
     for _ in 0..32{if unsafe{input(0x64)}&1==0{break;}let _=unsafe{input(0x60)};}

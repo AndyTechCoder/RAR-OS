@@ -63,6 +63,7 @@ fn window(width: u16, theme: Theme, item: Item, route: Route) -> Window {
     .unwrap()
 }
 fn main() {
+    let grids = std::env::args().nth(2).as_deref() == Some("--grid");
     let rights = Cell::new(Rights::ALL);
     let pin = installed::pin().unwrap();
     let mut buf = [0; 16384];
@@ -79,6 +80,9 @@ fn main() {
         (Item::Journal, Preference::Automatic),
         (Item::Coast, Preference::Automatic),
     ] {
+        if grids {
+            break;
+        }
         let start = Start {
             cpu: Cpu::Arm64,
             preference,
@@ -184,6 +188,9 @@ fn main() {
                 })),
             ),
         ] {
+            if grids && (panel.is_some() || review.is_some()) {
+                continue;
+            }
             let mut pixels = vec![0; usize::from(width) * usize::from(height)];
             let prefs = Preferences {
                 theme,
@@ -191,6 +198,8 @@ fn main() {
                 ..Preferences::STANDARD
             };
             let ui = drawer::Drawer::new(width, height, prefs, review)
+                .unwrap()
+                .catalog(grids)
                 .unwrap()
                 .bind(Some(Profile::Personal), panel)
                 .unwrap();

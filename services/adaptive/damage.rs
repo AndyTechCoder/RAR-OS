@@ -21,6 +21,7 @@ struct Selection {
     route: Route,
     body: Body,
     rights: Rights,
+    upgrade: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -32,6 +33,7 @@ struct Last {
     preferences: Preferences,
     cursor: Option<Point>,
     focus: Option<Target>,
+    all_apps: bool,
     selection: Option<Selection>,
     scroll: i32,
     notice: bool,
@@ -130,6 +132,7 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
                 route: self.portal.selected()?.route,
                 body,
                 rights: self.grants,
+                upgrade: self.window()?.upgrade,
             })
         } else {
             None
@@ -142,6 +145,7 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
             preferences: self.workspace.preferences,
             cursor: self.workspace.cursor,
             focus: self.focus,
+            all_apps: self.all_apps,
             selection,
             scroll: self.scroll,
             notice: self.notice.is_some(),
@@ -184,7 +188,11 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
                     areas.add(screen, self.drawer()?.sheet);
                 }
             }
-            (Page::Library, Page::Library) if old.focus == now.focus => (),
+            (Page::Library, Page::Library)
+                if old.focus == now.focus && old.all_apps == now.all_apps =>
+            {
+                ()
+            }
             (Page::Application, Page::Application) => {
                 let w = self.window()?;
                 let body = now.selection.ok_or(Error::State)?.body;

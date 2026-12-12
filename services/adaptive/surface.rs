@@ -44,6 +44,7 @@ pub struct Window {
     pub style: Style,
     pub route: Route,
     pub wide: bool,
+    pub upgrade: bool,
 }
 pub fn name(item: Item) -> &'static str {
     match item {
@@ -53,6 +54,7 @@ pub fn name(item: Item) -> &'static str {
         Item::Journal => "Field journal",
         Item::Family => "Process log",
         Item::Coast => "Coast",
+        Item::Sum | Item::SumUpdate => "Checksum",
         _ => "Application",
     }
 }
@@ -139,6 +141,7 @@ impl Window {
             style,
             route,
             wide,
+            upgrade: item.upgrade().is_some(),
         })
     }
     /// The trusted keyboard uses the bottom of the physical surface.
@@ -201,7 +204,7 @@ impl Window {
         Rect::new(interior.x, interior.bottom() - 44, interior.w, 44)
     }
     pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
-        if self.item == Item::Trail && self.badge().contains(x, y) {
+        if self.upgrade && self.badge().contains(x, y) {
             return Some(Hit::Upgrade);
         }
         for (r, action) in [

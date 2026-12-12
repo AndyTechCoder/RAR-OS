@@ -199,6 +199,7 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
         Item::Pages | Item::Divide => (0xb68add, 0x6a46a6),
         Item::Journal => (0x4395a9, 0x16547b),
         Item::Family => (0x4b697d, 0x1a3541),
+        Item::Sum | Item::SumUpdate => (0x40b8d4, 0x1f57a5),
         Item::Coast => (0xffb36e, 0x6754a4),
         _ => (0x54c997, 0x08715b),
     };
@@ -234,6 +235,12 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
         Item::Journal | Item::Family => {
             c.path((x, y), &[(-9, -6), (-3, 0), (-9, 6)], 2, 0xffffff);
             c.line((x, y + 6), (x + 8, y + 6), 2, 0xffffff);
+        }
+        Item::Sum | Item::SumUpdate => {
+            for d in [-4, 4] {
+                c.line((x - 9, y + d), (x + 9, y + d), 2, 0xffffff);
+                c.line((x + d + 2, y - 10), (x + d - 2, y + 10), 2, 0xffffff);
+            }
         }
         Item::Coast => {
             c.disc(x, y - 4, 6, 0xffefb7);
@@ -348,7 +355,7 @@ fn chrome(c: &mut Canvas<'_>, w: Window, paused: bool, finished: bool) {
         _ => "Original",
     };
     let body = w.badge();
-    let update = w.item == Item::Trail && !paused;
+    let update = w.upgrade && !paused;
     let shift = if update { 20 } else { 0 };
     let face = if st.meta.measure(label) + shift + 24 <= body.w {
         st.meta

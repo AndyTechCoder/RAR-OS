@@ -1056,3 +1056,119 @@ fn native_selection_recomposes_header_and_paste_does_not_follow_an_app_or_profil
         assert!(!d.client.workspace.has_copy());
     });
 }
+
+#[test]
+fn all_apps_opens_an_unmodified_compiled_program_and_reviews_its_update() {
+    use crate::services::ui::Action::{Key, Submit};
+    for cpu in CPUS {
+        for direct in [false, true] {
+            interact(cpu, move |d| {
+                d.pick(Target::Browse);
+                assert!(d.client.drawer().unwrap().all_apps);
+                d.begin(Item::Sum, direct);
+                assert_eq!(d.client.access(), Rights::VIEW);
+                assert!(d.client.window().unwrap().upgrade);
+                d.open_entry();
+                d.type_key(Key('h'));
+                assert!(!d.client.window().unwrap().upgrade);
+                d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+                d.step(Event::Key(8));
+                assert_eq!(d.client.page(), Page::Application);
+                assert_eq!(d.client.draft(), "h");
+                d.step(Event::Text(KEYBOARD, "ello"));
+                d.step(Event::Key(1));
+                let picture = d.client.portal.picture().unwrap();
+                assert_eq!(picture.state(), Some(State::Exit(0)));
+                assert_eq!(picture.stdout(), b"Text to check\n4F9F2CAB  005 bytes\n");
+                assert!(picture.stderr().is_empty());
+                assert!(!d.client.window().unwrap().upgrade);
+                d.close();
+                assert!(d.client.drawer().unwrap().all_apps);
+                d.begin(Item::Sum, direct);
+                d.tap(d.client.window().unwrap().badge());
+                assert!(
+                    matches!(d.client.page(),Page::Sheet(r) if r.update && r.rights==Rights::VIEW)
+                );
+                d.pick(Target::Cancel);
+                assert_eq!(d.client.active().unwrap().item, Item::Sum);
+                d.step(Event::Key(8));
+                if !direct {
+                    d.pick(Target::Route);
+                }
+                d.pick(Target::Confirm);
+                assert_eq!(d.client.active().unwrap().item, Item::SumUpdate);
+                assert_eq!(d.client.access(), Rights::VIEW);
+                d.step(Event::Change(Device::Undock(2, TOUCH)));
+                d.step(Event::Scale(125));
+                d.open_entry();
+                for ch in "hello".chars() {
+                    d.type_key(Key(ch));
+                }
+                d.type_key(Submit);
+                let expected = b"hello".iter().fold(0x12345678u32, |h, n| {
+                    (h ^ u32::from(*n)).wrapping_mul(16_777_619)
+                });
+                let picture = d.client.portal.picture().unwrap();
+                assert_eq!(picture.state(), Some(State::Exit(0)));
+                assert_eq!(
+                    picture.stdout(),
+                    format!("Text to check\n{expected:08X}  005 bytes\n").as_bytes()
+                );
+                d.close();
+                d.pick(Target::Package(Item::Sum));
+                assert!(
+                    matches!(d.client.page(),Page::Sheet(r) if !r.update&&r.start.item==Item::SumUpdate)
+                );
+                d.pick(Target::Cancel);
+                assert_eq!(d.step(Event::Key(2)), Change::Ignored);
+                assert!(d.client.drawer().unwrap().all_apps);
+                d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+                d.step(Event::Key(2));
+                assert!(!d.client.drawer().unwrap().all_apps);
+                d.step(Event::Key(21));
+                assert!(d.client.drawer().unwrap().all_apps);
+                d.pick(Target::Browse);
+                d.pick(Target::Native(App::Notes));
+                assert_eq!(d.client.page(), Page::Native);
+            });
+        }
+    }
+}
+
+#[test]
+fn shorter_display_reveals_keyboard_selection_and_switching_profile_resets_the_grid() {
+    use crate::drawer::Profile;
+    for cpu in CPUS {
+        interact(cpu, move |d| {
+            d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+            let index = d
+                .client
+                .drawer()
+                .unwrap()
+                .controls()
+                .iter()
+                .position(|c| c.target == Target::Package(Item::Family))
+                .unwrap();
+            for _ in 0..=index {
+                d.step(Event::Key(3));
+            }
+            assert!(!d.client.drawer().unwrap().all_apps);
+            d.step(Event::Change(Device::Undock(2, TOUCH | KEYBOARD)));
+            d.step(Event::Scale(125));
+            assert!(d.client.drawer().unwrap().all_apps);
+            d.step(Event::Key(1));
+            assert!(matches!(d.client.page(),Page::Sheet(r) if r.start.item==Item::Family));
+            d.pick(Target::Toggle(Rights::PROCESS));
+            d.pick(Target::Confirm);
+            assert_eq!(d.client.active().unwrap().item, Item::Family);
+            assert_eq!(d.client.portal.picture().unwrap().state(), Some(State::Exit(0)));
+            d.close();
+            d.pick(Target::Profiles);
+            d.pick(Target::Choose(Profile::Personal));
+            assert!(d.client.drawer().unwrap().all_apps);
+            d.pick(Target::Profiles);
+            d.pick(Target::Choose(Profile::Work));
+            assert!(!d.client.drawer().unwrap().all_apps);
+        });
+    }
+}

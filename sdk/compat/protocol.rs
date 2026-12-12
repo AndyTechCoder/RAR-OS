@@ -28,6 +28,17 @@ pub enum Item {
     Denied,
     Corrupt,
     Unsupported,
+    Sum,
+    SumUpdate,
+}
+impl Item {
+    pub const fn upgrade(self) -> Option<Self> {
+        match self {
+            Self::Trail => Some(Self::Update),
+            Self::Sum => Some(Self::SumUpdate),
+            _ => None,
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Start {
@@ -139,6 +150,8 @@ const ITEMS: &[Item] = &[
     Item::Denied,
     Item::Corrupt,
     Item::Unsupported,
+    Item::Sum,
+    Item::SumUpdate,
 ];
 const ROUTES: &[Route] = &[
     Route::Adapted,
