@@ -15,3 +15,5 @@ fn hex<const N:usize>(s:&str)->[u8;N]{
 pub mod tls;
 pub mod wire;
 pub mod tcp;
+pub mod dhcp;
+pub mod dns;

@@ -135,3 +135,30 @@ by Python MemoryBIO in tests/connected/openssl.py without sockets. The
 second arithmetic reference in tests/connected/reference.py uses Python
 integers with a separate projective double formula. Neither script is
 compiled into a target. Both are for synthetic conformance tests only.
+
+## Link details
+
+Each interface has a unique unicast MAC and an authorized peer. The IPv4
+subnet is an explicit /24 pool. The DHCP subset binds a nonzero transaction,
+single client hardware address, on-link server identifier, single DNS
+resolver and lease. Clients retry under exponential backoff and reject
+unexpected offers, option overload, duplicate options, next-server and boot
+fields. A lease is valid from ACK until its exclusive expiry, can renew by
+unicast at T1, and rebinds by broadcast at T2. No default gateway. No
+resolver means no name-based service connection. The authoritative DNS
+profile accepts one untruncated IN question and a single exact answer.
+Check the source IP, port, MAC and request IDs separately from the DNS bytes.
+Enforce owner, TTL, SRV target, A address and port against the paired profile.
+Require a matching ARP reply. The ICMP echo path is restricted to that pair.
+
+On one v0 TCP connection, cap queued bytes at 8192 in each direction and
+total lifetime application bytes at 16 MiB per direction. The default MSS
+without negotiation is 536 and the local MSS is 1024. The sender negotiates
+a smaller MSS down to 64. Use a sliding window, congestion window, in-order
+cumulative ACK and retries at a minimum 100 ticks, with exponential backoff,
+Karn suppression of ambiguous RTT samples and a limit of five retries
+per stall. Suppress conflicting buffered overlaps and ignore duplicate
+delivered data. No congestion negotiation, SACK, scaling, arbitrary IP
+options, TCP Fast Open, keepalive or TCP listener pool. A 200-tick final
+quiet interval applies to this closed virtual wire. Connections have a
+separate absolute authorization deadline. No automatic reconnect on expiry.
