@@ -198,3 +198,21 @@ The four runs agree on area. This script submits 28.6% fewer logical
 pixels than drawing the entire screen at every presentation. It covers
 more typing than the previous measurement. Compare each result against
 its own full-frame denominator. It does not measure a battery or GPU.
+
+### Switching profiles and ending access
+
+[Four runs](profiles-apps.json) at
+`2106c581a1cc6a3c331022c7f5c139786f523582` used the reviewed
+`8aeff92c76107239f666ce31156102e4a44ed0b8` controller. Each of the
+four device and program CPU combinations saw 93 and 71 input frames
+across two boots. Trail updated under Personal and opened separately
+under Work. Ending access invalidated the invocation. Work retained
+its own version and progress through a direct reopen. The switch uses
+synthetic local profiles and a fresh broker session. This does not
+prove user authentication or protection against access by someone
+holding the unlocked device.
+
+Across all combinations, 64 launches ran, all 104 display captures
+matched replay and all eight model digests agreed. For one two-boot
+journey, 94 full and 69 partial paints covered 23,938,890 of 31,801,344
+logical pixels, a reduction of 24.7% against full recomposition.

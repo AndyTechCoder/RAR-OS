@@ -185,3 +185,17 @@ includes recovery in both ARM64 ↔ x86-64 directions and fresh-disk checks.
 
 [Program coverage, guest evidence, costs and limits](applications.md)
 includes signed Android packages and Linux ELF programs on both boards.
+
+### Native interaction replay
+
+[Run records](profiles-native.json) from source
+`2106c581a1cc6a3c331022c7f5c139786f523582` used the reviewed
+`8aeff92c76107239f666ce31156102e4a44ed0b8` controller. Both ARM64
+and x86-64 processed the 39 input frames, including the controller's
+per-run text. Across the two boards all 12 captured frames matched the
+replay and both fresh readers matched the reconstructed saved trees.
+Each session committed four times including one timed autosave. The
+maximum observed active dispatch interval was two 100 Hz clock ticks
+on each board. This interval includes synchronous work in the event
+loop and excludes waiting for the next frame. It is a coarse virtual
+clock measurement.
