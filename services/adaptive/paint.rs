@@ -1,7 +1,7 @@
 //! Small ordered software compositor. All drawing is clipped to the logical
 //! damage region. Only the board-specific presenter addresses a framebuffer.
 #![forbid(unsafe_code)]
-use super::{display::Display,scanout::Grid,editor::{cluster_len,extending}, font::{Cache,Face,EDGE},ui::{Ink,Rect}};
+use super::{display::Display,scanout::Grid,editor::{cluster_len,extending}, font::{Cache,Face,EDGE,ORIGIN},ui::{Ink,Rect}};
 
 #[inline]
 pub fn mix(a:Ink,b:Ink,amount:u32)->Ink{
@@ -210,22 +210,22 @@ impl<'a> Canvas<'a>{
         for pair in points.windows(2){self.line(tr(pair[0]),tr(pair[1]),weight,ink);}
     }
     pub fn text(&mut self,x:i32,y:i32,text:&str,face:Face,ink:Ink)->i32{
-        if y.saturating_add(EDGE as i32)<self.clip.y || y>self.clip.bottom(){return x;}
+        if y.saturating_add(EDGE as i32)<self.clip.y || y.saturating_sub(ORIGIN)>=self.clip.bottom(){return x;}
         let mut tail=text;
         let mut start=x;
         let glyph_face=face.at_density(self.grid.scale);
         let clip=self.grid.shape(self.clip);
-        let top=self.grid.edge(y)-1;
+        let top=self.grid.edge(y).saturating_sub(ORIGIN);
         while let Some(c)=tail.chars().next(){
-            if start>self.clip.right() || c=='\n'{break;}
+            if start.saturating_sub(ORIGIN)>=self.clip.right() || c=='\n'{break;}
             let n=cluster_len(tail);
             let mark=tail[..n].chars().nth(1).filter(|c|extending(*c)).unwrap_or(' ');
             if !c.is_whitespace() && start.saturating_add(EDGE as i32)>=self.clip.x{
                 let glyph=self.cache.glyph(glyph_face,c,mark);
-                let left=self.grid.edge(start)-1;
+                let left=self.grid.edge(start).saturating_sub(ORIGIN);
                 let area=Rect::new(left,top,glyph.width as i32,glyph.height as i32).clip(clip);
                 for yy in area.y..area.bottom(){
-                    let row=(yy-top)as usize*EDGE;
+                    let row=(yy-top)as usize*glyph.stride;
                     let dest=yy as usize*self.stride;
                     for xx in area.x..area.right(){
                         let alpha=glyph.mask[row+(xx-left)as usize];

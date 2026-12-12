@@ -199,3 +199,39 @@ maximum observed active dispatch interval was two 100 Hz clock ticks
 on each board. This interval includes synchronous work in the event
 loop and excludes waiting for the next frame. It is a coarse virtual
 clock measurement.
+
+### Fractional density
+
+At `0b20ac38a087d0ebbef0728f29f3d55247156f70` the
+[native session](density-native.json) matched all 12 physical pictures
+and both complete tree hashes on the two boards. Each recorded four
+commits including one autosave and a maximum of two active event ticks.
+A host regression found that the last antialiased row of a rounded sheet
+could blend with old contents. The corrected opaque region is shared by
+the background and surface painters. Tests compare fresh and incremental
+physical frames and cover every edge position of the tested display sizes.
+
+[The comparison program](../../../tests/adaptive/density.rs) renders each
+scene through the earlier bitmap filter and the direct physical painter.
+Each path gets one warmup, then 31 timed full renders in alternating order.
+The medians below are microseconds, rounded to the nearest unit, at the
+same source revision. They cover host CPU composition and sampling only.
+They exclude display I/O, guest execution and dropped frames. The cloud
+build container ran this command with no display or filesystem passthrough.
+
+```sh
+rustc --edition=2024 -D warnings -Copt-level=2 -Coverflow-checks=yes tests/adaptive/density.rs -o /tmp/density
+/tmp/density >/dev/null
+```
+
+| Scene | 110% filtered | 110% direct | 125% filtered | 125% direct |
+| --- | ---: | ---: | ---: | ---: |
+| Notes 320 × 480 | 1464 | 961 | 1300 | 984 |
+| Terminal 320 × 480 | 885 | 404 | 874 | 443 |
+| Settings 640 × 480 | 2704 | 1794 | 1307 | 387 |
+| Notes 640 × 480 | 2726 | 1797 | 1351 | 390 |
+
+The 640-wide screen has a sidebar at 110% and switches to a single pane
+at 125%. Compare both painters within one mode. This first series
+predates the larger glyph masks for extreme sizes. The later cache has
+separate small and large entries with a compile-time memory ceiling.

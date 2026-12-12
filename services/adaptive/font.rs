@@ -189,27 +189,39 @@ fn shape(c:char)->(i32,&'static [u8]){
     }
 }
 
-pub const EDGE:usize=48;
+// The furthest control point is at (20/16) em. Include the full
+// antialiased stroke on both sides, even for a 40 px heavy face.
+pub const ORIGIN:i32=4;
+pub const EDGE:usize=58;
+const SMALL:usize=32;
+const SMALL_PX:u8=20;
 #[derive(Clone,Copy)]
-pub struct Glyph {
+struct Entry<const N:usize> {
     key:(Face,char,char),
-    pub width:usize,pub height:usize,
-    pub mask:[u8;EDGE*EDGE],
+    width:usize,height:usize,
+    pixels:[[u8;N];N],
 }
-impl Glyph {
-    const EMPTY:Self=Self{key:(Face::regular(9),'\0','\0'),width:0,height:0,mask:[0;EDGE*EDGE]};
+pub struct Glyph<'a>{
+    pub width:usize, pub height:usize, pub stride:usize,
+    pub mask:&'a [u8],
+}
+impl<const N:usize> Entry<N> {
+    const EMPTY:Self=Self{key:(Face::regular(9),'\0','\0'),width:0,height:0,pixels:[[0;N];N]};
     fn segment(&mut self,a:(i32,i32),b:(i32,i32),radius:i32){
         let size=self.key.0.height();
-        let (x0,y0)=(a.0*size/16+16,a.1*size/16+16);
-        let (x1,y1)=(b.0*size/16+16,b.1*size/16+16);
+        let (x0,y0)=(a.0*size/16+16*ORIGIN,a.1*size/16+16*ORIGIN);
+        let (x1,y1)=(b.0*size/16+16*ORIGIN,b.1*size/16+16*ORIGIN);
         let dx=x1-x0;
         let dy=y1-y0;
         let sq=dx*dx+dy*dy;
         let reach=radius+8;
+        debug_assert!(x0.min(x1)>=reach && y0.min(y1)>=reach);
         let left=((x0.min(x1)-reach).max(0)/16)as usize;
         let top=((y0.min(y1)-reach).max(0)/16)as usize;
-        let right=((x0.max(x1)+reach+15)/16).clamp(0,EDGE as i32)as usize;
-        let bottom=((y0.max(y1)+reach+15)/16).clamp(0,EDGE as i32)as usize;
+        let right=((x0.max(x1)+reach+15)/16)as usize;
+        let bottom=((y0.max(y1)+reach+15)/16)as usize;
+        debug_assert!(right<=N&&bottom<=N,"glyph bounds {:?} {right} {bottom}",self.key);
+        let (right,bottom)=(right.min(N),bottom.min(N));
         self.width=self.width.max(right);
         self.height=self.height.max(bottom);
         for y in top..bottom {
@@ -225,8 +237,7 @@ impl Glyph {
                     };
                 if r2>=reach*reach{continue;}
                 let alpha=((reach-r2.isqrt())*16).min(255)as u8;
-                let i=y*EDGE+x;
-                self.mask[i]=self.mask[i].max(alpha);
+                self.pixels[y][x]=self.pixels[y][x].max(alpha);
             }
         }
     }
@@ -280,7 +291,7 @@ impl Glyph {
         }
     }
     fn draw(&mut self,key:(Face,char,char)){
-        self.mask[..self.height*EDGE].fill(0);
+        self.pixels[..self.height].fill([0;N]);
         self.width=0;
         self.height=0;
         self.key=key;
@@ -297,18 +308,23 @@ impl Glyph {
         };
         self.path(mark,r*4/5);
     }
+    fn get(&mut self,key:(Face,char,char))->Glyph<'_>{
+        if self.key!=key{self.draw(key);}
+        Glyph{width:self.width,height:self.height,stride:N,mask:self.pixels.as_flattened()}
+    }
 }
 
-pub struct Cache { glyphs:[Glyph;80] }
+pub struct Cache { small:[Entry<SMALL>;96], large:[Entry<EDGE>;24] }
+// Keep within the previous single-size cache on both 64-bit targets.
+const _:()=assert!(core::mem::size_of::<Cache>()<=80*core::mem::size_of::<Entry<48>>());
 impl Cache {
-    pub const fn new()->Self{Self{glyphs:[Glyph::EMPTY;80]}}
-    pub fn glyph(&mut self,face:Face,c:char,mark:char)->&Glyph{
+    pub const fn new()->Self{Self{small:[Entry::EMPTY;96],large:[Entry::EMPTY;24]}}
+    pub fn glyph(&mut self,face:Face,c:char,mark:char)->Glyph<'_>{
         let (letter,component)=base(c);
         let key=(face,letter,if component==' '{mark}else{component});
-        let i=(letter as usize+face.size as usize*17+usize::from(face.heavy)*23)%self.glyphs.len();
-        let g=&mut self.glyphs[i];
-        if g.key!=key{g.draw(key);}
-        g
+        let i=letter as usize+face.size as usize*17+usize::from(face.heavy)*23;
+        if face.size<=SMALL_PX{self.small[i%self.small.len()].get(key)}
+        else{self.large[i%self.large.len()].get(key)}
     }
 }
 
@@ -320,11 +336,36 @@ mod tests{
         let mut cache=Cache::new();
         for face in [Face::regular(10),Face::regular(14),Face::regular(18)]{
             for (a,b) in [('.','·'),('·','•'),('\'','’'),('’','‘'),('-','—')]{
-                let first=*cache.glyph(face,a,' ');
+                let first=cache.glyph(face,a,' ').mask.to_vec();
                 let second=cache.glyph(face,b,' ');
-                assert!(first.mask!=second.mask,"{a} {b} at {face:?}");
+                assert!(first!=second.mask,"{a} {b} at {face:?}");
             }
         }
+    }
+    #[test]
+    fn overshoots_fit_and_fast_entries_match_the_unrestricted_mask(){
+        let mut cache=Cache::new();
+        let mut reference=Entry::<64>::EMPTY;
+        for size in [9,14,20,21,29,32]{
+            for scale in [100,110,125]{
+                for face in [Face::regular(size),Face::strong(size)]{
+                    let f=face.at_density(scale);
+                    for c in ['W','y','j','щ','Q','g','É','ç','č','\u{1f680}']{
+                        let (base,accent)=base(c);
+                        let g=cache.glyph(f,c,' ');
+                        let independent=reference.get((f,base,accent));
+                        assert_eq!((g.width,g.height),(independent.width,independent.height));
+                        for y in 0..independent.height{
+                            let (a,b)=(y*g.stride,y*independent.stride);
+                            assert_eq!(&g.mask[a..a+g.width],&independent.mask[b..b+g.width]);
+                        }
+                    }
+                }
+            }
+        }
+        let large=Face::strong(32).at_density(125);
+        assert!(cache.glyph(large,'W',' ').width>48+ORIGIN as usize-1);
+        assert!(cache.glyph(large,'y',' ').height>48+ORIGIN as usize-1);
     }
     #[test]
     fn outlines_are_bounded_and_usable(){
