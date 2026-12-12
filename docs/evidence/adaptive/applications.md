@@ -1,0 +1,89 @@
+# M8 and M9 • Application evidence
+
+## Initial four combinations
+
+[Machine-readable baseline](application-baseline.json) for source and
+reviewed controller `c7163dec6999477d8952b2bd3560992e2f1d7f2e`, launcher
+SHA-256 `602fa9a483e4ad8f83be5f0956b55b53dd0a4aa8b95601e15094ec347758585a`.
+The [cloud lab](../../../tools/rar-lab/adaptive/README.md) used its
+two pinned, offline images. Each board produced the same boot artifact
+twice per application CPU. A fixed set of ARM64 and x86-64 program
+bytes ran on both ARM64 virt-7.2 and x86-64 q35. Each combination used
+a new synthetic disk and a new, distinct challenge on each of two boots.
+
+All four combinations passed the following checks.
+
+* The first boot rejected an altered signature, an unsupported input,
+  a disallowed request, a memory fault, a runaway program and a callback
+  error. It hid paused content, resumed, rejected old actions and retired
+  an app when the trusted broker revoked access. The test account had no
+  installations in the interactive account.
+* Open Notes, enter a challenge and save. Grant notification and approximate
+  location rights, run Trail log including its JNI distance calculation,
+  dismiss a notification without activating a control underneath, replay a
+  stale click, dock the same activity, pause, resume and update. Remove
+  notification consent. Check the increment changed from one to two miles.
+* Exercise the original Reading list progress bar, the adapted Pocket card
+  UTF-8 editor and Back, Field journal input across docking, a graphics
+  update in Coast and the child process in Process log.
+* Reboot into a new shell and a new worker. Check Notes and private state.
+  Explicitly choose direct interpretation of signed inputs, including the
+  already updated app. The separate implementation must preserve the
+  measured content. The retired release remains refused.
+* Each boot ends by making the optional service access an unmapped storage
+  address. The kernel retires only that task. The native client verifies
+  both queues are closed, the exchange is erased, the live-task mask is
+  correct, Notes still renders and another native save is acknowledged.
+
+For each run the verifier matches both ordered event sequences, build
+outputs and ELF segment measurements. A separate offline host build at
+the **same source revision** replays the guest challenges over the same
+service code. It uses test queues and a memory store and has assertions on
+app behavior. It supplies the SHA-256 of each expected PPM and two semantic
+digests. All 68 QMP images and eight semantic digests matched. This checks
+guest integration, persistence and scanout against a reference execution.
+Agreement between these implementations of the test harness does not
+independently certify platform compatibility. No Android or Linux OS
+image, Play Services or vendor package was involved.
+
+## Initial costs
+
+The kernel timer is 100 Hz. Report ticks for a complete dispatch plus the
+first painted view after confirmation. Zero means no tick boundary was
+crossed. The 28 observations per virtual board include 12 adapted opens,
+12 explicit direct opens and four automatic fallbacks. This mixes
+installation, upgrades and reopenings. Event maxima include application
+effects. Mode changes, openings and ordinary events are disjoint categories.
+
+| Virtual board | Open min / median / max | Dispatch median | Paint median on open | Slowest other event | Slowest mode change | Largest redraw |
+| --- | --- | --- | --- | --- | --- | --- |
+| ARM64 | 1 / 5 / 11 | 2 | 2 | 11 | 4 | 8 |
+| x86-64 | 1 / 7 / 14 | 1 | 5 | 13 | 11 | 11 |
+
+| Virtual board | Program | ELF bytes | Mapped bytes | Deepest sampled stack bytes |
+| --- | --- | ---: | ---: | ---: |
+| ARM64 | Native shell | 655792 | 1703936 | 2146768 |
+| ARM64 | Worker | 957232 | 1019904 | 656144 |
+| x86-64 | Native shell | 721832 | 1769472 | 2120048 |
+| x86-64 | Worker | 982136 | 1044480 | 610472 |
+
+ELF mapping sizes include page rounding and zero-fill. Stacks are separate
+3 MiB guarded reservations. Samples at traps give a lower bound on actual
+peak depth. The shell's frame and glyph cache occupy 1415680 bytes within
+its stack. Per-open engine statistics include guest instruction counts,
+translated operations and the engine's own memory measure. They cannot
+be summed into physical RAM usage. These are emulated lab measurements.
+They make no claim about frame rates or energy on a consumer device.
+
+## Scope and provenance
+
+See [accepted program forms](../../interfaces/universal-formats-v0.md),
+[isolation](../../interfaces/runtime-isolation-v0.md) and
+[adaptation](../../interfaces/adaptation-v0.md). The two languages,
+instruction sets, signatures, manifests, drawing and service conventions
+are implemented in RAR-owned code. The [synthetic suite](../../../tests/compat/)
+is generated from the original programs in that directory. The offline
+test signer and certificate are public fixtures. No trust in a publisher
+is inferred from a self-signed certificate alone. There is no third-party
+installation channel in the lab profile. Linux-based development tools
+and emulators are outside the system and application implementation.

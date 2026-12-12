@@ -73,9 +73,7 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                     }
                     result => result.unwrap(),
                 };
-                if matches!(action, Change::Save | Change::Finish) && ui.workspace.dirty() {
-                    ui.workspace.save(|_| Ok(())).unwrap();
-                }
+                ui.checkpoint(action, |_| Ok(())).unwrap();
                 if action == Change::Finish {
                     break;
                 }

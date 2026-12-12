@@ -285,3 +285,77 @@ fn terminal_text_graphics_and_explicit_private_storage_denial() {
         });
     }
 }
+
+#[test]
+fn expiry_during_input_invalidates_the_presented_frame() {
+    interact(Cpu::X64, |d| {
+        d.begin(Item::Trail, false);
+        let old = d.client.sequence();
+        let before = d.pixels.clone();
+        let e = Frame {
+            epoch: u64::from(old),
+            event: Event::Touch(140, 335),
+        };
+        d.clock += 60000;
+        assert_eq!(d.client.event(e, d.clock), Err(Error::Stale));
+        assert_eq!(d.client.sequence(), old + 1);
+        assert_eq!(d.client.page(), Page::Library);
+        d.paint();
+        assert!(d.pixels != before);
+        d.pick(Target::Native(App::Files));
+        assert_eq!(d.client.page(), Page::Native);
+    });
+}
+
+#[test]
+fn native_draft_survives_an_unconfirmed_write_behind_an_app_or_at_close() {
+    use crate::services::{tree::Error as FileError, workspace::Failure};
+    for background in [true, false] {
+        interact(Cpu::Arm64, move |d| {
+            d.pick(Target::Native(App::Notes));
+            d.step(Event::Text(TOUCH, "Safe"));
+            let draft = d.client.workspace.note.text().to_owned();
+            d.tap(Rect::new(256, 416, 64, 64));
+            d.begin(Item::Trail, false);
+            let seq = d.client.sequence();
+            if background {
+                d.clock += 500;
+                let result = d.client.autosave(d.clock, |_| Err(FileError::Uncertain));
+                assert_eq!(result, Ok(true));
+            } else {
+                let e = Frame {
+                    epoch: seq.into(),
+                    event: Event::Stop,
+                };
+                let change = d.client.event(e, d.clock + 1).unwrap();
+                assert_eq!(change, Change::Finish);
+                assert_eq!(
+                    d.client.checkpoint(change, |_| Err(FileError::Uncertain)),
+                    Err(Failure::Offline)
+                );
+            }
+            assert!(d.client.workspace.dirty());
+            assert_eq!(d.client.workspace.save_error, Some(Failure::Offline));
+            assert_eq!(d.client.page(), Page::Native);
+            assert_eq!(d.client.sequence(), seq + 1);
+            assert_eq!(d.client.workspace.note.text(), draft);
+            d.paint();
+            let stale = Frame {
+                epoch: seq.into(),
+                event: Event::Touch(140, 335),
+            };
+            assert_eq!(d.client.event(stale, d.clock + 2), Err(Error::Stale));
+            assert_eq!(
+                d.client
+                    .autosave(d.clock + 600, |_| panic!("implicit retry")),
+                Ok(false)
+            );
+            assert_eq!(
+                d.client
+                    .checkpoint(Change::Finish, |_| panic!("offline retry")),
+                Err(Failure::Offline)
+            );
+            assert_eq!(d.client.workspace.note.text(), draft);
+        });
+    }
+}

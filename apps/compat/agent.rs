@@ -24,7 +24,6 @@ pub struct Buffers {
     scratch: [u8; SOURCE],
     primary: [u8; SPACE],
     child: [u8; SPACE],
-    plan: android::Plan,
 }
 impl Buffers {
     pub const EMPTY: Self = Self {
@@ -35,7 +34,6 @@ impl Buffers {
         scratch: [0; SOURCE],
         primary: [0; SPACE],
         child: [0; SPACE],
-        plan: android::Plan::EMPTY,
     };
     fn clear(&mut self) {
         self.source.fill(0);
@@ -45,7 +43,6 @@ impl Buffers {
         self.scratch.fill(0);
         self.primary.fill(0);
         self.child.fill(0);
-        self.plan = android::Plan::EMPTY;
         core::hint::black_box(self);
     }
 }
@@ -285,7 +282,14 @@ impl<C: Channel> Agent<'_, C> {
         } else {
             let app =
                 android::Program::admit(src.original, &pin, start.cpu, &mut b.dex, &mut b.scratch)?;
-            self.activity(&app, start, &mut b.primary, &mut b.plan)
+            // Keep the nonzero instruction sentinel separate from the large
+            // zeroed scratch. The ELF loader can zero that entire region
+            // without storing it in the boot image. Linux needs no DEX plan.
+            let mut plan = android::Plan::EMPTY;
+            let result = self.activity(&app, start, &mut b.primary, &mut plan);
+            plan = android::Plan::EMPTY;
+            core::hint::black_box(&mut plan);
+            result
         }
     }
 }

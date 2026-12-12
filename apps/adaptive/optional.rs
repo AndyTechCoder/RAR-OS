@@ -11,7 +11,7 @@ use crate::{
         types::{Cpu, Error, Rights},
         view::{Input, Role},
     },
-    launch::{Change, Front, Page},
+    launch::{Change, Front},
     library,
     mailport::{self, Mailport},
     monitor::Monitor,
@@ -143,8 +143,11 @@ fn read<'a, S: Store, C: Channel>(
         let now = ticks();
         assert!(now < end);
         let retired = ui.tick(now).unwrap();
-        let saved = ui.workspace.autosave(now, storage::save).unwrap();
-        if retired || saved && ui.page() == Page::Native {
+        let changed = ui.autosave(now, storage::save).unwrap();
+        if retired || changed {
+            if ui.workspace.save_error.is_some() {
+                line(b"RAR-WORK:UNSAVED");
+            }
             display(ui, pixels, font);
         }
         if let Some(b) = native::read(now + 2) {
@@ -179,19 +182,27 @@ fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
     loop {
         line(b"RAR-LAB:NEXT");
         let event = read(ui, &mut packet, &mut frame, &mut font);
+        let presented = ui.sequence();
         let before = ui.portal.command(Action::Finish);
         let started = ticks();
         let change = match ui.event(event, started) {
             Ok(change) => change,
             Err(Error::Stale) => {
+                // Expiring between the final UART byte and dispatch also
+                // invalidates the image. A mere replay keeps the prior image.
+                if ui.sequence() != presented {
+                    display(ui, &mut frame, &mut font);
+                }
                 cost.rejected += 1;
                 continue;
             }
             _ => panic!(),
         };
         cost.count += 1;
-        if matches!(change, Change::Save | Change::Finish) && ui.workspace.dirty() {
-            ui.workspace.save(storage::save).unwrap();
+        if ui.checkpoint(change, storage::save).is_err() {
+            line(b"RAR-WORK:UNSAVED");
+            display(ui, &mut frame, &mut font);
+            continue;
         }
         if change == Change::Finish {
             break;

@@ -1,7 +1,7 @@
 //! User-mode document service and requestor. The fixed IPC window transfers
 //! one snapshot. Payloads are copied before validation and never executed.
 use crate::native::{abi::*,call,exit,line,read,ticks};
-use crate::services::{sha256::sha256,tree::{Tree,MAX},volume::{Block,Error,Sector,Volume}};
+use crate::services::{save_gate::SaveGate,sha256::sha256,tree::{Tree,MAX},volume::{Block,Error,Sector,Volume}};
 
 fn send(to:u64,word:u32){
     if call(SEND,to,word.into())!=0 {exit();}
@@ -200,7 +200,11 @@ pub fn service()->! {
 static mut STAGING:[u8;MAX]=[0;MAX];
 
 pub fn save(t:&Tree<'_>)->Result<(),FileError>{save_as(t,SAVE)}
+static SAVES:SaveGate=SaveGate::new();
 fn save_as(t:&Tree<'_>,which:u32)->Result<(),FileError>{
+    SAVES.submit(||save_once(t,which))
+}
+fn save_once(t:&Tree<'_>,which:u32)->Result<(),FileError>{
     let snapshot=t.snapshot();
     outbox(snapshot);
     if call(SEND,1,u64::from(which)+snapshot.len()as u64)!=0{return Err(FileError::Uncertain);}

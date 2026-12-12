@@ -134,6 +134,16 @@ impl Volume {
         // An erased newer header is indistinguishable from an unused bank.
         // Never resume writes across that ambiguity.
         if choices[1].is_none() {read_only=true;}
+        // Authenticate the older tree before authorizing new writes.
+        // Checking its header alone misses damage in a rollback sector.
+        // Reuse the staging area, never leave the older tail behind.
+        if let Some(old)=choices[1] {
+            if old.size>scratch.len() || scratch.len()>MAX {return Err(Error::Capacity);}
+            let loaded=old.visit(disk,&key,|at,data|scratch[at..at+data.len()].copy_from_slice(data));
+            read_only|=loaded.is_err()||Tree::open(scratch,old.size).is_err();
+            scratch[..old.size].fill(0);
+            if let Err(e)=loaded && e!=Error::Corrupt{return Err(e);}
+        }
         let last_transaction=choices[0].map_or(0,|h|h.transaction);
         for h in choices.into_iter().flatten(){
             if h.size>scratch.len() || scratch.len()>MAX {return Err(Error::Capacity);}
@@ -290,6 +300,19 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn corrupted_older_body_preserves_newer_tree_but_prevents_writes(){
+        let (mut disk,_)=seeded();
+        disk.pages.get_mut(&1).unwrap()[267]^=1;
+        let mut scratch=[0;2000];
+        let (mut v,n)=Volume::mount(&mut disk,KEY,&mut scratch).unwrap();
+        let t=Tree::open(&mut scratch,n).unwrap();
+        assert_eq!(t.get(1).unwrap().data,&[3;1111]);
+        assert!(v.read_only());
+        assert_eq!(v.generation(),2);
+        assert_eq!(v.commit(&mut disk,&t,3),Err(Error::ReadOnly));
+        assert_eq!(disk.written,0);
     }
     #[test]
     fn zero_newest_header_is_not_a_writable_mount(){

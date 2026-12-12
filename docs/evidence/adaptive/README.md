@@ -154,3 +154,8 @@ suites passed 55 workspace and nine scheduler, ELF and device-policy cases.
 
 [Connected protocol, provider and paired-device evidence](connected.md)
 includes recovery in both ARM64 ↔ x86-64 directions and fresh-disk checks.
+
+## M8 and M9 • Optional applications
+
+[Program coverage, guest evidence, costs and limits](applications.md)
+includes signed Android packages and Linux ELF programs on both boards.

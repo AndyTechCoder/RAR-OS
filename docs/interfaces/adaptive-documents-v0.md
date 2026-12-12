@@ -110,3 +110,18 @@ record between stores, expose the app volume in Files, or expose a disk
 sector or exchange page to an optional worker. A native-only reader still
 sees only the document headers. The two volumes commit independently.
 There is no cross-volume operation with an atomicity promise.
+
+When two bank headers authenticate, check the older bank's payload and
+tree as well as the current bank before authorizing writes. A failed I/O
+operation is an error, even on the older bank. Authenticated metadata
+with corrupt older contents permits read-only recovery of an intact
+newer tree. The dual-volume session requires both writable mounts.
+
+At most one save can own the exchange page. A full, timely reply for the
+outstanding length releases ownership. A send failure, timeout, refusal
+or unexpected length leaves the gate closed for both stores for the
+remainder of that boot. The client cannot overwrite the exchange and
+attribute an old reply to a second snapshot of the same length. A failed
+native save keeps the draft open. A background failure retires optional
+content and invalidates its presentation sequence before exposing the
+native storage error. Closing a session with a failed save is refused.

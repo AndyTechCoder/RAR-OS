@@ -24,8 +24,9 @@ use super::{
         paint::Canvas,
         render,
         theme::Style,
+        tree::{Error as FileError, Tree},
         ui::{Preferences, Rect},
-        workspace::Workspace,
+        workspace::{Failure, Workspace},
     },
     surface::{Hit, Layout, Window},
 };
@@ -160,6 +161,46 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         }
         self.retire();
         self.show(Page::Problem(e));
+    }
+    /// Complete a requested save or close only once native changes are
+    /// durable. A failed close must bring back the still-editable workspace.
+    pub fn checkpoint(
+        &mut self,
+        change: Change,
+        commit: impl FnOnce(&Tree<'_>) -> core::result::Result<(), FileError>,
+    ) -> core::result::Result<(), Failure> {
+        if matches!(change, Change::Save | Change::Finish)
+            && self.workspace.dirty()
+            && let Err(error) = self.workspace.save(commit)
+        {
+            // A Finish has already retired the app. Save is native-only.
+            if self.active.is_none() {
+                self.show(Page::Native);
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// An unconfirmed background write freezes the shared channel. Dismiss
+    /// the app and invalidate even a partially received gesture. Preserve the
+    /// draft and surface the storage status on the native workspace.
+    pub fn autosave(
+        &mut self,
+        now: u64,
+        commit: impl FnOnce(&Tree<'_>) -> core::result::Result<(), FileError>,
+    ) -> Result<bool> {
+        match self.workspace.autosave(now, commit) {
+            Ok(saved) => Ok(saved && self.page == Page::Native),
+            Err(_) => {
+                if self.active.is_some() {
+                    self.problem(Error::Uncertain);
+                }
+                self.sequence = self.sequence.checked_add(1).ok_or(Error::Budget)?;
+                self.show(Page::Native);
+                Ok(true)
+            }
+        }
     }
     /// Called while awaiting input, even when a confirmation is open.
     pub fn tick(&mut self, now: u64) -> Result<bool> {

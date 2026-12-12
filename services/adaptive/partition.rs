@@ -166,6 +166,21 @@ mod tests {
         assert!(Apps.mount(&mut disk, ROOT, &mut scratch).is_err());
     }
     #[test]
+    fn damaged_older_application_body_never_resumes() {
+        let mut disk = Drive::default();
+        let mut scratch = [0; 512];
+        let mut data = [0; 512];
+        let t = Tree::fresh(&mut data).unwrap();
+        let mut area = Apps.provision(&mut disk, ROOT).unwrap();
+        area.commit(&mut disk, &t).unwrap();
+        area.commit(&mut disk, &t).unwrap();
+        disk.0.get_mut(&(SPAN + 1)).unwrap()[65] ^= 1;
+        assert!(matches!(
+            Apps.mount(&mut disk, ROOT, &mut scratch),
+            Err(Error::ReadOnly)
+        ));
+    }
+    #[test]
     fn resumes_high_transaction_without_reusing_a_nonce() {
         let mut disk = Drive::default();
         let mut scratch = [0; 512];

@@ -193,12 +193,162 @@ def paired(run, boot, events, episodes):
                 out_of_order=disorder,duplicates=dups,document_sha256=sha(contents),**additions)
 
 
+def image_report(directory, name, arch):
+    """Confirm both linker reports against the actual embedded user ELFs."""
+    import struct
+    data = (directory / (name + ".out")).read_bytes()
+    logs = (directory / (name + ".log")).read_text().splitlines()
+    reports = [entry.split(" ", 2) for entry in logs if entry.startswith("RAR-LAB:elf ")]
+    if not reports:  # Older development controllers did not emit these measurements.
+        return {}
+    require(1 <= len(reports) <= 2, "user image count")
+    positions, cursor = [], 0
+    while (pos := data.find(b"\x7fELF\x02\x01\x01", cursor)) != -1:
+        cursor = pos + 1
+        if data[pos+24:pos+32] == (0x400000).to_bytes(8, "little"):
+            positions.append(pos)
+            require(len(positions) <= 8, "duplicate embedded image")
+    result = {}
+    for _, filename, encoded in reports:
+        plan = json.loads(encoded)
+        require(filename in ("application.elf", "runtime.elf") and filename not in result and
+                set(plan) == {"file","sha256","mapped","code","constant","mutable"} and
+                232 <= plan["file"] <= 2**21, "image report")
+        matches = [data[i:i+plan["file"]] for i in positions
+                   if sha(data[i:i+plan["file"]]) == plan["sha256"]]
+        require(len(matches) == 1 and len(matches[0]) == plan["file"], "image bytes")
+        elf = matches[0]
+        require(struct.unpack_from("<HHI",elf,16) == (2,183 if arch=="arm64" else 62,1) and
+                struct.unpack_from("<Q",elf,32)[0] == 64 and
+                struct.unpack_from("<HHH",elf,52) == (64,56,3), "ELF header")
+        end = 0x400000
+        for i,(area,mode) in enumerate([("code",5),("constant",4),("mutable",6)]):
+            typ,flags,at,base,phys,size,span,align=struct.unpack_from("<II6Q",elf,64+i*56)
+            require((typ,flags,base,phys,align) == (1,mode,end,end,4096)
+                    and at%4096 == 0 and at+size <= len(elf) and size <= span and
+                    (mode!=5 or size==span) and span > 0 and
+                    ((span+4095)&-4096) == plan[area], "ELF segment")
+            end += plan[area]
+        require(end <= 0x600000 and plan["mapped"] == end-0x400000, "user image")
+        result[filename] = plan
+    return result
+
+
+def host_measurements(path, run):
+    """A single checked result for this exact pair of public tokens."""
+    require(path.stat().st_size <= 4096, "replay cap")
+    lines = path.read_text(encoding="ascii").splitlines()
+    cpu = run["scenario"].removeprefix("apps_")
+    require(lines[:2] == ["SOURCE " + run["source"], f'JOB {cpu},{run["nonce"]},{run["second"]}'],
+            "replay source or challenges")
+    result = {1:{},2:{}}
+    for line in lines[2:]:
+        value = re.fullmatch(r"(RASTER|MODEL) ([12]) (?:([a-z]+) )?([0-9a-f]{64})",line)
+        require(value, "replay output")
+        category, number, label, digest = value.groups()
+        require((label is None)==(category=="MODEL") and label!="model", "replay label")
+        label = label or "model"
+        episode = result[int(number)]
+        require(label not in episode,"repeated comparison")
+        episode[label] = digest
+    return result
+
+
+def optional(run,boot,events,episodes,reference,frames):
+    episode = len(episodes)+1
+    arch = run["scenario"].removeprefix("apps_")
+    token = run["nonce"] if episode == 1 else run["second"]
+    actions,names,pages,opens = frames(token.encode(),episode)
+    sequence = iter(events[events.index("RAR-APP:IPC-OK")+1:-1])
+    def expect(value):
+        actual = next(sequence,None)
+        require(actual == value, "wanted "+value+", got "+str(actual))
+    def read(pattern):
+        line = next(sequence,"")
+        result = re.fullmatch(pattern, line)
+        require(result, "bad application report "+line)
+        return result.groups()
+    for i in range(4):
+        expect(f"RAR-LAB:VOLUME-{i}")
+    if episode == 1:
+        expect("RAR-CHECK:ADMISSION")
+        expect("RAR-CHECK:BOUNDS")
+        expect("RAR-CHECK:REVOKED")
+    expect("RAR-CPU:" + ("183" if arch=="arm64" else "62"))
+    launches = []
+    widths = []
+    width = 320
+    accepted = 0
+    for step,packet in enumerate(actions):
+        expect("RAR-LAB:NEXT")
+        if step in names:
+            widths.append(width)
+        if packet[1] == accepted: # fixed repeated tap
+            continue
+        require(packet[1]==accepted+1,"connector ordering")
+        accepted += 1
+        if packet[:1]==b"D":
+            width = 640
+        if packet[:1]==b"U":
+            width = 320
+        if accepted in opens:
+            mark,rights = opens[accepted]
+            values = read(r"RAR-OPEN:(\d+),([a-zA-Z])" + r",(\d+)"*10)
+            require(values[:3]==(str(accepted),mark,str(rights)), "launch identity")
+            dispatch,paint,total,ops,native,calls,translated,peak,revision = map(int,values[3:])
+            require(total >= dispatch+paint and total<6000 and ops > 0 and revision>0 and peak>0,
+                    "launch metrics")
+            route = "adapted" if mark in "TUCFJ" else "fallback" if mark in "RG" else "direct"
+            require((translated>0)==(route=="adapted"), "wrong execution engine")
+            launches.append(dict(step=accepted,code=mark,route=route,rights=rights,revision=revision,
+                                 dispatch_ticks=dispatch,paint_ticks=paint,open_ticks=total,
+                                 instructions=ops,native_instructions=native,calls=calls,
+                                 lowered_operations=translated,peak=peak))
+    require(len(launches)==7 and width==320, "incomplete app journey")
+    expect("RAR-PAGES:"+pages)
+    expect("RAR-MODEL:"+reference["model"])
+    count,replays,alerts,opening,event,resize,redraw,exchanges,scratch=map(int,
+        read(r"RAR-COST:(\d+)"+r",(\d+)"*8))
+    require(count == accepted and count+replays == len(actions) and replays==alerts==int(episode==1)
+            and opening==max(row["open_ticks"] for row in launches) and
+            max(event,resize,redraw)<6000 and exchanges>20 and 640*480*4<=scratch<=2097152, "activity totals")
+    expect("RAR-CHECK:ROLLBACK")
+    expect("RAR-ISOLATION:APP-STORAGE")
+    shell,worker = map(int,read(r"RAR-SAMPLED:(\d+),(\d+)"))
+    require(scratch <= shell < 3145728 and 0 < worker < 3145728, "stack samples")
+    expect("RAR-LAB:RETURN")
+    expect("RAR-APP:NATIVE-RESUMED")
+    expect("RAR-APP:STORAGE-OK")
+    require(not list(sequence),"trailing optional event")
+    labels = [*names.values(),"native"]
+    require(set(reference)==set(labels)|{"model"}, "missing or extra comparison")
+    widths.append(width)
+    for label,w,encoded in zip(labels,widths,boot["frames"],strict=True):
+        image = base64.b64decode(encoded,validate=True)
+        raster(image,w,12)
+        require(sha(image)==reference[label],"scanout mismatch: "+label)
+    require(boot["disk"] != sha(bytes(8388608)) and
+            (episode==1 or boot["disk"] != episodes[0]["disk"]), "missing write")
+    require(len(boot["elapsed_ms"]) == 7+len(actions) and
+            boot["elapsed_ms"] == sorted(boot["elapsed_ms"]), "step timings")
+    return dict(cpu=arch,launches=launches,events=count,stale=replays,notices=alerts,
+                max_action_ticks=event,max_mode_ticks=resize,max_paint_ticks=redraw,ipc=exchanges,
+                render_bytes=scratch,sampled_stack_bytes=dict(shell=shell,worker=worker),
+                model=reference["model"],captures=labels,widths=widths,compared=True)
+
+
 def verify(directory):
     run = json.loads((directory / "run.json").read_bytes())
     require(run["passed"] is True, "failed run")
     require(run["images"] == json.loads(Path(__file__).with_name("images.json").read_bytes()), "images")
     records = run["records"]
     pair = run["scenario"] == "pair"
+    applications = run["scenario"] in ("apps_arm64","apps_x64")
+    require(pair or applications or run["scenario"] in ("session","boot","workspace","persistence"),
+            "unknown scenario")
+    require(run["arch"] in ("arm64","x86_64") and
+            all(re.fullmatch("[0-9a-f]{40}",run[k]) for k in ("source","controller")),"profile")
+    require(run["nonce"]!=run["second"], "challenge collision")
     phases = ["build-a", "build-b"] + (["peer-a", "peer-b"] if pair else []) + ["launch"]
     require([r["phase"] for r in records] == phases, "phases")
     require(len(set(record["id"] for record in records)) == len(records), "reused container")
@@ -214,6 +364,20 @@ def verify(directory):
     require(a["input"] == b["input"] and a["program"] == b["program"]
             and a["output"] == b["output"], "reproduction")
     summary = {}
+    for label,arch in ([("build",run["arch"]),("peer",run["peer"])] if pair else [("build",run["arch"])]):
+        measured=image_report(directory,label+"-a",arch)
+        require(measured == image_report(directory,label+"-b",arch), "image measurements")
+        if measured:
+            expected={"application.elf","runtime.elf"} if applications else {"application.elf"}
+            require(set(measured)==expected, "wrong user programs")
+            summary[label+"_images"]=measured
+        else:
+            require(not applications, "no optional image measurements")
+    if applications:
+        reference = host_measurements(directory/"reference.txt",run)
+        # Use the local fixed fixture, never a path from the result record.
+        scope = {}
+        exec(compile(Path(__file__).with_name("app_frames.py").read_bytes(), "app_frames", "exec"),scope)
     if pair:
         c,d = records[2:4]
         require(c["input"] == d["input"] == a["input"] and c["program"] == d["program"]
@@ -227,7 +391,7 @@ def verify(directory):
         require(a["output"] == launch["input"], "launch input")
     boots = json.loads(out)
     tokens = [run["nonce"]]
-    if pair or run["scenario"] in ("persistence","session"):
+    if applications or pair or run["scenario"] in ("persistence","session"):
         tokens.append(run["second"])
     if pair:
         tokens.append(run["third"])
@@ -238,6 +402,9 @@ def verify(directory):
         serial = base64.b64decode(boot["serial"], validate=True)
         events = transcript(serial, run["peer"] if pair and episodes else run["arch"], token)
         extra = {}
+        if applications:
+            extra["applications"]=optional(run,boot,events,episodes,
+                                           reference[len(episodes)+1],scope["app_frames"])
         if pair:
             extra["connection"] = paired(run,boot,events,episodes)
         if run["scenario"] == "workspace":
