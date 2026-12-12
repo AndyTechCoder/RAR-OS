@@ -34,6 +34,9 @@ PICKS = (
     ("journal", "density-apps", "arm64", "apps_x64", 1, 12),
     ("coast", "density-apps", "arm64", "apps_x64", 1, 14),
     ("copy", "sends", "x86_64", "send_arm64", 1, 8),
+    ("selected", "forwarding", "arm64", "forward", 2, 1),
+    ("receive", "forwarding", "arm64", "forward", 3, 4),
+    ("arrived", "forwarding", "arm64", "forward", 3, 7),
 )
 
 

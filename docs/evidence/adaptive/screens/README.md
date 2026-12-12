@@ -68,6 +68,20 @@ surrounding window and navigation.
 
 ![Coast painting a night sky and moon on its private framebuffer](coast.png)
 
+## Sharing a saved note
+
+The [transfer study](../forwarding.json) starts with a card saved in
+Notes. After a restart without the optional application service, the
+sender picks Share on ARM64. The x86-64 receiver checks the source and
+size before saving. The same accented text and run identifier are visible
+on both devices.
+
+| Sender | Receiver after saving |
+| --- | --- |
+| ![Saved card in Notes with Share available](selected.png) | ![Same text saved as Field notes in Journal](arrived.png) |
+
+![The paired receiver asks whether to save a 14-byte copy](receive.png)
+
 ## How to check these images
 
 In the isolated lab, run

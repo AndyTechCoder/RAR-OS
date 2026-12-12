@@ -188,3 +188,48 @@ to the accepted offer, bound the unanswered decision while the link stays
 live and wait for the worker to exit before clearing shared scratch. The
 relay must also find both queues empty after retirement. These observations
 apply to the isolated paired-note protocol and disposable test enrollment.
+
+## A saved card from one device to another
+
+[Forwarding records](forwarding.json) cover the [saved note
+contract](../../interfaces/notes-nearby-v0.md) at guest
+7282692903399e705cc8269f62a891e02d09642c. The independently reviewed
+controller was 5b1581e76329503ea6a0299187786e84210e6f83, SHA-256
+0980220abe6fa8a1ea6d2c077ef5e1560fb5ca239d4741fe2b6082bf9548763b.
+The native scene reference SHA-256 was
+95837a716a8e23fb5254a1fafd9368f0d56a30b91d7b63cfabe0ecc0ce279940.
+
+Each row below ran twice, with the boards exchanging roles. Each run
+built the optional writer, native sender and native peer twice. Each
+writer used a foreign-ISA Pocket card release to share a synthetic draft
+into Notes. A new, native-only sender mounted the same disk read-only,
+chose the current note and asked for permission to connect. The receiver
+used a separate volume. A fourth, independent boot checked that volume
+read-only after both guests retired. Only the two middle boots had NICs,
+connected exclusively to the private relay. The original 14-byte text
+contained a multibyte character and a challenge unique to the first boot.
+
+| Scenario | Frames from ARM64 sender / peer | From x86-64 sender / peer | Final receiver generation |
+| --- | ---: | ---: | ---: |
+| forward | 15 / 14 | 15 / 14 | 3 |
+| refuse | 12 / 13 | 13 / 13 | 2 |
+| withdraw | 0 / 0 | 0 / 0 | 2 |
+
+All 24 boots passed. All 30 writer and 50 native screen readbacks
+matched the reference. The paired sessions rejected 14 stale actions.
+The two successful transfers took 226 / 227 ticks and 234 / 233 ticks
+respectively on the sender / receiver at 100 Hz. These include waiting
+for the review actions. Each fresh reader found the intended byte
+sequence once. The original disk remained unchanged across the native
+session. See [the guest screens](screens/README.md#sharing-a-saved-note).
+
+In each connected run, the relay observed client TLS record lengths 203,
+58 and 66 before releasing the receiver's decision. Acceptance added 194,
+27, 36 and 24. Refusal added only the 24-byte close. A synthetic
+challenge-bound measurement on the receiving side also matched the exact
+refused offer in both runs. Refusal never changed the destination and
+withdrawal produced zero wire traffic. The relay records its own
+observations and cannot timestamp a guest's private queues. The refusal
+measurement is restricted to the synthetic lab. It would be unsafe for
+low-entropy personal text. No third-party application received network
+authority or supplied a destination.
