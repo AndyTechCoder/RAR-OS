@@ -30,6 +30,7 @@ Status: Gate 0 approved on 2026-07-16
 - [Isolation and service calls](interfaces/runtime-isolation-v0.md) · [proposal 0043](proposals/0043-optional-runtime.md)
 - [APK, DEX, ELF and instruction coverage](interfaces/universal-formats-v0.md)
 - [Freestanding compiler and console ABI](interfaces/compiler-abi-v0.md)
+- [Packing List commands and native controls](interfaces/packing-list-v0.md)
 - [Route selection, updates and UI](interfaces/adaptation-v0.md)
 - [Activity navigation and results](interfaces/activity-result-v0.md)
 - [Compiled resources and orientation](interfaces/compiled-resources-v0.md)
