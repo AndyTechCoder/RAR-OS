@@ -10,6 +10,15 @@ use super::{
 };
 
 const MAX: usize = 16 * 1024;
+
+/// One note, never a path or a launch command. Repeat at the receiver.
+pub fn valid_note(data: &[u8]) -> bool {
+    (1..=MAX).contains(&data.len()) && core::str::from_utf8(data).is_ok_and(|s| {
+        !s.chars().any(|c| c.is_control() && c!='\n'
+            || matches!(c,'\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+    })
+}
+
 const INPUTS: u8 = 24;
 const REVIEW_TICKS: u64 = 600;
 
@@ -23,18 +32,18 @@ pub enum Error {
 }
 type Result<T> = core::result::Result<T, Error>;
 
-struct CopyOf {
+pub(super) struct CopyOf {
     size: u32,
     digest: [u8; 32],
 }
 impl CopyOf {
-    fn new(size: u32, digest: [u8; 32]) -> Result<Self> {
+    pub(super) fn new(size: u32, digest: [u8; 32]) -> Result<Self> {
         if !(1..=MAX).contains(&(size as usize)) {
             return Err(Error::Malformed);
         }
         Ok(Self { size, digest })
     }
-    fn matches(&self, value: &[u8]) -> bool {
+    pub(super) fn matches(&self, value: &[u8]) -> bool {
         if self.size as usize != value.len() {
             return false;
         }
@@ -72,6 +81,7 @@ enum State {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Page {
     Share(u32),
+    Current(u32),
     Listen,
     Review(u32),
     Connecting,
@@ -129,7 +139,7 @@ impl Scene {
     }
     pub fn actions(self) -> Option<(&'static str, &'static str)> {
         Some(match self.page {
-            Page::Share(_) => ("Cancel", "Share"),
+            Page::Share(_) | Page::Current(_) => ("Cancel", "Share"),
             Page::Listen => ("Cancel", "Connect"),
             Page::Review(_) => ("Decline", "Save"),
             _ => return None,
@@ -154,7 +164,7 @@ pub struct Review {
 impl Review {
     pub fn new(prefs: Preferences, source: Option<&[u8]>, now: u64) -> Result<Self> {
         let (state, page) = if let Some(data) = source {
-            if data.is_empty() || data.len() > MAX {
+            if !valid_note(data) {
                 return Err(Error::Malformed);
             }
             let size = data.len() as u32;
@@ -183,6 +193,27 @@ impl Review {
             lease: 0,
             sender: source.is_some(),
         })
+    }
+    /// Transition from the actual Notes seat. No captured gesture or
+    /// previous seat generation can choose the positive action.
+    pub(super) fn from_notes(
+        prefs: Preferences,
+        source: &[u8],
+        mut seat: Seat,
+        now: u64,
+    ) -> Result<Self> {
+        let mut review = Self::new(prefs, Some(source), now)?;
+        seat.cancel_contacts();
+        review.sequence = seat
+            .epoch()
+            .checked_add(1)
+            .filter(|&n| n <= super::connector::GENERATION_MAX - u64::from(INPUTS))
+            .ok_or(Error::Clock)?;
+        review.view.display = seat.active();
+        review.view.page = Page::Current(source.len() as u32);
+        review.view.layout().ok_or(Error::Malformed)?;
+        review.seat = seat;
+        Ok(review)
     }
     pub fn scene(&self) -> Scene {
         self.view
@@ -346,6 +377,9 @@ impl Review {
             return self.stop(Error::Binding);
         }
         self.check(now)?;
+        if !valid_note(document) {
+            return self.stop(Error::Malformed);
+        }
         if cutoff > self.lease || cutoff <= now {
             return self.stop(Error::Clock);
         }

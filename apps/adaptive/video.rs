@@ -225,7 +225,7 @@ fn run(w:&mut Workspace<'_>,mut commits:u64){
                     break;
                 }
             }
-            Dispatch::Applications=>unreachable!(),
+            Dispatch::Applications|Dispatch::Nearby=>unreachable!(),
             Dispatch::Ignored=>(),
         }
         max_ticks=max_ticks.max(ticks()-start);
@@ -295,6 +295,31 @@ fn client_return(w:&mut Workspace<'_>){
     line(b"RAR-LAB:RETURN");
     assert_eq!(read(ticks()+500),Some(b'Y'));
     line(b"RAR-APP:NATIVE-RESUMED");
+}
+
+/// Grant one native action with the same semantic hit test as any Notes
+/// session. A different gesture ends the flow with no network authority.
+#[cfg(not(rar_compat))]
+#[inline(never)]
+pub fn share_action(w:&mut Workspace<'_>)->bool{
+    if !w.share_available(){return false;}
+    let mut frame=[0;MAX_PIXELS];
+    mode(w.seat.active().width);
+    paint(w,&mut frame,&mut Cache::new(),Scene::new(w).g.screen);
+    let deadline=ticks().saturating_add(500);
+    line(b"RAR-LAB:CHOOSE");
+    let mut raw=[0u8;6];
+    for byte in &mut raw{
+        let Some(value)=read(deadline) else{return false;};
+        *byte=value;
+    }
+    let Ok(f)=connector::parse(&raw) else{return false;};
+    let Event::Touch(x,y)=f.event else{return false;};
+    // The lab offers one action on the 100% panel. A tap elsewhere
+    // cannot edit the document or activate a different command.
+    if w.seat.active()!=crate::services::workspace::PANEL ||
+       Scene::new(w).hit(x.into(),y.into())!=Some(crate::services::ui::Action::Nearby){return false;}
+    input::frame(w,f,ticks())==Ok(Dispatch::Nearby)
 }
 
 pub fn proof(w:&Workspace<'_>){

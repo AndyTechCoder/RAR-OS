@@ -235,6 +235,7 @@ fn whole_prompt_is_renderable_in_every_theme() {
                     for page in [
                         Page::Listen,
                         Page::Share(1),
+                        Page::Current(16384),
                         Page::Review(16384),
                         Page::SavedHere,
                         Page::Connecting,
@@ -308,4 +309,17 @@ fn interruption_uses_last_possible_effect() {
     r.committed(106).unwrap();
     r.interrupted(true, true);
     assert_eq!(r.scene().page, Page::SavedHere);
+}
+
+#[test]
+fn matching_digest_cannot_authorize_unsafe_document_text() {
+    for data in [b"tab\t" as &[u8], b"\xff", "isolate\u{2068}".as_bytes()] {
+        assert!(Review::new(Preferences::STANDARD, Some(data), 80).is_err());
+        let mut r = listening();
+        r.offer(data.len() as u32, sha256(data).unwrap(), 1250, 100)
+            .unwrap();
+        choose(&mut r, true, 102);
+        assert_eq!(r.start_copy(data, 1200, 105), Err(Error::Malformed));
+        assert!(r.committed(110).is_err());
+    }
 }

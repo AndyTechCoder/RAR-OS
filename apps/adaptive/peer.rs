@@ -392,6 +392,10 @@ fn note(token: u32) -> Text<MAX> {
 
 fn proof(tree: &Tree<'_>) -> u32 {
     let id = tree.resolve(0, "Journal/Field notes").unwrap();
+    measured(tree, id);
+    id
+}
+fn measured(tree: &Tree<'_>, id: u32) {
     let data = tree.get(id).unwrap().data;
     let mut result = Text::<128>::new();
     write!(&mut result, "RAR-LINK:FILE={},", data.len()).unwrap();
@@ -399,7 +403,6 @@ fn proof(tree: &Tree<'_>) -> u32 {
         write!(&mut result, "{byte:02x}").unwrap();
     }
     line(result.as_str().as_bytes());
-    id
 }
 
 fn question(review: &mut Review, trigger: &[u8]) -> Outcome<bool> {
@@ -476,13 +479,8 @@ fn accept(review: &mut Review, tree: &mut Tree<'_>, folder: u32, lease: u64) -> 
     let mut private = Body([0; MAX]);
     let bytes = private.0.get_mut(..size).ok_or(Error::Invalid)?;
     take(bytes)?;
-    let value = core::str::from_utf8(bytes).map_err(|_| Error::Invalid)?;
-    if value
-        .chars()
-        .any(|c| c.is_control() && c != '\n' || matches!(c as u32,0x202a..=0x202e|0x2066..=0x2069))
-    {
-        return Err(Error::Invalid);
-    }
+    // The trusted review verifies note text independently of the sender,
+    // as well as the approved length, digest and exclusive deadline.
     review
         .start_copy(bytes, end, limit(end)?)
         .map_err(|_| Error::Invalid)?;
@@ -701,12 +699,93 @@ pub fn journey(mode: u8, token: u32) {
     };
     // Two healthy banks even on a refusal, with no silent repair on mount.
     storage::save(&tree).unwrap();
-    let mut review = Review::new(
+    let review = Review::new(
         Preferences::STANDARD,
         selected.map(|id| tree.get(id).unwrap().data),
         ticks(),
     )
     .unwrap();
+    exchange(tree, folder, selected, token, review, true);
+}
+
+/// The native boot has no application worker. Reopen only the authenticated
+/// personal documents and close storage before asking about the link.
+#[cfg(not(rar_compat))]
+#[inline(never)]
+pub fn saved_note(token: u32) {
+    assert_eq!(call(WIRE, 0, 0), DENIED);
+    assert_eq!(call(DISK, 0, 0), DENIED);
+    let mut store = [0; 65536];
+    let mut scratch = [0; 32768];
+    let tree = storage::reopen(&mut store);
+    // A posted STOP is not proof that storage retired. The kernel must
+    // have removed both endpoints before the note can be selected.
+    let end = ticks().saturating_add(300);
+    while call(LIVE, 0, 0) & 2 != 0 {
+        if ticks() >= end {
+            line(b"RAR-LINK:INCOMPLETE");
+            exit();
+        }
+        yield_now();
+    }
+    assert_eq!(call(SEND, 1, 0), DEAD);
+    assert_eq!(call(RECV, 1, 0), DEAD);
+    line(b"RAR-LINK:STORAGE-CLOSED");
+    let id = tree.resolve(0, "Shared card").unwrap();
+    assert_eq!(tree.count(), 6);
+    assert_eq!(tree.get(id).unwrap().version, 1);
+    let mut notes = crate::services::workspace::Workspace::new(
+        u64::from(token) + 1,
+        tree,
+        &mut scratch,
+        id,
+        false,
+    )
+    .unwrap();
+    notes.offer_nearby(ticks()).unwrap();
+    if !video::share_action(&mut notes) {
+        return not_selected();
+    }
+    let Ok((review, tree, selected)) = notes.take_nearby(ticks()) else {
+        return not_selected();
+    };
+    assert_eq!(id, selected);
+    line(b"RAR-LINK:FROM-NOTES");
+    exchange(tree, 0, Some(selected), token, review, false);
+}
+
+/// Hide the private screen even if the worker refuses to retire.
+#[cfg(not(rar_compat))]
+fn not_selected() {
+    use crate::services::share::{Page, Scene};
+    let cancelled = Scene {
+        display: crate::services::workspace::PANEL,
+        page: Page::Offline,
+        prefs: Preferences::STANDARD,
+        primary: false,
+        pointer: None,
+    };
+    assert!(video::nearby(cancelled));
+    if interrupt(false).is_err() {
+        line(b"RAR-LINK:INCOMPLETE");
+        exit();
+    }
+    line(b"RAR-LINK:NOT-SELECTED");
+    line(b"RAR-LAB:OUTCOME");
+    assert_eq!(read(ticks().saturating_add(500)), Some(b'Y'));
+}
+
+#[inline(never)]
+fn exchange(
+    mut tree: Tree<'_>,
+    folder: u32,
+    selected: Option<u32>,
+    token: u32,
+    mut review: Review,
+    writable: bool,
+) {
+    let client = selected.is_some();
+    assert!(writable || client);
     let mut state = Progress::default();
     let success = match operate(&mut review, &mut tree, folder, selected, token, &mut state) {
         Ok(saved) => saved,
@@ -723,9 +802,16 @@ pub fn journey(mode: u8, token: u32) {
         }
     };
     let _ = publish(&[0; MAX]);
-    storage::finish_session();
+    if writable {
+        storage::finish_session();
+    }
     if success {
-        let id = proof(&tree);
+        let id = if let Some(id) = selected {
+            measured(&tree, id);
+            id
+        } else {
+            proof(&tree)
+        };
         let mut scratch = [0; 32768];
         let w =
             crate::services::workspace::Workspace::new(1, tree, &mut scratch, id, false).unwrap();

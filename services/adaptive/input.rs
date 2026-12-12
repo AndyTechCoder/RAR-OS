@@ -13,7 +13,7 @@ pub enum Key {
     Move(Movement,bool), Scroll(bool), Recall, Delete, SelectAll, Cut, Copy, Paste,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub enum Dispatch { Redraw(Rect), Edit([Rect;4]), Mode, Save, Finish, Applications, Ignored }
+pub enum Dispatch { Redraw(Rect), Edit([Rect;4]), Mode, Save, Finish, Applications, Nearby, Ignored }
 
 /// Keep insertion visible without renumbering logical offsets on resize.
 /// For jumps across long paragraphs, scan the affected text once.
@@ -41,6 +41,7 @@ fn edit(w:&mut Workspace<'_>,epoch:u64,device:u8,text:&str,now:u64)->Result<Disp
         return Ok(Dispatch::Redraw(Scene::new(w).g.screen));
     }
     let old=w.note.position();
+    let offer=w.share_available();
     let paste=w.can_paste();
     let controls=(!w.note.dirty(),w.note.can_undo(),w.note.can_redo());
     let first=Scene::new(w).rows().enumerate().find(|(_,row)|row.end>=old.selection().start);
@@ -49,7 +50,7 @@ fn edit(w:&mut Workspace<'_>,epoch:u64,device:u8,text:&str,now:u64)->Result<Disp
     let scene=Scene::new(w);
     let g=scene.g;
     // Clearing the selection also restores the header and title controls.
-    if !old.selection().is_empty()||paste!=w.can_paste(){return Ok(Dispatch::Redraw(g.screen));}
+    if offer||!old.selection().is_empty()||paste!=w.can_paste(){return Ok(Dispatch::Redraw(g.screen));}
     let mut damage=[Rect::default();4];
     let new=w.note.position();
     let mut body=g.body;
@@ -93,14 +94,17 @@ fn activate(w:&mut Workspace<'_>,action:Action,now:u64,point:Option<(i32,i32)>)-
     #[cfg(rar_pad)]
     let pad_edit=w.focus==Focus::Calculator&&w.cursor.is_none()&&
         matches!(action,Action::Calculate(_)|Action::Submit|Action::Erase);
+    let had_share=w.share_available();
     let change=w.perform(action,now)?;
     #[cfg(rar_pad)]
     if pad_edit{return Ok(Dispatch::Redraw(super::keypad::readout(Scene::new(w).g)));}
     #[cfg(rar_pad)]
     if action==Action::InsertResult{reveal(w)?;}
     match change{
+        Resulting::Nearby=>return Ok(Dispatch::Nearby),
         Resulting::Applications=>return Ok(Dispatch::Applications),
         Resulting::Save=>return Ok(Dispatch::Save),
+        Resulting::Unchanged if had_share=>return Ok(Dispatch::Redraw(Scene::new(w).g.screen)),
         Resulting::Unchanged=>return Ok(Dispatch::Ignored),
         Resulting::PlaceCaret=>if let Some((x,y))=point{
             let offset=Scene::new(w).position(x,y);

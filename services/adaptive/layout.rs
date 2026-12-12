@@ -172,7 +172,12 @@ impl<'a,'b> Scene<'a,'b>{
                     push(button("Undo",top(2),Action::Undo).enabled(editable&&w.note.can_undo()));
                     push(button("Redo",top(1),Action::Redo).enabled(editable&&w.note.can_redo()));
                     push(button("Save",top(0),Action::Save).enabled(writable&&w.dirty()));
-                    if w.has_copy(){
+                    if w.share_available(){
+                        let pad=if g.wide{0}else{4};
+                        let r=Rect::new(title.right()-68,title.y-pad,68,title.h+pad*2);
+                        push(cell("Share",Role::Button,r,Action::Nearby,Look::Selection));
+                        title.w-=76;
+                    }else if w.has_copy(){
                         let pad=if g.wide{0}else{4};
                         let r=Rect::new(title.right()-66,title.y-pad,66,title.h+pad*2);
                         push(cell("Paste",Role::Button,r,Action::PasteText,Look::Selection).enabled(w.can_paste()));

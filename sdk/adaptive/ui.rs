@@ -77,7 +77,7 @@ impl App {
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Action {
-    Applications, Switch(App), Open(u32), Select(u32), Back, New, NewFolder, Save, Copy, Rename, Trash, Restore(u32),
+    Applications, Nearby, Switch(App), Open(u32), Select(u32), Back, New, NewFolder, Save, Copy, Rename, Trash, Restore(u32),
     ToggleTrash, Up, Down, ToggleTheme, ToggleContrast, ToggleSize, ToggleMotion, ToggleArt,
     #[cfg(rar_pad)] Calculate(super::calculator_api::Key), #[cfg(rar_pad)] InsertResult,
     CutText, CopyText, PasteText, SelectText, EndSelection,

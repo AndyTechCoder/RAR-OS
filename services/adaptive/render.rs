@@ -274,7 +274,7 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
                 c.rounded(pill,st.item_corner,p.accent);
                 c.path((x,y),&[(-6,0),(-1,5),(7,-5)],2,p.on_accent);
             }else{
-                if active&&node.action==Action::PasteText{c.rounded(pill,st.item_corner,p.selected);}
+                if active&&matches!(node.action,Action::PasteText|Action::Nearby){c.rounded(pill,st.item_corner,p.selected);}
                 let name=if node.action==Action::SelectText{"All"}else{name};
                 let width=r.w-if node.action==Action::PasteText{10}else{4};
                 let face=if st.label.measure(name)<=width{st.label}

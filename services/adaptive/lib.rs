@@ -38,3 +38,4 @@ pub mod input;
 #[cfg(test)] #[path="../../tests/adaptive/session.rs"] mod session;
 #[cfg(test)] #[path="../../tests/adaptive/gestures.rs"] mod gestures;
 #[cfg(test)] #[path="../../tests/adaptive/sharing.rs"] mod sharing;
+#[cfg(test)] #[path="../../tests/adaptive/outbound.rs"] mod outbound;

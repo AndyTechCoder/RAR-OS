@@ -10,6 +10,8 @@ use super::{
 };
 use core::fmt::Write;
 
+#[path="outbound.rs"] mod outbound;
+
 pub const COPY_BYTES:usize=4096;
 pub const PANEL:Display=Display{id:1,width:320,height:480,scale:100};
 pub const EXTERNAL:Display=Display{id:2,width:640,height:480,scale:100};
@@ -33,7 +35,7 @@ pub struct Continuity{
     pub note:u32, pub revision:u32, pub pos:Position, pub unsaved:bool,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub enum Resulting{Changed,Unchanged,Save,PlaceCaret,Applications}
+pub enum Resulting{Changed,Unchanged,Save,PlaceCaret,Applications,Nearby}
 
 pub struct Workspace<'a>{
     docs:Tree<'a>,
@@ -58,6 +60,7 @@ pub struct Workspace<'a>{
     pub save_error:Option<Failure>,
     pub gallery:u32,
     pub app_library:bool,
+    outgoing:Option<outbound::Invitation>,
     #[cfg(rar_pad)] pub pad:super::calc::Pad,
     session:u64,
     app:App,
@@ -82,7 +85,7 @@ impl<'a> Workspace<'a>{
         Ok(Self{session,docs,note,copy:Text::new(),copied_from:ROOT,seat:Seat::new(PANEL,TOUCH)?,terminal:Terminal::new(),
                 preferences,folder,selected:id,first_visible:0,trash:false,dialog:None,
                 field:Text::new(),keyboard:false,keys:Keys::Letters,cursor:None,captured:[None;11],focus:Focus::Editor,
-                error:None,save_error:None,gallery:0,app_library:false,app:App::Notes,instances,next_instance:2,readonly,
+                error:None,save_error:None,gallery:0,app_library:false,outgoing:None,app:App::Notes,instances,next_instance:2,readonly,
                 #[cfg(rar_pad)] pad:super::calc::Pad::default(),
                 changes:None,last_theme:Theme::Paper,note_folder:folder})
     }
@@ -200,6 +203,7 @@ impl<'a> Workspace<'a>{
             dst.id=id;
         }
         dst.status=Life::Foreground;
+        self.outgoing=None;
         self.instances[self.app.index()].status=Life::Background;
         self.clear_copy();
         self.app=target;
@@ -229,6 +233,7 @@ impl<'a> Workspace<'a>{
             n>0&&start>0&&start==limit
         }else{false};
         self.seat.change(epoch,change)?;
+        self.outgoing=None;
         if at_end{self.first_visible=super::layout::Scene::new(self).file_window().1;}
         self.cursor=None;
         self.captured.fill(None);
@@ -236,6 +241,7 @@ impl<'a> Workspace<'a>{
         Ok(())
     }
     pub fn leave_surface(&mut self){
+        self.outgoing=None;
         self.clear_copy();
         self.seat.cancel_contacts();
         self.captured.fill(None);
@@ -252,6 +258,7 @@ impl<'a> Workspace<'a>{
             return Err(SeatError::Input.into());
         }
         self.captured.fill(None);
+        self.outgoing=None;
         if text.chars().any(|c|c.is_control() && !(self.focus==Focus::Editor && matches!(c,'\n'|'\t'))){
             return Err(FileError::Invalid.into());
         }
@@ -433,6 +440,7 @@ impl<'a> Workspace<'a>{
         // A second finger or a keyboard shortcut may have changed the
         // target since a press. Cancel every other capture before mutation.
         self.captured.fill(None);
+        if action!=Action::Nearby{self.outgoing=None;}
         let result=self.apply(action,now);
         self.error=result.as_ref().err().copied();
         result
@@ -443,6 +451,7 @@ impl<'a> Workspace<'a>{
             return Err(Failure::Busy);
         }
         match action{
+            Nearby=>return self.request_share(now),
             Applications if self.app_library=>return Ok(Resulting::Applications),
             Switch(app)=>self.switch(app)?,
             Open(id)=>self.open(id)?,

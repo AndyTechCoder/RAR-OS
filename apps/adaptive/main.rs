@@ -149,6 +149,8 @@ pub extern "C" fn _start(id:u64)->! {
         b'G'|b'X'|b'g'|b'x'|b'E'|b'e'|b'I'|b'i'|b'K'|b'k'|b'F'|b'f'|b'O'|b'o'|b'Q'|b'q'|b'Z'|b'z'|b'C'|b'c'|b'S'|b's'=>optional::session(mode,value),
         #[cfg(not(rar_compat))]
         b'N'=>video::continued(value),
+        #[cfg(not(rar_compat))]
+        b'U'=>peer::saved_note(value),
         b'B'=>(),
         b'L'|b'H'|b'T'|b't'=>peer::journey(mode,value),
         b'W'=>video::journey(value),

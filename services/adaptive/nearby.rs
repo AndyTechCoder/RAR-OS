@@ -22,10 +22,14 @@ struct Prompt {
 }
 fn prompt(page: Page) -> Option<Prompt> {
     Some(match page {
-        Page::Share(n) => Prompt {
+        Page::Share(n) | Page::Current(n) => Prompt {
             title: "Send a copy?",
             peer: "To Cove · Paired",
-            item: "Field notes",
+            item: if matches!(page, Page::Current(_)) {
+                "Current note"
+            } else {
+                "Field notes"
+            },
             bytes: Some(n),
             first: "Sign in with this peer",
             second: "One delivery notice",
