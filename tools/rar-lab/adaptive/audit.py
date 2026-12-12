@@ -7,6 +7,8 @@ record. The only imported fixture is the local, digest-matched gesture oracle.
 from hashlib import sha256
 import io
 import json
+import os
+import stat
 from pathlib import Path
 import re
 import runpy
@@ -84,11 +86,18 @@ def unique(pairs):
 
 
 def read(path, limit):
-    check(path.is_file() and not path.is_symlink() and path.stat().st_size <= limit,
-          "missing or oversized file " + path.name)
-    data = path.read_bytes()
-    check(len(data) <= limit, "file grew")
-    return data
+    def opener(name, flags):
+        return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        with open(path, "rb", opener=opener) as source:
+            info = os.fstat(source.fileno())
+            check(stat.S_ISREG(info.st_mode) and info.st_size <= limit,
+                  "invalid or oversized file " + path.name)
+            data = source.read(limit + 1)
+            check(len(data) == info.st_size, "file changed size")
+            return data
+    except OSError as error:
+        raise ValueError("invalid or missing file " + path.name) from error
 
 
 def limits(values):
@@ -210,11 +219,19 @@ class Audit:
             audit["reference_sha256"] = digest(read(path/"reference.txt", 4096))
         if scenario in ("workspace","recovery"):
             audit["reference_sha256"] = digest(read(path/"reference.ppm", 2*MIB))
-        result = self.verify(path, fixture)
+        native_reference = None
+        if scenario == "session":
+            # Use the same bounded bytes for the replay and its provenance.
+            native_reference = read(path/"reference.txt", 1024)
+            audit["reference_sha256"] = digest(native_reference)
+        result = self.verify(path, fixture, native_reference)
         check(result["source"] == self.rev and result["controller"] == self.pin and
               "build_images" in result, "missing pin or image information")
         check(scenario != "pair" or "peer_images" in result, "missing peer image measurements")
         check(digest(read(path/"run.json", 256*1024)) == audit["journal_sha256"], "journal changed")
+        if scenario == "session":
+            check(result["episodes"][0]["application"].get("compared") is True,
+                  "native session missing reference comparison")
         result["verified_inputs"] = audit
         return result
 

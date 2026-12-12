@@ -230,6 +230,16 @@ class Lab(unittest.TestCase):
         images = json.loads((HERE / "images.json").read_text())
         self.assertNotEqual(images["build"]["id"], images["launch"]["id"])
 
+    def test_audit_reads_only_regular_files_within_the_bound(self):
+        import runpy
+        read = runpy.run_path(str(HERE/"audit.py"))["read"]
+        fixture = HERE/"images.json"
+        images = fixture.read_bytes()
+        self.assertEqual(read(fixture, len(images)), images)
+        for path, size in [(fixture, len(images)-1), (HERE, 4096), (HERE/"no-such-run", 1024)]:
+            with self.assertRaises(ValueError):
+                read(path, size)
+
     def test_audit_inputs(self):
         import runpy
         audit = runpy.run_path(str(HERE/"audit.py"))

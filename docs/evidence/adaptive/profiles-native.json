@@ -206,7 +206,8 @@
           "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
           "elapsed_seconds": 2.301
         }
-      }
+      },
+      "reference_sha256": "77fa40f8ae268d89f7cb0763677015b5c07d11632284d9ecb3d97c5c0f8eace4"
     }
   },
   {
@@ -428,7 +429,8 @@
           "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
           "elapsed_seconds": 10.574
         }
-      }
+      },
+      "reference_sha256": "e8f2376a3f2033ddf647884fcb02caa14bb6e8049e707bcd0471f27e32f3e0fe"
     }
   }
 ]

@@ -122,7 +122,7 @@ def session_reference(run, preview, identity, raw):
     require(raw == ("\n".join(expected)+"\n").encode("ascii"), "session screen or tree mismatch")
 
 
-def session(run,boot,events,episodes,directory):
+def session(run,boot,events,episodes,directory,native_reference=None):
     after = events[events.index("RAR-APP:IPC-OK")+1:-1]
     require(after[:4] == [f"RAR-LAB:VOLUME-{i}" for i in range(4)],"volume handshake")
     require("RAR-WORK:REFUSED" not in events, "user action refused")
@@ -158,11 +158,12 @@ def session(run,boot,events,episodes,directory):
         "907ea13342083f9653e88dc54de8d652ec98f495",
         "de3e02f4b693689f7a94b9e63e96141d2590dd6e",
     }
-    if not older:
-        path = directory / "reference.txt"
-        require(path.stat().st_size <= 1024, "session reference cap")
+    if not older or native_reference is not None:
+        if native_reference is None:
+            with (directory / "reference.txt").open("rb") as src:
+                native_reference = src.read(1025)
         preview = [base64.b64decode(v,validate=True) for v in boot["frames"]]
-        session_reference(run, preview, identity[1], path.read_bytes())
+        session_reference(run, preview, identity[1], native_reference)
         report.update(compared=True, tree_sha256=identity[1])
     return report
 
@@ -431,7 +432,7 @@ def optional(run,boot,events,episodes,reference,frames):
                 model=reference["model"],captures=labels,widths=widths,compared=True, **extras)
 
 
-def verify(directory, app_fixture=None):
+def verify(directory, app_fixture=None, native_reference=None):
     run = json.loads((directory / "run.json").read_bytes())
     require(run["passed"] is True, "failed run")
     require(run["images"] == json.loads(Path(__file__).with_name("images.json").read_bytes()), "images")
@@ -510,7 +511,7 @@ def verify(directory, app_fixture=None):
         if run["scenario"] == "workspace":
             extra["presentation"] = workspace(boot,events,token,directory,run["source"])
         if run["scenario"] == "session":
-            extra["application"] = session(run,boot,events,episodes,directory)
+            extra["application"] = session(run,boot,events,episodes,directory,native_reference)
         if run["scenario"] == "boot":
             require(events[-2] == "RAR-APP:IPC-OK" and not boot["frames"], "unexpected boot events")
         if run["scenario"] == "persistence":

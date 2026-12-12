@@ -242,3 +242,10 @@ for each run and never overwrite differing results.
 For earlier controllers use verify.py to recheck content and reproduction
 only. Older journals may predate image measurements or the new pinned
 command layout. Keep the assurance level explicit in the evidence ledger.
+
+For a native session, the strict audit requires the connector replay in
+`reference.txt` even for historical inputs. It reads at most 1 KiB plus
+one overflow byte, rejects symbolic links and non-regular input, and
+records the SHA-256 of the same bytes used to verify the six pictures
+and final document tree. Run against a private, completed evidence
+directory with no concurrent writer.
