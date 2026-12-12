@@ -184,3 +184,40 @@ new multi-activity releases use this variant. Hidden frames continue
 to carry identity and phase only. These fields are diagnostic and give
 no service access. Never include an intent, extra, object handle or
 activity-private data in this record.
+
+## Orientation and compiled layout
+
+For the [compiled resource subset](compiled-resources-v0.md) the shell
+derives a single orientation from the trusted logical display. Landscape
+means width strictly greater than height. All other shapes use the
+default layout. Both selections use the same issuer, rights and grant.
+Never accept a worker-supplied device identity or let the worker request
+a mode switch.
+
+| Purpose | Default | Landscape |
+| --- | ---: | ---: |
+| Start or start after upgrade, top-level operation | 1 | 23 |
+| Resize command | 8 | 15 |
+| Resume command | 11 | 16 |
+
+The rest of each encoding is unchanged. Resizing a foreground activity
+produces a fresh epoch without consuming an input or replaying a callback.
+A suspended activity receives the current orientation when resumed. Keep
+the current view private until the resumed or resized reply passes the
+usual checks. A console can accept either orientation without receiving
+device details. The shared source and the signed release stay immutable.
+
+For each control the low 14 bits of the existing little-endian size word
+hold the validated font size from 1 through 512. Bit 14 requests content
+width. Bit 15 requests parent height. Both clear means parent width and
+content height, preserving every earlier control. The original path fits
+content width to measured text or hint and padding, bounded by the available
+column. Parent height requests at least one viewport. The adaptive path
+maps controls onto RAR spacing and typography. Both routes preserve the
+tree, visible text, minimum input target, scroll access and tab order.
+
+Installed indices 18 and 19 designate the two signed releases of Postcard.
+Use the same multi-activity diagnostics as Waypoints. Bind only the Home
+save action to the sole text key named body in that activity's private
+preference record. The preview has no write authority. Reflow, returning
+a result and cancelling a preview do not make the draft durable.
