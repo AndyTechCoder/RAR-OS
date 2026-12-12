@@ -2,7 +2,8 @@
 #![no_std]
 #![no_main]
 #![deny(unsafe_op_in_unsafe_fn)]
-#[path="../../core/desktop/memory.rs"] mod memory;
+#[allow(unused_attributes)]
+#[path="../../core/adaptive/memory.rs"] mod memory;
 #[path="../../sdk/adaptive/native.rs"] pub mod native;
 #[allow(dead_code,unused_attributes)]
 #[path="../../services/adaptive/lib.rs"] mod services;

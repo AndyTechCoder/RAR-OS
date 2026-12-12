@@ -189,3 +189,22 @@ private copy and chooses the destination name itself. Only a successful
 volume commit permits a positive application receipt. Transport loss after
 commit leaves an uncertain remote outcome and never authorizes a retry.
 A new reader checks the receiving volume after powering off both guests.
+
+## Local memory operations
+
+Adaptive freestanding images implement the four required C compiler
+intrinsics locally. These are internal symbols. Callers supply ordinary
+valid RAM spans of the specified size, readable at the source and
+exclusively writable at the destination. They must keep both offsets
+within their allocations. A zero count permits no access. Only memmove
+allows source and destination overlap. Both copy functions preserve
+padding and may transfer storage whose contents are uninitialized.
+The fill function repeats the low byte. Comparison requires initialized
+bytes, in unsigned byte order, and is unsuitable for secrets.
+
+Access a whole 64-bit word only on aligned, complete spans. For overlapping
+moves select direction by addresses and consume each word before writing.
+No access beyond either end, vector register dependency, direction flag
+or implicit call back into the same intrinsic. Device registers, volatile
+I/O, user capability validation and physical address translation remain
+separate. These routines give no authority to access device memory.

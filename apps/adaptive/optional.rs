@@ -137,11 +137,9 @@ fn read<'a, S: Store, C: Channel>(
     pixels: &mut [u32],
     font: &mut Cache,
 ) -> Frame<'a> {
-    let end = ticks() + 1000;
     let mut pos = 0;
     loop {
         let now = ticks();
-        assert!(now < end);
         let retired = ui.tick(now).unwrap();
         let changed = ui.autosave(now, storage::save).unwrap();
         if retired || changed {
@@ -150,7 +148,10 @@ fn read<'a, S: Store, C: Channel>(
             }
             display(ui, pixels, font);
         }
-        if let Some(b) = native::read(now + 2) {
+        // The shell can remain idle indefinitely. Keep the read bounded,
+        // sampling a fresh clock after any synchronous service or redraw.
+        // The launcher owns a separate, absolute guest wall-clock bound.
+        if let Some(b) = native::read(ticks().saturating_add(2)) {
             bytes[pos] = b;
             pos += 1;
             if connector::expected(&bytes[..pos]).unwrap() == Some(pos) {

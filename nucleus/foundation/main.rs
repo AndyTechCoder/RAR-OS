@@ -134,19 +134,26 @@ extern "sysv64" fn kernel_entry(info:*const boot::BootInfo)->! {
     halt()
 }
 
+#[cfg(rar_adaptive)]
+#[allow(unused_attributes)]
+#[path="../../core/adaptive/memory.rs"] mod memory;
+
 // RAR-owned C memory intrinsics. Volatile byte operations prevent the compiler
 // from lowering these definitions recursively into themselves. Callers provide
 // valid ranges; memmove explicitly supports overlap, memcpy requires disjointness.
+#[cfg(not(rar_adaptive))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn memcpy(dst:*mut u8,src:*const u8,n:usize)->*mut u8 {
     for i in 0..n {unsafe {dst.add(i).write_volatile(src.add(i).read_volatile());}}
     dst
 }
+#[cfg(not(rar_adaptive))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn memset(dst:*mut u8,value:i32,n:usize)->*mut u8 {
     for i in 0..n {unsafe {dst.add(i).write_volatile(value as u8);}}
     dst
 }
+#[cfg(not(rar_adaptive))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn memmove(dst:*mut u8,src:*const u8,n:usize)->*mut u8 {
     if (dst as usize)<(src as usize) {
@@ -156,6 +163,7 @@ pub unsafe extern "C" fn memmove(dst:*mut u8,src:*const u8,n:usize)->*mut u8 {
     }
     dst
 }
+#[cfg(not(rar_adaptive))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn memcmp(a:*const u8,b:*const u8,n:usize)->i32 {
     for i in 0..n {

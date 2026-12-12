@@ -1,7 +1,7 @@
 //! User-mode document service and requestor. The fixed IPC window transfers
 //! one snapshot. Payloads are copied before validation and never executed.
 use crate::native::{abi::*,call,exit,line,read,ticks};
-use crate::services::{save_gate::SaveGate,sha256::sha256,tree::{Tree,MAX},volume::{Block,Error,Sector,Volume}};
+use crate::services::{save_gate::{receipt,Receipt,SaveGate},sha256::sha256,tree::{Tree,MAX},volume::{Block,Error,Sector,Volume}};
 
 fn send(to:u64,word:u32){
     if call(SEND,to,word.into())!=0 {exit();}
@@ -210,11 +210,12 @@ fn save_once(t:&Tree<'_>,which:u32)->Result<(),FileError>{
     if call(SEND,1,u64::from(which)+snapshot.len()as u64)!=0{return Err(FileError::Uncertain);}
     let end=ticks().saturating_add(2000);
     loop{
-        match call(RECV,1,0){
-            RETRY if ticks()<end=>crate::native::park(20),
-            reply if reply==snapshot.len()as u64=>return Ok(()),
-            err=>{
-                line(match err{
+        let answer=call(RECV,1,0);
+        match receipt(snapshot.len(),(answer!=RETRY).then_some(answer),ticks(),end){
+            Ok(Receipt::Park(delay))=>crate::native::park(delay),
+            Ok(Receipt::Published)=>return Ok(()),
+            Err(_)=>{
+                line(match answer{
                     0x80000001=>b"RAR-BLOCK:IO",
                     0x80000002=>b"RAR-BLOCK:STALE",
                     0x80000003=>b"RAR-BLOCK:UNCERTAIN",

@@ -10,7 +10,8 @@ pub mod contract;
 mod installed;
 #[path = "../../sdk/adaptive/mailport.rs"]
 pub mod mailport;
-#[path = "../../core/desktop/memory.rs"]
+#[allow(unused_attributes)]
+#[path = "../../core/adaptive/memory.rs"]
 mod memory;
 #[path = "../../sdk/adaptive/native.rs"]
 pub mod native;

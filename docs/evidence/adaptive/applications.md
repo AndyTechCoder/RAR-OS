@@ -87,3 +87,28 @@ test signer and certificate are public fixtures. No trust in a publisher
 is inferred from a self-signed certificate alone. There is no third-party
 installation channel in the lab profile. Linux-based development tools
 and emulators are outside the system and application implementation.
+
+## Storage review and worker size
+
+[Second run on each board](application-scratch.json) for
+`b262e8435567c0c560afdc6cdb309a020229357b` reused the same reviewed
+controller with the x86-64 app set. All 34 rasters and both pairs of
+semantic traces still matched the separate replays. The Android planning
+buffer, with its nonzero instruction sentinel, now lives in the active
+call. The remaining static scratch can be zero-filled by the loader.
+Observed changes from the corresponding x86-64 app baseline follow.
+
+| Board | Worker ELF bytes | Mapped worker bytes | Deepest sampled worker stack bytes |
+| --- | ---: | ---: | ---: |
+| ARM64 | 957232 → 536928 | 1019904 → 978944 | 656144 → 656160 |
+| x86-64 | 982136 → 561904 | 1044480 → 1003520 | 610472 → 576320 |
+
+The same change verifies the older encrypted tree as well as its header,
+freezes both submission paths on an unconfirmed save, and repaints after
+a presentation expires during input. Host tests exercise loss of the
+save acknowledgement behind another application and at close. The fixed
+application journeys exercise healthy storage. They do not inject the
+timeout. Read-only review also identified two timing corners addressed
+in the following source change. Check receipt time after dequeue and give
+each bounded input read a fresh clock after any synchronous service. The
+native workspace can remain idle through a long failed save.

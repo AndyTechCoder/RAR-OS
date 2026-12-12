@@ -7,7 +7,8 @@ mod mmu;
 mod virt;
 mod virtio;
 mod virt_net;
-#[path="../../core/desktop/memory.rs"] mod memory;
+#[allow(unused_attributes)]
+#[path="../../core/adaptive/memory.rs"] mod memory;
 use core::{arch::{asm,global_asm},ptr};
 use shared::{abi::*,self as common};
 use virt::Hardware;

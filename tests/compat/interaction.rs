@@ -320,7 +320,10 @@ fn native_draft_survives_an_unconfirmed_write_behind_an_app_or_at_close() {
             let seq = d.client.sequence();
             if background {
                 d.clock += 500;
-                let result = d.client.autosave(d.clock, |_| Err(FileError::Uncertain));
+                let result = d.client.autosave(d.clock, |_| {
+                    d.clock += 2001; // exceeds both the old input and disk deadlines
+                    Err(FileError::Uncertain)
+                });
                 assert_eq!(result, Ok(true));
             } else {
                 let e = Frame {
@@ -350,12 +353,24 @@ fn native_draft_survives_an_unconfirmed_write_behind_an_app_or_at_close() {
                     .autosave(d.clock + 600, |_| panic!("implicit retry")),
                 Ok(false)
             );
+            d.clock += 601;
+            let close = Frame {
+                epoch: d.client.sequence().into(),
+                event: Event::Stop,
+            };
+            let change = d.client.event(close, d.clock).unwrap();
+            assert_eq!(change, Change::Finish);
             assert_eq!(
                 d.client
-                    .checkpoint(Change::Finish, |_| panic!("offline retry")),
+                    .checkpoint(change, |_| panic!("offline retry")),
                 Err(Failure::Offline)
             );
             assert_eq!(d.client.workspace.note.text(), draft);
+            // As on the board, present the unsaved state before a new key.
+            d.paint();
+            d.step(Event::Text(TOUCH, "again"));
+            assert!(d.client.workspace.note.text().contains("again"));
+            assert!(d.client.workspace.note.dirty());
         });
     }
 }
