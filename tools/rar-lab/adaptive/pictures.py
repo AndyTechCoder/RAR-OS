@@ -149,7 +149,8 @@ def verify(export=False):
         check(actual == expected, "frame mismatch for " + name)
         print(name, ledger, row["source"][:12], arch, profile, boot, frame, actual)
         total += len(raw)
-    check({p.stem for p in GALLERY.glob("*.png")} == seen and total <= MIB, "gallery inventory")
+    images = {GALLERY / (name + ".png") for name in seen}
+    check(set(GALLERY.rglob("*.png")) == images and total <= MIB, "gallery inventory")
     print(len(seen), "unchanged displays,", total, "bytes")
 
 

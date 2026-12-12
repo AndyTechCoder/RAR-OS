@@ -873,11 +873,16 @@ if grep -nE '^- `\[[^x]\]` \*\*P0' BACKLOG.md; then
     fail "Gate 0 P0 backlog item does not use the complete status"
 fi
 
-if find . -path ./.git -prune -o -name '._*' -prune -o -path ./out -prune -o -path ./spec/fixtures/release-0/bin -prune -o -path ./spec/alpha/lab/fixtures/comparison-transcript.v0 -prune -o -path ./spec/alpha/lab/fixtures/comparison-evidence.v0 -prune -o -type f -exec grep -nHE '[[:blank:]]+$' {} +; then
+# Validate each lossless RGB capture against an exact inventory, structure,
+# CRCs and its original readback digest before scanning the text files.
+# The compressed pixel stream can contain arbitrary whitespace and markers.
+/usr/bin/python3 -I -B tools/rar-lab/adaptive/pictures.py >/dev/null || fail "adaptive guest display evidence failed"
+
+if find . -path ./.git -prune -o -name '._*' -prune -o -path ./out -prune -o -path ./spec/fixtures/release-0/bin -prune -o -path ./spec/alpha/lab/fixtures/comparison-transcript.v0 -prune -o -path ./spec/alpha/lab/fixtures/comparison-evidence.v0 -prune -o -path './docs/evidence/adaptive/screens/*.png' -prune -o -type f -exec grep -nHE '[[:blank:]]+$' {} +; then
     fail "trailing whitespace found"
 fi
 
-if find . -path ./.git -prune -o -name '._*' -prune -o -path ./out -prune -o -path ./spec/fixtures/release-0/bin -prune -o -path ./spec/alpha/lab/fixtures/comparison-transcript.v0 -prune -o -path ./spec/alpha/lab/fixtures/comparison-evidence.v0 -prune -o -type f -exec grep -nHE '^(<<<<<<<|=======|>>>>>>>)' {} +; then
+if find . -path ./.git -prune -o -name '._*' -prune -o -path ./out -prune -o -path ./spec/fixtures/release-0/bin -prune -o -path ./spec/alpha/lab/fixtures/comparison-transcript.v0 -prune -o -path ./spec/alpha/lab/fixtures/comparison-evidence.v0 -prune -o -path './docs/evidence/adaptive/screens/*.png' -prune -o -type f -exec grep -nHE '^(<<<<<<<|=======|>>>>>>>)' {} +; then
     fail "merge-conflict marker found"
 fi
 
