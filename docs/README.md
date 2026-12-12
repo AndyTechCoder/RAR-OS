@@ -16,6 +16,7 @@ Status: Gate 0 approved on 2026-07-16
 - [Documents, settings and recovery](interfaces/adaptive-documents-v0.md)
 - [Presentation, displays and input](interfaces/adaptive-presentation-v0.md)
 - [Virtual keyboards and pointers](interfaces/virtual-input-v0.md) · [proposal 0045](proposals/0045-virtual-input.md)
+- [Input inside a running app](interfaces/application-input-v0.md) · [proposal 0046](proposals/0046-application-input.md)
 - [Independent native clients](interfaces/native-client-v0.md) · [proposal 0044](proposals/0044-native-clients.md)
 
 ### Connections and mobile services
