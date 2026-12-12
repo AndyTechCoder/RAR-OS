@@ -120,6 +120,8 @@ def make(key, case):
     if case in ("field", "range"):
         cb += call(ACT, "onRequestPermissionsResult", args, [8,9,10,11], mode="super")
     cb += field("iget-object", 7, 8, status) + code_word(0, code)
+    if case == "high":
+        cb += call(ACT, "onRequestPermissionsResult", args, [8,9,10,11], mode="super")
     cb += branch(0x33, 0, 9, "error") + [0xa021, 0xb121]
     cb += branch(0x33, 0, 1, "error") + branch(0x38, 0, 0, "cancel")
     cb += constant(1, len(names)) + branch(0x33, 0, 1, "error")

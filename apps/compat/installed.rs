@@ -77,6 +77,7 @@ pub fn fetch<'a>(
         Item::Pages => (artifact!("pages"), None),
         Item::Card => (artifact!("pocket"), None),
         Item::CardSend => (artifact!("pocket2"), None),
+        Item::Lookout => (artifact!("lookout"), None),
         Item::Waypoints => (artifact!("waypoints"), None),
         Item::WayUpdate => (artifact!("waypoints2"), None),
         Item::WayProgress => (artifact!("waypoints3"), None),

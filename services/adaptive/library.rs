@@ -16,6 +16,22 @@ const PUBLISHER: Digest = [
     0xcb, 0x13, 0xe3, 0x3f, 0x45, 0xbc, 0x92, 0xd1, 0x98, 0x49, 0x79, 0xa5, 0x78, 0x01, 0xbc, 0x36,
 ];
 
+/// Only the pinned bytes, release and issuer can use the location prompt.
+pub fn lookout(choice: Choice) -> bool {
+    if choice.release.name.as_str() != "org.example.lookout" {
+        return false;
+    }
+    let s = Start {
+        item: Item::Lookout,
+        cpu: choice.release.cpu,
+        preference: if choice.route == Route::Direct {
+            Preference::Direct
+        } else {
+            Preference::Automatic
+        },
+    };
+    review(s) == Ok(choice)
+}
 pub fn multiple(choice: Choice) -> bool {
     choice.release.origin == Origin::Android
         && matches!(
@@ -26,6 +42,18 @@ pub fn multiple(choice: Choice) -> bool {
 
 pub fn review(s: Start) -> Result<Choice> {
     let (kind, name, version, mask, source, reason) = match s.item {
+        Item::Lookout => (
+            Origin::Android,
+            "org.example.lookout",
+            1,
+            27,
+            [
+                0x55, 0x0f, 0x29, 0x9b, 0x55, 0xd1, 0x94, 0xe0, 0xa5, 0x5d, 0xf0, 0x46, 0x8b, 0x65,
+                0xf6, 0x8f, 0x73, 0x08, 0x73, 0xbb, 0xcc, 0xa2, 0x5d, 0x71, 0x77, 0xe0, 0x6f, 0x82,
+                0xaf, 0x82, 0xf7, 0x01,
+            ],
+            None,
+        ),
         Item::Trail => (
             Origin::Android,
             "org.example.trail",

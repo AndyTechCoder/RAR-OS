@@ -205,6 +205,72 @@ fn landscape(c: &mut Canvas<'_>, r: Rect, radius: i32) {
         }
     });
 }
+/// Fixed illustration. The contours and needle never encode position,
+/// heading or the availability of a device sensor.
+fn compass(c: &mut Canvas<'_>, r: Rect, radius: i32) {
+    let (cx, cy) = r.center();
+    let size = r.w.min(r.h) * 36 / 100;
+    c.shade(r, radius, 255, |x, y| {
+        // Two offset hills with contour lines in the ocean gradient.
+        let hill = |u: i32, v: i32| ((u * u + v * v) as u32).isqrt() as i32;
+        let a = hill(x - r.w / 7, y - r.h / 5);
+        let b = hill(x - 5 * r.w / 6, y - 3 * r.h / 4);
+        let land = a.min(b) - (32 - (a - b).abs()).max(0) / 3 + (x + 2 * y) / 8;
+        let t = (x * 124 / r.w + y * 134 / r.h + grain(x, y)).clamp(0, 255) as u32;
+        let mut ink = mix(0x61dfc8, 0x1d4a95, t);
+        if land % 11 == 0 {
+            ink = mix(ink, 0xcffff1, 80);
+        }
+        let d = hill(x - r.w / 2, y - r.h / 2 - size / 9);
+        if d < size + 9 {
+            ink = mix(ink, 0x123754, ((size + 9 - d) * 11) as u32);
+        }
+        ink
+    });
+    c.disc(cx, cy + 2, size, 0x12435d);
+    c.disc(cx, cy, size, 0xfffbe4);
+    c.disc(cx, cy, size - 3, 0x28506b);
+    let dial = size - 5;
+    c.shade(
+        Rect::new(cx - dial, cy - dial, 2 * dial, 2 * dial),
+        dial,
+        255,
+        |x, y| {
+            let (u, v) = (2 * (x - dial) + 1, 2 * (y - dial) + 1);
+            let (axis, across) = (u - 2 * v, 2 * u + v);
+            let edge = 7 * dial / 2 - axis.abs() - 4 * across.abs();
+            if edge >= 0 {
+                match (axis >= 0, across > 0) {
+                    (true, true) => 0xe34544,
+                    (true, false) => 0xff8460,
+                    (false, true) => 0xffffee,
+                    (false, false) => 0xa3d8eb,
+                }
+            } else {
+                mix(0x3179a0, 0x192d56, (y * 120 / dial) as u32)
+            }
+        },
+    );
+    // Sixteen indexed divisions on a unit circle, in thousandths.
+    for (i, (x, y)) in [(1000, 0), (924, 383), (707, 707), (383, 924)]
+        .into_iter()
+        .enumerate()
+    {
+        for (u, v) in [(x, y), (-y, x), (-x, -y), (y, -x)] {
+            let point = |d| (cx + u * d / 1000, cy + v * d / 1000);
+            let major = i == 0;
+            c.line(
+                point(dial - 2),
+                point(dial - if major { dial / 5 } else { dial / 9 }),
+                if major { 2 } else { 1 },
+                if major { 0xffebbc } else { 0xb2e5ee },
+            );
+        }
+    }
+    c.disc(cx, cy, size / 8, 0xf6c579);
+    c.disc(cx, cy, size / 13, 0x163651);
+}
+
 fn stationery(c: &mut Canvas<'_>, r: Rect, radius: i32) {
     c.shade(r, radius, 255, |x, y| {
         let (u, v) = (x * 500 / r.w, y * 300 / r.h);
@@ -270,6 +336,7 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
     let bg = Rect::new(x - 16, y - 16, 32, 32);
     let (a, b) = match item {
         Item::Card | Item::CardSend => (0xffad65, 0xd14749),
+        Item::Lookout => (0x24bcc3, 0x13488e),
         Item::Postcard | Item::PostPreview => (0x62bccc, 0x1953a2),
         Item::Pages | Item::Divide => (0xb68add, 0x6a46a6),
         Item::Journal => (0x4395a9, 0x16547b),
@@ -298,6 +365,22 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
                     0xfff4ed,
                 );
             }
+        }
+        Item::Lookout => {
+            // A small compass with a coral north tip.
+            c.disc(x, y, 12, 0xffffff);
+            c.disc(x, y, 10, 0x194d79);
+            for i in 0..8 {
+                let w = (8 - i) / 3;
+                c.line((x - w + i / 2, y - i), (x + w + i / 2, y - i), 2, 0xff886c);
+                c.line(
+                    (x - w - i / 2, y + 1 + i),
+                    (x + w - i / 2, y + 1 + i),
+                    2,
+                    0xffffff,
+                );
+            }
+            c.disc(x, y, 2, 0x194d79);
         }
         Item::Card | Item::CardSend => {
             c.rounded(Rect::new(x - 10, y - 7, 20, 15), 3, 0xfff7d7);
@@ -708,6 +791,8 @@ fn controls(c: &mut Canvas<'_>, l: &Layout<'_>) {
     if !w.cover.clip(c.limit()).empty() {
         if matches!(w.item, Item::Card | Item::CardSend) {
             stationery(c, w.cover, w.style.item_corner);
+        } else if w.item == Item::Lookout {
+            compass(c, w.cover, w.style.item_corner);
         } else if w.item == Item::Postcard {
             postcard::sky(c, w.cover, w.style.item_corner);
         } else if matches!(w.item, Item::Waypoints | Item::WayUpdate) {

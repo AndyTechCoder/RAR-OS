@@ -57,6 +57,7 @@ pub fn name(item: Item) -> &'static str {
         Item::Trail | Item::Update => "Trail log",
         Item::Pages | Item::Divide => "Reading list",
         Item::Card | Item::CardSend => "Pocket card",
+        Item::Lookout => "Lookout",
         Item::Journal => "Field journal",
         Item::Family => "Process log",
         Item::Coast => "Coast",
@@ -125,6 +126,7 @@ impl Window {
                     | Item::Waypoints
                     | Item::WayUpdate
                     | Item::Postcard
+                    | Item::Lookout
             )
         {
             if screen.w >= 500 && content.w >= 472 {

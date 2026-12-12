@@ -724,3 +724,6 @@ fn worker_waits_for_exact_shutdown_release() {
         assert_eq!(peer.turn, 3);
     }
 }
+
+#[path = "locations.rs"]
+mod locations;

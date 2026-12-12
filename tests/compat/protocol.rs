@@ -405,3 +405,74 @@ fn stale_and_out_of_turn_messages_permanently_close_the_conversation() {
     drop(peer);
     assert!(a.iter().chain(b.iter()).all(|&v| v == 0));
 }
+
+#[test]
+fn location_questions_and_responses_have_closed_exact_encodings() {
+    use super::view::{Answer, LocationList, Orientation, Question};
+    let mut buffer = [0; 128];
+    round(Message::Start(
+        Orientation::Portrait,
+        Start {
+            item: Item::Lookout,
+            cpu: Cpu::X64,
+            preference: Preference::Automatic,
+        },
+    ));
+    for names in [
+        LocationList::Coarse,
+        LocationList::CoarseFine,
+        LocationList::FineCoarse,
+    ] {
+        for code in [0, 49, 65535] {
+            let q = Question { code, names };
+            round(Message::Prompt(1, 2, q));
+            let n = encode(7, &Message::Prompt(1, 2, q), &mut buffer).unwrap();
+            assert_eq!(buffer[20], 25);
+            assert_eq!(&buffer[n - 3..n - 1], code.to_le_bytes());
+            buffer[n - 1] = 3;
+            assert!(decode(&buffer[..n], 7).is_err());
+            for answer in [
+                Answer::Deny,
+                Answer::Cancel,
+                Answer::Approximate,
+                Answer::Precise,
+                Answer::Current,
+            ] {
+                for mode in [Orientation::Portrait, Orientation::Landscape] {
+                    let m = Message::Command(Command {
+                        invocation: 1,
+                        epoch: 2,
+                        action: Action::Answer(q, answer, mode),
+                    });
+                    if answer == Answer::Current
+                        || (answer == Answer::Precise && names == LocationList::Coarse)
+                    {
+                        assert!(encode(7, &m, &mut buffer).is_err());
+                        continue;
+                    }
+                    round(m);
+                    let n = encode(
+                        7,
+                        &Message::Command(Command {
+                            invocation: 1,
+                            epoch: 2,
+                            action: Action::Answer(q, answer, mode),
+                        }),
+                        &mut buffer,
+                    )
+                    .unwrap();
+                    assert_eq!(buffer[n - 6], 17);
+                    for (off, bad) in [(1, 2), (2, 4), (3, 3)] {
+                        let mut bad_tag = buffer;
+                        bad_tag[n - off] = bad;
+                        assert!(decode(&bad_tag[..n], 7).is_err());
+                    }
+                    if answer == Answer::Precise {
+                        buffer[n - 3] = 0;
+                        assert!(decode(&buffer[..n], 7).is_err());
+                    }
+                }
+            }
+        }
+    }
+}

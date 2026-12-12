@@ -14,6 +14,11 @@ use super::{
     },
 };
 
+#[path = "sampling.rs"]
+mod sampling;
+use sampling::Loan;
+pub(crate) use sampling::REQUEST;
+
 pub const MAX_RECORD: usize = 128 + SNAPSHOT;
 
 pub trait Store {
@@ -211,6 +216,7 @@ struct Active {
     revision: u64,
     tickets: [Option<Ticket>; 5],
     writes: u16,
+    loan: Loan,
 }
 const MOBILE: [(Rights, Scope); 3] = [
     (Rights::COARSE, Scope::Approximate),
@@ -330,7 +336,14 @@ impl<S: Store> Catalog<S> {
         Ok(self.current(id)?.ceiling)
     }
     pub fn focus(&mut self, id: u64, visible: bool) -> Result<()> {
+        if self
+            .live
+            .is_some_and(|a| a.id == id && a.loan == Loan::Reading)
+        {
+            self.end_reading(id)?;
+        }
         let app = self.current(id)?;
+        self.live.as_mut().ok_or(Error::Stale)?.loan = Loan::Idle;
         self.broker
             .focus(self.now, visible.then_some(app.actor))
             .map_err(mobile_error)?;
@@ -372,6 +385,17 @@ impl<S: Store> Catalog<S> {
             return Err(Error::State);
         }
         let package = selection.validate()?;
+        if super::library::lookout(selection)
+            && !matches!(
+                consent,
+                Consent::Launch {
+                    rights: Rights::VIEW,
+                    ..
+                }
+            )
+        {
+            return Err(Error::Denied);
+        }
         let key = self
             .broker
             .storage_key(self.now, package)
@@ -420,6 +444,13 @@ impl<S: Store> Catalog<S> {
     }
     pub fn revoke(&mut self, id: u64, rights: Rights) -> Result<()> {
         let app = self.current(id)?;
+        // External withdrawal also invalidates a still-unanswered
+        // request. A one-reading loan cannot survive a partial revoke.
+        let rights = if app.loan == Loan::Reading {
+            rights.with(REQUEST.names.requested())
+        } else {
+            rights
+        };
         if rights.allows(Rights::VIEW) {
             self.close(id);
             return Ok(());
@@ -437,6 +468,7 @@ impl<S: Store> Catalog<S> {
                 live.tickets[scope.index()] = None;
             }
         }
+        live.loan = Loan::Idle;
         live.ceiling = live.ceiling.without(rights);
         Ok(())
     }
@@ -579,6 +611,7 @@ impl<S: Store> Catalog<S> {
             revision,
             tickets,
             writes: 0,
+            loan: Loan::Idle,
         });
         self.ready()?;
         if self.invocation() != Some(counter) {
@@ -675,12 +708,15 @@ impl<S: Store> Bridge for Catalog<S> {
         self.check(id, right)?;
         let app = self.current(id)?;
         let ticket = app.tickets[scope.index()].ok_or(Error::Denied)?;
-        let p = self
+        let result = self
             .broker
             .view(self.now, app.actor)
-            .map_err(mobile_error)?
-            .position(ticket, precise)
-            .map_err(mobile_error)?;
+            .and_then(|view| view.position(ticket, precise))
+            .map_err(mobile_error);
+        if app.loan == Loan::Reading {
+            self.end_reading(id)?;
+        }
+        let p = result?;
         Ok(Fix {
             lat_e7: p.lat_e7,
             lon_e7: p.lon_e7,

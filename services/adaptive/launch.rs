@@ -40,6 +40,8 @@ use entry::Entry;
 mod damage;
 #[path = "handoff.rs"]
 mod handoff;
+#[path = "location.rs"]
+mod location;
 pub use damage::{Damage, Retained};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -51,6 +53,7 @@ pub enum Page {
     Access,
     Discard,
     Send,
+    Location,
     Application,
     Problem(Error),
 }
@@ -99,6 +102,7 @@ pub struct Front<'a, 'b, S, C> {
     all_apps: bool,
     active: Option<Start>,
     offer: Option<handoff::Offer>,
+    location: Option<location::Decision>,
     grants: Rights,
     page: Page,
     owner: Option<(usize, u64)>,
@@ -125,6 +129,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             all_apps: false,
             active: None,
             offer: None,
+            location: None,
             grants: Rights::NONE,
             page: Page::Library,
             painted: None,
@@ -264,6 +269,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         if self.page == Page::Send {
             self.validate_offer()?;
         }
+        if self.page == Page::Location {
+            self.validate_location()?;
+        }
         if self.active.is_some() {
             let id = self.portal.command(Action::Finish).invocation;
             if self.portal.catalog().consented(id)? != self.grants {
@@ -291,6 +299,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         self.page = page;
         if page != Page::Send {
             self.offer = None;
+        }
+        if page != Page::Location {
+            self.location = None;
         }
         self.keys = None;
         self.focus = None;
@@ -408,6 +419,13 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 true
             }
         };
+        if !retired && self.expired_location(now) {
+            self.sequence = self.sequence.checked_add(1).ok_or(Error::Budget)?;
+            if let Err(e) = self.answer_location(super::contract::view::Answer::Cancel) {
+                self.problem(e);
+            }
+            return Ok(true);
+        }
         if !retired {
             return Ok(false);
         }
@@ -572,6 +590,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         match result {
             Delivery::Visible => self.receive_notice()?,
             Delivery::Offer(text) => self.begin_offer(text)?,
+            Delivery::Prompt(deadline) => self.begin_location(deadline)?,
             Delivery::Hidden(_) => {
                 self.keys = None;
                 self.notice = None;
@@ -739,6 +758,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 }
             }
             Page::Send => self.tap_offer(x, y, now)?,
+            Page::Location => self.tap_location(x, y)?,
             Page::Application => {
                 let region = keyboard::bounds(self.screen());
                 if let Some(keys) = self.keys
@@ -835,6 +855,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 }
             }
             Page::Send => self.key_offer(key, now)?,
+            Page::Location => self.key_location(key)?,
             Page::Application => {
                 let visible = self.portal.phase() == Phase::Foreground;
                 match key {
@@ -899,6 +920,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 Ok(Dispatch::Mode) => {
                     self.dismiss_keys();
                     self.reflow_offer();
+                    self.reflow_location();
                     // On shorter screens the last shortcut may disappear.
                     // Keep the selection visible before accepting Enter.
                     if self.page == Page::Library
@@ -994,7 +1016,12 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     || self.workspace.dirty()
                     || matches!(
                         self.page,
-                        Page::Sheet(_) | Page::Discard | Page::Profiles | Page::Access | Page::Send
+                        Page::Sheet(_)
+                            | Page::Discard
+                            | Page::Profiles
+                            | Page::Access
+                            | Page::Send
+                            | Page::Location
                     )))
     }
 
@@ -1035,6 +1062,10 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     /// actions. A pending private draft stays under the original lease
     /// until revocation. Never send an application callback on this path.
     pub fn disconnected(&mut self) {
+        if self.page == Page::Location {
+            self.portal.catalog().lock();
+            self.retire();
+        }
         self.sequence = GENERATION_MAX + 1;
         self.show(Page::Problem(Error::Interrupted));
     }
@@ -1095,10 +1126,16 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 let drawer = self.drawer()?;
                 c.clip(area, |c| drawer.draw(c, self.focus));
             }
-            Page::Send => {
+            Page::Send | Page::Location => {
                 let mut c = Canvas::physical(pixels, display, cache).ok_or(Error::Bounds)?;
                 let mut result = Ok(());
-                c.clip(area, |c| result = self.paint_offer(c));
+                c.clip(area, |c| {
+                    result = if self.page == Page::Location {
+                        self.paint_location(c)
+                    } else {
+                        self.paint_offer(c)
+                    }
+                });
                 result?;
             }
             Page::Application => self.paint_app(pixels, cache, area)?,

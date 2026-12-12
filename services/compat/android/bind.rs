@@ -273,7 +273,8 @@ impl Bindings {
                                 check(
                                     event == Some(which)
                                         && !calls_super
-                                        && (pc == 0 || which == Life::Back),
+                                        && (pc == 0
+                                            || matches!(which, Life::Back | Life::Permissions)),
                                 )?;
                                 calls_super = true;
                             }

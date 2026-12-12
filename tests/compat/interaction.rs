@@ -2273,3 +2273,6 @@ fn retired_calculator_keeps_the_mixed_workspace_and_monitor_alive() {
 
 #[path = "handoff.rs"]
 mod handoff;
+
+#[path = "location_ui.rs"]
+mod location_ui;

@@ -5,7 +5,10 @@ use super::{
     bridge::{Fix, Opening, Preference, Release, Route, Unsupported},
     storage::Files,
     types::{Cpu, Error, Origin, Result, Rights, Text},
-    view::{Extent, Input, Node, Orientation, Phase, Role, ShareText, Surface, Timeline},
+    view::{
+        Answer, Extent, Input, LocationList, Node, Orientation, Phase, Question, Role, ShareText,
+        Surface, Timeline,
+    },
 };
 
 pub const HEADER: usize = 21;
@@ -36,6 +39,7 @@ pub enum Item {
     Postcard,
     PostPreview,
     CardSend,
+    Lookout,
 }
 impl Item {
     pub const fn upgrade(self) -> Option<Self> {
@@ -69,6 +73,7 @@ pub enum Action {
     Finish,
     Quiesce,
     Drain,
+    Answer(Question, Answer, Orientation),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Command {
@@ -137,6 +142,7 @@ pub enum Message<'a> {
     View(Surface, Stats, Option<ShareText>),
     Terminal(Console<'a>, Stats),
     Hidden(u64, u64, Phase),
+    Prompt(u64, u64, Question),
     Done(Option<Error>),
 }
 
@@ -174,7 +180,20 @@ const ITEMS: &[Item] = &[
     Item::Postcard,
     Item::PostPreview,
     Item::CardSend,
+    Item::Lookout,
 ];
+const LISTS: &[LocationList] = &[
+    LocationList::Coarse,
+    LocationList::CoarseFine,
+    LocationList::FineCoarse,
+];
+const DECISIONS: &[Answer] = &[
+    Answer::Cancel,
+    Answer::Deny,
+    Answer::Approximate,
+    Answer::Precise,
+];
+const ORIENTATIONS: &[Orientation] = &[Orientation::Portrait, Orientation::Landscape];
 const ROUTES: &[Route] = &[
     Route::Adapted,
     Route::Direct,
@@ -316,6 +335,10 @@ impl Writer<'_> {
         self.u32(s.peak)?;
         self.id(s.revision)
     }
+    fn question(&mut self, q: Question) -> Result<()> {
+        self.u16(q.code)?;
+        self.tag(LISTS, &q.names)
+    }
     fn command(&mut self, c: &Command) -> Result<()> {
         self.id(c.invocation)?;
         self.id(c.epoch)?;
@@ -350,6 +373,13 @@ impl Writer<'_> {
             Action::Finish => self.u8(12),
             Action::Quiesce => self.u8(13),
             Action::Drain => self.u8(14),
+            Action::Answer(q, answer, orientation) => {
+                answer.approved(q.names)?;
+                self.u8(17)?;
+                self.question(q)?;
+                self.tag(DECISIONS, &answer)?;
+                self.tag(ORIENTATIONS, &orientation)
+            }
         }
     }
     fn surface(&mut self, s: &Surface) -> Result<()> {
@@ -505,6 +535,12 @@ impl Writer<'_> {
                 self.stats(*stats)?;
                 self.console(c)
             }
+            Prompt(id, epoch, q) => {
+                self.u8(25)?;
+                self.id(*id)?;
+                self.id(*epoch)?;
+                self.question(*q)
+            }
             Hidden(id, epoch, phase) => {
                 self.u8(17)?;
                 self.id(*id)?;
@@ -618,6 +654,12 @@ impl<'a> Reader<'a> {
             revision: self.id()?,
         })
     }
+    fn question(&mut self) -> Result<Question> {
+        Ok(Question {
+            code: self.u16()?,
+            names: self.tag(LISTS)?,
+        })
+    }
     fn command(&mut self) -> Result<Command> {
         let invocation = self.id()?;
         let epoch = self.id()?;
@@ -639,6 +681,12 @@ impl<'a> Reader<'a> {
             12 => Action::Finish,
             13 => Action::Quiesce,
             14 => Action::Drain,
+            17 => {
+                let q = self.question()?;
+                let answer = self.tag(DECISIONS)?;
+                answer.approved(q.names)?;
+                Action::Answer(q, answer, self.tag(ORIENTATIONS)?)
+            }
             _ => return Err(Error::Format),
         };
         Ok(Command {
@@ -800,6 +848,7 @@ impl<'a> Reader<'a> {
                 let stats = self.stats()?;
                 Message::Terminal(self.console()?, stats)
             }
+            25 => Message::Prompt(self.id()?, self.id()?, self.question()?),
             17 => Message::Hidden(
                 self.id()?,
                 self.id()?,

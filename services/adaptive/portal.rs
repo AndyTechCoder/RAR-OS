@@ -2,14 +2,14 @@
 //! package, approves authority, changes focus or grants a presentation slot.
 #![forbid(unsafe_code)]
 use super::{
-    catalog::{Catalog, Choice, Consent, Store},
+    catalog::{Catalog, Choice, Consent, REQUEST, Store},
     contract::{
         bridge::{Bridge, Route},
         protocol::{
             Action, Channel, Command, Console, Item, Message, SCREEN_BYTES, Start, State, Stats,
         },
         types::{Error, Origin, Result, Rights},
-        view::{Event, Orientation, Phase, ShareText, Surface},
+        view::{Answer, Event, Input, Orientation, Phase, ShareText, Surface},
     },
     library,
 };
@@ -18,6 +18,8 @@ const EXCHANGES: usize = 512;
 
 #[path = "card.rs"]
 mod card;
+#[path = "lookout.rs"]
+mod lookout;
 #[path = "trip.rs"]
 mod trip;
 
@@ -26,11 +28,14 @@ mod trip;
 enum Checkpoint {
     Trip(trip::Editor),
     Card(card::Editor),
+    Lookout(lookout::Observer),
 }
 impl Checkpoint {
     fn load(choice: Choice, files: &super::contract::storage::Files) -> Result<Option<Self>> {
         let r = choice.release;
-        if library::multiple(choice) {
+        if library::lookout(choice) {
+            Ok(Some(Self::Lookout(lookout::Observer::new()?)))
+        } else if library::multiple(choice) {
             Ok(Some(Self::Trip(trip::Editor::load(
                 r.name.as_str(),
                 r.version,
@@ -46,6 +51,7 @@ impl Checkpoint {
         match self {
             Self::Trip(editor) => editor.dirty(),
             Self::Card(editor) => editor.dirty(),
+            Self::Lookout(_) => false,
         }
     }
     fn permits(
@@ -57,6 +63,7 @@ impl Checkpoint {
         match self {
             Self::Trip(editor) => editor.permits(request, files, count),
             Self::Card(editor) => editor.permits(request, files, count),
+            Self::Lookout(_) => false,
         }
     }
 }
@@ -66,6 +73,7 @@ pub enum Delivery {
     Visible,
     Hidden(Phase),
     Offer(Option<ShareText>),
+    Prompt(u64),
     Finished,
     Refused(Error),
 }
@@ -73,6 +81,8 @@ pub enum Delivery {
 enum Expect {
     Opening,
     View,
+    Question,
+    Answer(Answer),
     Hidden(Phase),
     Finish,
     Quiesce,
@@ -176,6 +186,7 @@ pub struct Portal<S, C> {
     phase: Phase,
     picture: Picture,
     checkpoint: Option<Checkpoint>,
+    decision: Option<u64>,
     failed: bool,
     retired: bool,
     exchanges: u64,
@@ -192,6 +203,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
             phase: Phase::Destroyed,
             picture: Picture::EMPTY,
             checkpoint: None,
+            decision: None,
             failed: false,
             retired: false,
             exchanges: 0,
@@ -229,6 +241,18 @@ impl<S: Store, C: Channel> Portal<S, C> {
     }
     pub(crate) fn sender_live(&self) -> bool {
         self.phase == Phase::Stopped && !self.failed && !self.retired && self.channel.peer_alive()
+    }
+    pub fn awaiting_location(&mut self, deadline: u64) -> Result<()> {
+        if self.failed
+            || self.retired
+            || self.phase != Phase::Paused
+            || !self.channel.peer_alive()
+            || self.decision != Some(deadline)
+            || !matches!(self.checkpoint, Some(Checkpoint::Lookout(_)))
+        {
+            return Err(Error::Stale);
+        }
+        self.gate.location_waiting(self.id, self.epoch, deadline)
     }
     pub(crate) fn editor_ready(&self) -> bool {
         self.phase == Phase::Foreground
@@ -379,6 +403,23 @@ impl<S: Store, C: Channel> Portal<S, C> {
         if visible {
             self.gate.can_display(self.id, choice.route)?;
         }
+        if let Some(deadline) = self.decision {
+            match cmd.action {
+                Action::Answer(q, answer, orientation)
+                    if q == REQUEST && answer != Answer::Current =>
+                {
+                    self.awaiting_location(deadline)?;
+                    let answer = self
+                        .gate
+                        .answer_location(self.id, self.epoch, deadline, answer)?;
+                    self.decision = None;
+                    let response = self.command(Action::Answer(REQUEST, answer, orientation));
+                    return self.drive(Message::Command(response), Expect::Answer(answer));
+                }
+                Action::Finish => self.decision = None,
+                _ => return Err(Error::State),
+            }
+        }
         let next = match cmd.action {
             Action::Event(input) if visible && android => {
                 self.picture.controls.accepts(&Event {
@@ -392,7 +433,13 @@ impl<S: Store, C: Channel> Portal<S, C> {
                 {
                     return Ok(Delivery::Offer(None));
                 }
-                Expect::View
+                if input == Input::Activate(lookout::BUTTON)
+                    && matches!(self.checkpoint, Some(Checkpoint::Lookout(_)))
+                {
+                    Expect::Question
+                } else {
+                    Expect::View
+                }
             }
             Action::Keys(_) | Action::Eof
                 if visible && self.picture.state == Some(State::Input) =>
@@ -442,6 +489,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
         self.revision = 0;
         self.phase = Phase::Destroyed;
         self.checkpoint = None;
+        self.decision = None;
         self.picture.clear();
     }
     fn drive(&mut self, request: Message<'_>, expected: Expect) -> Result<Delivery> {
@@ -528,13 +576,27 @@ impl<S: Store, C: Channel> Portal<S, C> {
             }
             let choice = self.current.ok_or(Error::State)?;
             let next = self.epoch.checked_add(1).ok_or(Error::Budget)?;
-            let allowed = matches!(expected, Expect::Opening | Expect::View);
+            let allowed = matches!(expected, Expect::Opening | Expect::View | Expect::Answer(_));
             let reply = match msg {
                 Message::Check(owner, right) if owner == id => {
                     self.gate.check(id, right).map(|_| Message::Ok)
                 }
                 Message::Position(owner, fine) if owner == id => {
-                    self.gate.position(id, fine).map(Message::Location)
+                    if let Some(Checkpoint::Lookout(observer)) = &mut self.checkpoint {
+                        let fix =
+                            observer.position(expected, fine, || self.gate.position(id, fine));
+                        // A missing fix has an explicit surface. Any other
+                        // failure invalidates this turn, including a second
+                        // request after the first returned a valid reading.
+                        if let Err(e) = fix
+                            && e != Error::Offline
+                        {
+                            fatal = Some(e);
+                        }
+                        fix.map(Message::Location)
+                    } else {
+                        self.gate.position(id, fine).map(Message::Location)
+                    }
                 }
                 Message::Notify(owner, n, title, body) if owner == id => self
                     .gate
@@ -563,6 +625,22 @@ impl<S: Store, C: Channel> Portal<S, C> {
                             Err(e)
                         }
                     }
+                }
+                Message::Prompt(owner, epoch, q)
+                    if expected == Expect::Question
+                        && owner == id
+                        && epoch == next
+                        && q == REQUEST
+                        && writes == 0
+                        && self.phase == Phase::Foreground
+                        && self.decision.is_none()
+                        && matches!(self.checkpoint, Some(Checkpoint::Lookout(_))) =>
+                {
+                    let deadline = self.gate.ask_location(id, epoch)?;
+                    self.decision = Some(deadline);
+                    self.epoch = next;
+                    self.phase = Phase::Paused;
+                    return Ok(Delivery::Prompt(deadline));
                 }
                 Message::Hidden(owner, epoch, phase)
                     if owner == id && epoch == next && expected == Expect::Hidden(phase) =>
@@ -599,6 +677,12 @@ impl<S: Store, C: Channel> Portal<S, C> {
                         }
                         (Some(Checkpoint::Card(e)), None, offer) => {
                             e.observe_offer(request, &s, writes, offer)?
+                        }
+                        (Some(Checkpoint::Lookout(o)), None, None) if writes == 0 => {
+                            if matches!(expected, Expect::Answer(_)) {
+                                self.gate.end_reading(id)?;
+                            }
+                            o.observe(expected, &s)?;
                         }
                         (None, None, None) => (),
                         _ => return Err(Error::State),

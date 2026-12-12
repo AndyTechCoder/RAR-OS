@@ -35,6 +35,7 @@ fn code(item: Item, r: Route) -> Result<u8> {
         Item::Pages => b'P',
         Item::Card => b'C',
         Item::CardSend => b'K',
+        Item::Lookout => b'A',
         Item::Journal => b'J',
         Item::Coast => b'B',
         Item::Family => b'F',
@@ -159,6 +160,10 @@ impl Monitor {
             Page::Profiles => b'%',
             Page::Access => b'&',
             Page::Discard => b'!',
+            Page::Location => {
+                self.field(&ui.location_status()?);
+                b'@'
+            }
             Page::Send => {
                 let (stage, offset, focus, text) = ui.offer_status()?;
                 self.field(&offset.to_le_bytes());

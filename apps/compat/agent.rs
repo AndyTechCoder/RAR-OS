@@ -169,6 +169,10 @@ impl<C: Channel> Agent<'_, C> {
                         epoch,
                     )?
                 }
+                Phase::Paused if a.question().is_some() => {
+                    let q = a.question().ok_or(Error::State)?;
+                    self.next(&Message::Prompt(invocation, epoch, q), invocation, epoch)?
+                }
                 phase @ (Phase::Paused | Phase::Stopped) => self.next(
                     &Message::Hidden(invocation, epoch, phase),
                     invocation,
@@ -184,6 +188,7 @@ impl<C: Channel> Agent<'_, C> {
                 })?,
                 Action::Pause => a.pause()?,
                 Action::Resume(o) => a.resume_on(o)?,
+                Action::Answer(q, response, o) => a.answer(q, response, o)?,
                 Action::Stop => a.stop()?,
                 Action::Resize(o) => a.resize_to(o)?,
                 Action::Finish => a.finish()?,

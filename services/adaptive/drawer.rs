@@ -22,10 +22,11 @@ use super::{
 mod privacy;
 pub use privacy::{Access, Panel, Profile};
 
-const EXTRA: [Item; 9] = [
+const EXTRA: [Item; 10] = [
     Item::Trail,
     Item::Pages,
     Item::Card,
+    Item::Lookout,
     Item::Journal,
     Item::Coast,
     Item::Family,
@@ -63,7 +64,14 @@ fn caption(item: Item, width: i32, face: Face) -> (&'static str, Face) {
     if face.measure(short) <= width {
         (short, face)
     } else {
-        (short, Face::regular(12))
+        (
+            short,
+            if Face::regular(12).measure(short) <= width {
+                Face::regular(12)
+            } else {
+                Face::regular(10)
+            },
+        )
     }
 }
 
@@ -71,6 +79,7 @@ fn family(item: Item) -> &'static str {
     match item {
         Item::Card
         | Item::CardSend
+        | Item::Lookout
         | Item::Trail
         | Item::Update
         | Item::Pages
@@ -112,6 +121,19 @@ impl Review {
         request: Rights,
         retain: Option<Rights>,
     ) -> Result<Self> {
+        let request = if start.item == Item::Lookout {
+            let declared = Rights::VIEW
+                .with(Rights::DOCUMENT)
+                .with(Rights::COARSE)
+                .with(Rights::PRECISE);
+            if request != declared || retain.is_some() {
+                return Err(Error::Policy);
+            }
+            // Only the separate, live location prompt can elevate this release.
+            Rights::VIEW
+        } else {
+            request
+        };
         if !request.allows(Rights::VIEW)
             || start.preference != Preference::Automatic
             || !matches!(initial, Route::Adapted | Route::Fallback(_))
@@ -275,7 +297,12 @@ impl Drawer {
                 ui.add(area, Target::Native(app));
             }
             let first = list.bottom() - featured * row - if wide { 12 } else { 8 };
-            for (index, item) in EXTRA.into_iter().take(featured as usize).enumerate() {
+            for (index, item) in EXTRA
+                .into_iter()
+                .filter(|item| *item != Item::Lookout)
+                .take(featured as usize)
+                .enumerate()
+            {
                 let area = Rect::new(list.x + 9, first + index as i32 * row, list.w - 18, row);
                 ui.add(area, Target::Package(item));
             }
@@ -299,18 +326,22 @@ impl Drawer {
         let browse = self.controls[self.count - 1];
         let first = self.controls[NATIVE].area;
         let bottom = self.controls[self.count - 2].area.bottom();
-        let cols = 3;
-        let rows = EXTRA.len().div_ceil(cols) as i32;
+        // Keep the last two rows stable on both device classes. A fourth
+        // row would crowd the small panel and its native shortcuts.
+        let grid = [&EXTRA[..4], &EXTRA[4..7], &EXTRA[7..]];
+        let rows = grid.len() as i32;
+        let y = |i| first.y + i * (bottom - first.y) / rows;
         self.count = NATIVE;
-        for (i, item) in EXTRA.into_iter().enumerate() {
-            let (col, row) = ((i % cols) as i32, (i / cols) as i32);
-            let x = |i| first.x + i * first.w / cols as i32;
-            let y = |i| first.y + i * (bottom - first.y) / rows;
-            let r = Rect::new(x(col), y(row), x(col + 1) - x(col), y(row + 1) - y(row));
-            if r.h < 54 {
-                return Err(Error::Bounds);
+        for (row, items) in grid.into_iter().enumerate() {
+            let x = |i| first.x + i * first.w / items.len() as i32;
+            for (col, &item) in items.iter().enumerate() {
+                let (col, row) = (col as i32, row as i32);
+                let r = Rect::new(x(col), y(row), x(col + 1) - x(col), y(row + 1) - y(row));
+                if r.h < 54 || r.w < 44 {
+                    return Err(Error::Bounds);
+                }
+                self.add(r, Target::Package(item));
             }
-            self.add(r, Target::Package(item));
         }
         self.add(browse.area, browse.target);
         self.all_apps = true;
@@ -551,9 +582,12 @@ impl Drawer {
             Item::WayProgress => "Android · Version 3",
             Item::SumUpdate if review.update => "Linux · Update to v2",
             Item::SumUpdate => "Linux · Version 2",
-            Item::Trail | Item::Pages | Item::Card | Item::Waypoints | Item::Postcard => {
-                "Android · Version 1"
-            }
+            Item::Trail
+            | Item::Pages
+            | Item::Card
+            | Item::Waypoints
+            | Item::Postcard
+            | Item::Lookout => "Android · Version 1",
             _ => "Linux · Version 1",
         };
         c.label(
@@ -567,7 +601,9 @@ impl Drawer {
             p.muted,
             false,
         );
-        let label = if review.update {
+        let label = if item == Item::Lookout {
+            "Location on request"
+        } else if review.update {
             "Keep existing access"
         } else {
             "Access for 10 minutes"
