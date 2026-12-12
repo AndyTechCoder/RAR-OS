@@ -133,3 +133,58 @@ Connected coverage is the private point-to-point profile and a controlled
 test provider. No WAN routing, public resolver access, Wi-Fi radio, physical
 sensor, manufacturer attestation, push gateway, commercial login, public
 certificate infrastructure or hardware key storage was exercised.
+
+## Reviewing nearby notes on both screens
+
+[First interactive run](nearby-first.json) and [both directions with eight
+outcomes each](nearby.json) exercise the [two decisions](../../interfaces/paired-review-v0.md).
+The full matrix uses source and reviewed controller
+53c57d6444c3de913a9e0c2bc30f98ba68fef8a7, controller SHA-256
+15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb
+and reference renderer SHA-256
+7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81.
+[Reproduction steps](../../../tools/rar-lab/adaptive/README.md) include
+the eight fixed profiles. Rebuild twice per ISA, check the build outputs,
+then compare the actual RGB readbacks with independently selected scenes
+for each sender challenge.
+
+Each row ran once with each board sending. Wire counts happened to match
+across directions. Counts include losses and withheld datagrams. Each of
+the 16 runs includes a third, fresh guest with no NIC. It reads the same
+receiver disk and must leave it byte-for-byte unchanged.
+
+| Profile | Frames each way | Views per run | Fresh generation | Observed result |
+| --- | ---: | ---: | ---: | --- |
+| pair | 29 / 21 | 9 | 3 | Exact copy and authenticated receipt |
+| decline | 12 / 13 | 9 | 2 | Declined after authentication |
+| offline | 0 / 0 | 5 | 2 | No adapter authorization |
+| localtimeout | 0 / 0 | 4 | 2 | Initial questions timed out |
+| offertimeout | 9 / 9 | 7 | 2 | Copy proposal timed out |
+| silent | 4 / 0 | 6 | 2 | All discovery requests withheld |
+| unpaired | 11 / 7 | 6 | 2 | TLS failed before authorization to copy |
+| lostreceipt | 31 / 27 | 9 | 3 | Stored once, delivery uncertain |
+
+All 110 views matched. The guest rejected 20 stale decisions. On both
+successful runs the relay lost one large segment, passed two later
+segments, duplicated one and saw one retransmission. Each receiver
+recorded five out-of-order arrivals. The ARM64 sender and x86-64 receiver
+measured 339 and 342 ticks respectively at 100 Hz. In reverse the figures
+were 336 and 333. In each lost-receipt test the relay withheld ten return
+frames after the receiver's durable commit. The sender reported uncertainty
+and the fresh reader found one exact 11,880-byte document. No other
+negative case reached the large-payload path or advanced the journal.
+
+The first offline audit assumed both ends announced the start of a TLS
+handshake on a mismatched pairing. The receiver can process the final TCP
+ACK and reject the binder in one batch before reporting the intermediate
+state. Both traces ended at Connecting on the receiver. The corrected
+audit checks the complete allowed sequences per role, the receiver's
+secure failure, sender timeout, absence of Online, wire counters, scene
+and unchanged storage. Pure tests reject incomplete discovery, missing
+client handshake, repeated progress and any online transition in this case.
+
+Review before running this matrix closed three gaps. Bind the transfer
+to the accepted offer, bound the unanswered decision while the link stays
+live and wait for the worker to exit before clearing shared scratch. The
+relay must also find both queues empty after retirement. These observations
+apply to the isolated paired-note protocol and disposable test enrollment.

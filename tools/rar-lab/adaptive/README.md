@@ -309,3 +309,41 @@ open, grants, storage state and retained drawing before publishing its
 results. Keep different challenge pairs in separate records. Tests in
 tests.py independently constrain the launcher frames, capture budget,
 profile selection and Rust fixture.
+
+### Independent sender and recipient decisions
+
+The reviewed paired profiles at 53c57d6444c3de913a9e0c2bc30f98ba68fef8a7
+use the closed pair above. Run each profile with both sender ISAs, keeping
+each source, controller digest and challenge in its own run directory.
+
+| Name | Test action |
+| --- | --- |
+| pair | Accept at both ends and accept the authenticated copy proposal |
+| decline | Decline the authenticated proposal |
+| unpaired | Use unrelated pairing secrets |
+| silent | Withhold all network datagrams |
+| offline | Refuse before networking |
+| localtimeout | Withhold the first local decisions |
+| offertimeout | Receive the encrypted proposal and leave it unanswered |
+| lostreceipt | Stop forwarding after the durable receiver commit |
+
+The first two guests run concurrently inside a single launch sandbox.
+The third mounts the receiver journal without a network device. The
+controller also checks for leftover datagrams after retirement. Keep the
+unmodified launch output, serial data, measurements and VM screenshots.
+Never supply pairing keys, disk paths or external endpoints.
+
+To check the scenes use the isolated host build container with core, sdk
+and services from the source revision and tools/rar-lab/adaptive/nearby.rs
+from the reviewed controller. Verify this last file against its Git blob.
+Build the host reference with rustc, edition 2024, -D warnings, optimization
+level 1 and both debug assertions and overflow checks enabled. Give it
+one argument containing up to 32 space-separated jobs. Each job is the
+scenario, a comma and its eight lowercase hex sender nonce. Copy that
+job's JOB and IMAGE lines in order into reference.txt, after a SOURCE
+line containing the full source revision and a RENDERER line containing
+the SHA-256 of nearby.rs. Use a single space between fields and LF line
+endings. Each job has four through nine images. The reference chooses
+the expected scenes independently of guest state. The post-run audit
+checks them against full QMP RGB readback, the signed-off launcher,
+both reproducible build pairs and the exact network and disk outcomes.

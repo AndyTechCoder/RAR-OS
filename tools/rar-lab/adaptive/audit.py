@@ -245,8 +245,10 @@ class Audit:
         native_reference = None
         reviewed_pair = scenario in PAIRS and self.pin != LEGACY_PAIR
         if reviewed_pair:
-            audit["readback_renderer_sha256"] = (FIRST_RENDERER if self.pin == FIRST_REVIEW else
-                                                   digest(read(HERE/"nearby.rs", 64*1024)))
+            renderer = "1d0cd946010db1e304e1856aaac954d44911ec89" if self.pin==FIRST_REVIEW else self.pin
+            audit["readback_renderer_sha256"] = digest(git("cat-file","blob",renderer+":"+LAB+"nearby.rs"))
+            if self.pin==FIRST_REVIEW:
+                check(audit["readback_renderer_sha256"]==FIRST_RENDERER,"initial renderer drift")
         if reviewed_pair or scenario in (*APPS, "removal", "session"):
             native_reference = read(path/"reference.txt", 1024 if scenario == "session" else 4096)
         elif scenario in ("workspace","recovery"):

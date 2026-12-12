@@ -1,0 +1,5742 @@
+[
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "arm64",
+    "scenario": "decline",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "build_count": 2,
+    "launch_sha256": "10e23da245845d6d9a8ec30e2fcfa4fe4bc5d87dc9586f4662dfc06a5253bd41",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:cdd2656d",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=1",
+          "RAR-LINK:STAGE=2",
+          "RAR-LINK:STAGE=3",
+          "RAR-LINK:STAGE=4",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LINK:STAGE=8",
+          "RAR-LINK:STAGE=9",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:CANCELLED",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          86,
+          3649,
+          3654,
+          3664,
+          3674,
+          3724,
+          3754,
+          3853,
+          3862,
+          3872,
+          3882,
+          3892,
+          3902,
+          3913,
+          3922,
+          3933,
+          3943,
+          3953,
+          3963,
+          3973,
+          3983,
+          3993,
+          6324,
+          6332
+        ],
+        "disk": "2a64c3b924962c9320d3ef021d7d924a7b7f00d77414d893986cf0526353ed93",
+        "serial_sha256": "faa7007f74c165b7aea451f7733e9066c2ecc37b80ca08a0953f687a136a95c2",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "7831a099e386e502fd616897f05f2822bd14bb832294cef9e785242d428545c1"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "peak_kib": 320308,
+          "wire": {
+            "frames": [
+              12,
+              13
+            ],
+            "octets": [
+              1648,
+              1700
+            ],
+            "packets": [
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 6
+              },
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 7
+              }
+            ],
+            "lost": 0,
+            "duplicate": 0,
+            "recovered": 0,
+            "later": 0,
+            "withheld": [
+              0,
+              0
+            ],
+            "large": 0,
+            "sha256": "fff2d9893ddbcdce4c6dfceae1c5a243b968f2bea401f08f0bc4ad713a7e614f",
+            "authorized": true,
+            "fence": false,
+            "quiescent": true
+          },
+          "stages": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "stale": 0,
+          "outcome": "decline"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:ac896bf7",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LAB:OFFER",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:DECLINE",
+          "RAR-LINK:STAGE=8",
+          "RAR-LINK:STAGE=9",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:CANCELLED",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3634,
+          3647,
+          3653,
+          3663,
+          3673,
+          3732,
+          3764,
+          3784,
+          3811,
+          3843,
+          3843,
+          3853,
+          3863,
+          3873,
+          3883,
+          3893,
+          3903,
+          3913,
+          3923,
+          3933,
+          3943,
+          3953,
+          3963,
+          3973,
+          3983,
+          4137,
+          4153,
+          4187,
+          4225,
+          6297,
+          6313
+        ],
+        "disk": "6592e155caca548510d955bb3d96cc9c632d93f710e91ab45e15187dc8f0862e",
+        "serial_sha256": "36a158e5b315e1296bf7cca591599c808fee85e5f588ec146a601abf584caaad",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "f86abf31fa0df69c1371e59dcff664d43686332f27609ba9644251ce35daa5a4",
+          "989f13acfe6e715d9c1d16dc9d90028d75c5a2e6db4cc95fc2084a2c4e1462c8",
+          "44f1fdaf1ee44cbfe1714f158ac3129d918b38671542d8325f9aae6fe12dc349",
+          "d824ec1ecb850d843db505d35f15dc1e08c36e7ab037f4de1c48086b1ef5af78",
+          "7831a099e386e502fd616897f05f2822bd14bb832294cef9e785242d428545c1"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "focused",
+            "proposal",
+            "pointer",
+            "compact",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            640,
+            640,
+            640,
+            640,
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "stages": [
+            0,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "stale": 2,
+          "outcome": "decline"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:d0177c27",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:UNCHANGED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3318,
+          3329,
+          3338,
+          3348,
+          3358,
+          3374
+        ],
+        "disk": "6592e155caca548510d955bb3d96cc9c632d93f710e91ab45e15187dc8f0862e",
+        "serial_sha256": "4b6232480242258d11b1c901d0784d9982d3881b33781cda1a2f25d43f2722dd",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "x86_64",
+          "reopened": true,
+          "committed": false,
+          "generation": 2,
+          "document_sha256": null
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "peer_build_count": 2,
+    "peer": "x86_64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "bf4f6964e102bdd9ffeb017e8cdd6338b9a0aa7170bbf896d922112f7fa35062",
+      "phases": {
+        "build-a": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "97328c85a4c1b48e56d8a3e017f8c5c2e0cb83e1f83a6dd2634b3a1efaa19802",
+          "elapsed_seconds": 8.192
+        },
+        "build-b": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "d2be16ccb7dfac4964de3a021240d93b1cfc1fc6bc401886d628138e6103af13",
+          "elapsed_seconds": 8.496
+        },
+        "peer-a": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "40ea6b466868d22e96a7fe3c46967e32b814901683af1d984f58a1a1eac650d7",
+          "elapsed_seconds": 8.29
+        },
+        "peer-b": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "e568d81edea6afea24494c95a1a42144f6985e33e697e154fa34cb6effbee1ee",
+          "elapsed_seconds": 7.781
+        },
+        "launch": {
+          "program_sha256": "2904d1f78ceaa7dae6b8831cb8ca7fd33da6fcdc18af04f35a41254f2ff99f35",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 10.465
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "1bc4417145bd4a95a14105b8df7a4ff8bd25d33ddb823a1a5aba03ead9fc8fcc"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "arm64",
+    "scenario": "localtimeout",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "build_count": 2,
+    "launch_sha256": "4e5fafaa89e0606fb57fa6d02da89c9017af0fe7da157db308b638990f1d4541",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:db37e967",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:INTERRUPTED",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          134,
+          3741,
+          3746,
+          3756,
+          3767,
+          3823,
+          9930,
+          9950
+        ],
+        "disk": "2a722277b57544514d4442e7a1c5021e7d33aaaf2977be1045091dd633c54aac",
+        "serial_sha256": "d3ebdeceb3057ba50acf12713d23da1a629fca349596c8c88067f1bf4a01a720",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "fe7c266e2eb2e0b266e4540de4eefc91ea52ce50e8e349338947a2aa81f45f55"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": false,
+          "committed": false,
+          "peak_kib": 307468,
+          "wire": {
+            "frames": [
+              0,
+              0
+            ],
+            "octets": [
+              0,
+              0
+            ],
+            "packets": [
+              {
+                "arp": 0,
+                "dhcp": 0,
+                "echo": 0,
+                "dns": 0,
+                "tcp": 0
+              },
+              {
+                "arp": 0,
+                "dhcp": 0,
+                "echo": 0,
+                "dns": 0,
+                "tcp": 0
+              }
+            ],
+            "lost": 0,
+            "duplicate": 0,
+            "recovered": 0,
+            "later": 0,
+            "withheld": [
+              0,
+              0
+            ],
+            "large": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "authorized": false,
+            "fence": false,
+            "quiescent": true
+          },
+          "stages": [],
+          "stale": 0,
+          "outcome": "localtimeout"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:dbac7ccb",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:INTERRUPTED",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3715,
+          3731,
+          3732,
+          3735,
+          3745,
+          3789,
+          9813,
+          9868
+        ],
+        "disk": "7308d0f968a6247e77e5f5214553ee5845309436b7f04bc8b8958fd8488c4f05",
+        "serial_sha256": "3feabac161ca0388c0820bac60b384be626530a15480b59d9cbbc266e8ee39c2",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "fe7c266e2eb2e0b266e4540de4eefc91ea52ce50e8e349338947a2aa81f45f55"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": false,
+          "committed": false,
+          "stages": [],
+          "stale": 0,
+          "outcome": "localtimeout"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:34c324b8",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:UNCHANGED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3418,
+          3429,
+          3438,
+          3448,
+          3458,
+          3475
+        ],
+        "disk": "7308d0f968a6247e77e5f5214553ee5845309436b7f04bc8b8958fd8488c4f05",
+        "serial_sha256": "c80ea3d28bab13d6170e730979ed297faef6cfe061b33471f3a9da5a716c2fdb",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "x86_64",
+          "reopened": true,
+          "committed": false,
+          "generation": 2,
+          "document_sha256": null
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "peer_build_count": 2,
+    "peer": "x86_64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "7e34315e6b106d66f64677fa80e8b5bed3098779a0cf40e6c199a3ffa10f5437",
+      "phases": {
+        "build-a": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "141915b0454541e666fca5c851aaa6ef0cb069b1945e0d6ebfc7d753917f3ea5",
+          "elapsed_seconds": 7.941
+        },
+        "build-b": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "1ef1944dfb0dc16f78feb4eb4fc9ed7fe36c9be3eff000155276ef9cacbbac5b",
+          "elapsed_seconds": 8.011
+        },
+        "peer-a": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "5f15802bb777780485f1b3bd020e7a19daaa7fa5129ff49ff02ee10b521f0746",
+          "elapsed_seconds": 8.3
+        },
+        "peer-b": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "412c47bff2d851e7e511b919737d6a0b2be8bdaea89d58a1525348583f2fca04",
+          "elapsed_seconds": 8.587
+        },
+        "launch": {
+          "program_sha256": "82ecda16f47cdf66566780a663c6ead8a316cf821b88b338ffc939424db68929",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 14.125
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "defda34e15d3508d989deae8661bd8c6e706c3b993cf012798bfd0732e54375d"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "arm64",
+    "scenario": "lostreceipt",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "build_count": 2,
+    "launch_sha256": "c96969b03323e5250e20b6fe11a87119cb1afd39c60b21649457e532cc5b247e",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:627a7e10",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=1",
+          "RAR-LINK:STAGE=2",
+          "RAR-LINK:STAGE=3",
+          "RAR-LINK:STAGE=4",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:UNCERTAIN",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          116,
+          3859,
+          3864,
+          3873,
+          3884,
+          3929,
+          3955,
+          4036,
+          4046,
+          4056,
+          4066,
+          4076,
+          4086,
+          4096,
+          4106,
+          4116,
+          4127,
+          4136,
+          4147,
+          4157,
+          4167,
+          4177,
+          21703,
+          21710
+        ],
+        "disk": "a26a2cb9488881bc751f167bc85066519456924dd1b2a29ad7a2eeb792961268",
+        "serial_sha256": "f140809ac2146497d21d5e1815d2803396b2528b69728b1f3f60c415e6f7241e",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "4e160fc5aad88f79e1e9c575b1eaae9c62b830231a807e3e89547de8e43ce08a"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "peak_kib": 320876,
+          "wire": {
+            "frames": [
+              31,
+              27
+            ],
+            "octets": [
+              18831,
+              3557
+            ],
+            "packets": [
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 25
+              },
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 21
+              }
+            ],
+            "lost": 1,
+            "duplicate": 1,
+            "recovered": 1,
+            "later": 2,
+            "withheld": [
+              0,
+              10
+            ],
+            "large": 11,
+            "sha256": "5c849ec7d388b08f72806795e41b6a13685eeff469169430a93de92694460874",
+            "authorized": true,
+            "fence": true,
+            "quiescent": true
+          },
+          "stages": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "stale": 0,
+          "outcome": "lostreceipt"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:8095390f",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LAB:OFFER",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ACCEPT",
+          "RAR-LINK:COMMITTED",
+          "RAR-LAB:FENCE",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:UNCERTAIN",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3831,
+          3843,
+          3851,
+          3861,
+          3871,
+          3916,
+          3942,
+          3951,
+          3980,
+          4008,
+          4011,
+          4021,
+          4031,
+          4041,
+          4051,
+          4061,
+          4071,
+          4081,
+          4091,
+          4101,
+          4111,
+          4121,
+          4131,
+          4141,
+          4151,
+          4304,
+          4311,
+          4342,
+          4362,
+          5567,
+          21454,
+          21463
+        ],
+        "disk": "bfc71f00ddd96c37b5adf130adabfa822d2f873f69d1eefa224b36f2b710a3f4",
+        "serial_sha256": "3498587580f95aed90439785d97741cd06438d27ed70be076cef4f169563723f",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "f86abf31fa0df69c1371e59dcff664d43686332f27609ba9644251ce35daa5a4",
+          "989f13acfe6e715d9c1d16dc9d90028d75c5a2e6db4cc95fc2084a2c4e1462c8",
+          "44f1fdaf1ee44cbfe1714f158ac3129d918b38671542d8325f9aae6fe12dc349",
+          "d824ec1ecb850d843db505d35f15dc1e08c36e7ab037f4de1c48086b1ef5af78",
+          "0f0df711f1728056675f1a2d3499c5863b0d0ce90c322e956de68dcd7b8e918a"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "focused",
+            "proposal",
+            "pointer",
+            "compact",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            640,
+            640,
+            640,
+            640,
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": true,
+          "stages": [
+            0,
+            5,
+            6,
+            7
+          ],
+          "stale": 2,
+          "outcome": "lostreceipt"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:a4b75c30",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:FILE=11880,b5fb403d7d8641fb6f75e51934764273d48f8cb89b145e43368a7df55e3e0639",
+          "RAR-LINK:REOPENED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3384,
+          3386,
+          3387,
+          3394,
+          3404,
+          3416
+        ],
+        "disk": "bfc71f00ddd96c37b5adf130adabfa822d2f873f69d1eefa224b36f2b710a3f4",
+        "serial_sha256": "f3a4d0af216bfb980d61f71b4ff2ae577d68092e7e73eb8df10c53937f30a8a0",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "x86_64",
+          "reopened": true,
+          "committed": true,
+          "generation": 3,
+          "document_sha256": "b5fb403d7d8641fb6f75e51934764273d48f8cb89b145e43368a7df55e3e0639"
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "peer_build_count": 2,
+    "peer": "x86_64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "eab4068e2a59ddf0d7a0284725b5416687c637733292545d33c3aeb5700a3a3e",
+      "phases": {
+        "build-a": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "c97a150017310e7a49238fe8a935bbd3b1c5e4b94e7940709d88bbe5c45c2589",
+          "elapsed_seconds": 8.715
+        },
+        "build-b": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "ea0d628081cbc8082fb34cce33490eafa9d713b0988ea8e2280d96f2a162179b",
+          "elapsed_seconds": 8.66
+        },
+        "peer-a": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "8de79bd112d39c8e6a0bdd301707437c16e6079c83ed825e2577e654819711a0",
+          "elapsed_seconds": 8.246
+        },
+        "peer-b": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "f0b59e978682d4586e9473d5e05d1c0fcb9567ff03638c446510a6329086737e",
+          "elapsed_seconds": 8.435
+        },
+        "launch": {
+          "program_sha256": "14d16854dd35de268f7d5f900d2a648b82fed4382b5f618d7d54e068ad9839a2",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 25.839
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "60bd3f192162561d66637cac3969c33a4b60e8ba0aaf2e6929bd381394b148e7"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "arm64",
+    "scenario": "offertimeout",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "build_count": 2,
+    "launch_sha256": "d91ddb7265954f95661e6d4d8c5ae30419fbc367f63b1e339d9ad0bc7d9bfad0",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:20ce12c7",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=1",
+          "RAR-LINK:STAGE=2",
+          "RAR-LINK:STAGE=3",
+          "RAR-LINK:STAGE=4",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:FAILED=4",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          146,
+          3547,
+          3554,
+          3563,
+          3573,
+          3634,
+          3658,
+          3738,
+          3748,
+          3758,
+          3768,
+          3778,
+          3788,
+          3798,
+          3808,
+          3818,
+          3828,
+          3839,
+          3849,
+          3859,
+          3869,
+          3879,
+          16046,
+          16063
+        ],
+        "disk": "db4071ad3010112165670fbe3aadb1aa337a0aa7a1824281622611b194a547b0",
+        "serial_sha256": "cf1b1584306829803bd5a13c37f74ac3b2d0b1e30912c3e228838d875264257f",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "7b123e12827e8b86da0a46f8afad934299385c79f7eed41dc601ae93cde49579"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "peak_kib": 320588,
+          "wire": {
+            "frames": [
+              9,
+              9
+            ],
+            "octets": [
+              1450,
+              1382
+            ],
+            "packets": [
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 3
+              },
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 3
+              }
+            ],
+            "lost": 0,
+            "duplicate": 0,
+            "recovered": 0,
+            "later": 0,
+            "withheld": [
+              0,
+              0
+            ],
+            "large": 0,
+            "sha256": "abaad761e5e83dba54a4e38331033ae0207a2e91864e5533022acaa9b4e3b57f",
+            "authorized": true,
+            "fence": false,
+            "quiescent": true
+          },
+          "stages": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "stale": 0,
+          "outcome": "offertimeout"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:69970444",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LAB:OFFER",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:INTERRUPTED",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3510,
+          3523,
+          3530,
+          3540,
+          3550,
+          3594,
+          3632,
+          3650,
+          3678,
+          3706,
+          3710,
+          3720,
+          3730,
+          3740,
+          3750,
+          3760,
+          3770,
+          3780,
+          3790,
+          3800,
+          3810,
+          3820,
+          3830,
+          3840,
+          3850,
+          3992,
+          9995,
+          10020
+        ],
+        "disk": "f8d796e09355c23573e887bfe10a608d53b7e5403e8b71660af75f90a0584647",
+        "serial_sha256": "bf7a2981f7b6d749102a3b87d0588d44cf654969eb7cd262a744033e7b26ec82",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "f86abf31fa0df69c1371e59dcff664d43686332f27609ba9644251ce35daa5a4",
+          "989f13acfe6e715d9c1d16dc9d90028d75c5a2e6db4cc95fc2084a2c4e1462c8",
+          "2ff06df49f396c64c3e8658ae5c7dd3e833941427749a1e5fc1b22224380dc37"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "focused",
+            "proposal",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            640,
+            640,
+            640,
+            640
+          ],
+          "authorized": true,
+          "committed": false,
+          "stages": [
+            0,
+            5,
+            6,
+            7
+          ],
+          "stale": 1,
+          "outcome": "offertimeout"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:03b4f63f",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:UNCHANGED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3842,
+          3856,
+          3862,
+          3872,
+          3882,
+          3898
+        ],
+        "disk": "f8d796e09355c23573e887bfe10a608d53b7e5403e8b71660af75f90a0584647",
+        "serial_sha256": "2b18ea2f712f16c48a7627e28aa388244cbaa4c10cd82d3d6d2d0bd3a70905e0",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "x86_64",
+          "reopened": true,
+          "committed": false,
+          "generation": 2,
+          "document_sha256": null
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "peer_build_count": 2,
+    "peer": "x86_64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "c240c9e40a6256d10e25dc59b3f61f8843a662d82f9848ccd899231956c026b1",
+      "phases": {
+        "build-a": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "2a379ab48513d485bb6cf6134953b20b77110880090f08a1abdb74a4b4d4c88a",
+          "elapsed_seconds": 8.402
+        },
+        "build-b": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "0c50034bbda2794b06a3e9599c746d5a0d7060dae66434b6bb951f446dbdd00b",
+          "elapsed_seconds": 7.964
+        },
+        "peer-a": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "8dd3992fb0b25e44add20ae5cd72f0ee8135f255d61280beb34527aada17277f",
+          "elapsed_seconds": 8.377
+        },
+        "peer-b": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "ca26a8f053853d4c7a3b3cd4de142596853557b2b042ecb0f1f92f8392e6d2b9",
+          "elapsed_seconds": 8.757
+        },
+        "launch": {
+          "program_sha256": "2a85eb9728534ee6e3aa0d35274fd1c66d8eea9f8768dff6a8cdfe86883ad2c6",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 21.148
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "f891989d48c5b9c6cf64e574f459ef268fa2405d1b26a6d3ff9588aa4a0a15b9"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "arm64",
+    "scenario": "offline",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "build_count": 2,
+    "launch_sha256": "7265e815c10e167707262e39d79865d4fc29bc3a566bc2d8f7fae726ca796287",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:63446681",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:OFFLINE",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          132,
+          3672,
+          3676,
+          3686,
+          3696,
+          3748,
+          3798,
+          3810
+        ],
+        "disk": "ff2697cc95341330c394dd9ae08390ae8dcccf7c49f74c3a04b562f7cbb08c8e",
+        "serial_sha256": "38213338d98884b27d78dc4e305fa593f0dfcbcbfdac73b26ca5d8601eb27cac",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "fe7c266e2eb2e0b266e4540de4eefc91ea52ce50e8e349338947a2aa81f45f55"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": false,
+          "committed": false,
+          "peak_kib": 311352,
+          "wire": {
+            "frames": [
+              0,
+              0
+            ],
+            "octets": [
+              0,
+              0
+            ],
+            "packets": [
+              {
+                "arp": 0,
+                "dhcp": 0,
+                "echo": 0,
+                "dns": 0,
+                "tcp": 0
+              },
+              {
+                "arp": 0,
+                "dhcp": 0,
+                "echo": 0,
+                "dns": 0,
+                "tcp": 0
+              }
+            ],
+            "lost": 0,
+            "duplicate": 0,
+            "recovered": 0,
+            "later": 0,
+            "withheld": [
+              0,
+              0
+            ],
+            "large": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "authorized": false,
+            "fence": false,
+            "quiescent": true
+          },
+          "stages": [],
+          "stale": 0,
+          "outcome": "offline"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:b3a9cf98",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:OFFLINE",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3624,
+          3636,
+          3645,
+          3654,
+          3664,
+          3706,
+          3737,
+          3774,
+          3818,
+          3854
+        ],
+        "disk": "928d36139ff6d4508fb8b0abb2c16d63d4c0da4498117d9d7f49c921ee2574da",
+        "serial_sha256": "9af1c1eedd006fe7e4c1744dd3496512974c0d2015a6d15db557331da094d882",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "ad7d34d2d81fea898c616320a5a4d18ad60577062ed600aecbd0148148229240"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            640,
+            640
+          ],
+          "authorized": false,
+          "committed": false,
+          "stages": [],
+          "stale": 1,
+          "outcome": "offline"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:2eec0b74",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:UNCHANGED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3593,
+          3604,
+          3617,
+          3623,
+          3633,
+          3675
+        ],
+        "disk": "928d36139ff6d4508fb8b0abb2c16d63d4c0da4498117d9d7f49c921ee2574da",
+        "serial_sha256": "04d0201fc2c38effa896fb7e9e2226e80315761551e2793e592610dad61d6c33",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "x86_64",
+          "reopened": true,
+          "committed": false,
+          "generation": 2,
+          "document_sha256": null
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "peer_build_count": 2,
+    "peer": "x86_64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "150f6b638d6607dfe484b65e1a2c4c04cf54c3815f28991b6bed44e3844d2057",
+      "phases": {
+        "build-a": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "594dfc1dc3355543470345258b6d8d9169ebce70dd70529529737ab11bf9d471",
+          "elapsed_seconds": 7.873
+        },
+        "build-b": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "0c9bc0d0e569e7ba48705f577502cb52896121a4368c1fef008e869106e33848",
+          "elapsed_seconds": 8.023
+        },
+        "peer-a": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "e13ab761c6986872afbef205d963d9a8d3faef445ca90c0a7f0a646eef383231",
+          "elapsed_seconds": 8.374
+        },
+        "peer-b": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "1117794497ed3c2f6c4352db1d70529b9441eb701a12c08fcec89642a760bdbe",
+          "elapsed_seconds": 8.321
+        },
+        "launch": {
+          "program_sha256": "a9228fc7d4f8bee04f353fe23cc7bc39150fdf06bf1ebcfedf4f3dea8ec114ec",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 8.373
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "99930ea0066a1b68d3c6b31da9b167e074fe4152caaf165d0a07d9aa33998d92"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "arm64",
+    "scenario": "pair",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "build_count": 2,
+    "launch_sha256": "dcfb466155be923b7c0af7f2ebdcee83d58a5a63c52363ee2053af6fda949884",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:35db5413",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=1",
+          "RAR-LINK:STAGE=2",
+          "RAR-LINK:STAGE=3",
+          "RAR-LINK:STAGE=4",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LINK:STAGE=8",
+          "RAR-LINK:STAGE=9",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:RECEIPT=d1d177a5,339,29,21,0,7,1,0,0",
+          "RAR-LINK:FILE=11880,5b8539065218c93bf76a0bb44d777c1ec4e3761505ae0474f9b3886befd4098f",
+          "RAR-LAB:SHARED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          109,
+          3849,
+          3856,
+          3867,
+          3877,
+          3931,
+          3947,
+          4030,
+          4040,
+          4050,
+          4060,
+          4070,
+          4081,
+          4091,
+          4101,
+          4111,
+          4121,
+          4131,
+          4141,
+          4151,
+          4161,
+          4174,
+          7659,
+          7676
+        ],
+        "disk": "f6ade4676c301f4d0837371951db4572661ec6e53dcad6ec4f5ee73844c626f5",
+        "serial_sha256": "a6c534d8d75f58d1cd86f6cdc00c09d134101bc94df623395bf05e65e1625d44",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "75d681448bcf1f836bfc588b8a66c8be9732034fd9233550d737dbfeb9b9e1a0"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "notice"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "peak_kib": 322216,
+          "wire": {
+            "frames": [
+              29,
+              21
+            ],
+            "octets": [
+              15757,
+              2381
+            ],
+            "packets": [
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 23
+              },
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 15
+              }
+            ],
+            "lost": 1,
+            "duplicate": 1,
+            "recovered": 1,
+            "later": 2,
+            "withheld": [
+              0,
+              0
+            ],
+            "large": 11,
+            "sha256": "99f481972b8ebd10704a33b13b815b61b3e211442bc08de1f2025e29d597e441",
+            "authorized": true,
+            "fence": true,
+            "quiescent": true
+          },
+          "elapsed_ticks": 339,
+          "tx": 29,
+          "rx": 21,
+          "discarded": 0,
+          "records": 7,
+          "retries": 1,
+          "out_of_order": 0,
+          "duplicates": 0,
+          "document_sha256": "5b8539065218c93bf76a0bb44d777c1ec4e3761505ae0474f9b3886befd4098f",
+          "stages": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "stale": 0,
+          "outcome": "pair"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:d1d177a5",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LAB:OFFER",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ACCEPT",
+          "RAR-LINK:COMMITTED",
+          "RAR-LAB:FENCE",
+          "RAR-LINK:STAGE=8",
+          "RAR-LINK:STAGE=9",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:RECEIPT=d1d177a5,342,21,29,0,9,0,5,0",
+          "RAR-LINK:FILE=11880,5b8539065218c93bf76a0bb44d777c1ec4e3761505ae0474f9b3886befd4098f",
+          "RAR-LAB:SHARED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3821,
+          3835,
+          3841,
+          3851,
+          3861,
+          3901,
+          3936,
+          3941,
+          3972,
+          4009,
+          4011,
+          4021,
+          4031,
+          4041,
+          4041,
+          4051,
+          4061,
+          4071,
+          4081,
+          4091,
+          4101,
+          4111,
+          4121,
+          4131,
+          4141,
+          4324,
+          4331,
+          4361,
+          4383,
+          5538,
+          7596,
+          7621
+        ],
+        "disk": "a01966e9eee490e0784bdc974d0430f5dd6a4f693760f600e5b8161e40e1e49b",
+        "serial_sha256": "431993b13267187a8099be108a9988437cf89ee1dbeed29bcc3ba54f7db5f8f5",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "f86abf31fa0df69c1371e59dcff664d43686332f27609ba9644251ce35daa5a4",
+          "989f13acfe6e715d9c1d16dc9d90028d75c5a2e6db4cc95fc2084a2c4e1462c8",
+          "44f1fdaf1ee44cbfe1714f158ac3129d918b38671542d8325f9aae6fe12dc349",
+          "d824ec1ecb850d843db505d35f15dc1e08c36e7ab037f4de1c48086b1ef5af78",
+          "1eb4951a4929f234e181b7eea1318fbc4ceb6e41e0c2df93b2a8b837000ee7e5"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "focused",
+            "proposal",
+            "pointer",
+            "compact",
+            "notice"
+          ],
+          "widths": [
+            320,
+            640,
+            640,
+            640,
+            640,
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": true,
+          "elapsed_ticks": 342,
+          "tx": 21,
+          "rx": 29,
+          "discarded": 0,
+          "records": 9,
+          "retries": 0,
+          "out_of_order": 5,
+          "duplicates": 0,
+          "document_sha256": "5b8539065218c93bf76a0bb44d777c1ec4e3761505ae0474f9b3886befd4098f",
+          "stages": [
+            0,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "stale": 2,
+          "outcome": "pair"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:3a14e732",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:FILE=11880,5b8539065218c93bf76a0bb44d777c1ec4e3761505ae0474f9b3886befd4098f",
+          "RAR-LINK:REOPENED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3490,
+          3491,
+          3492,
+          3500,
+          3510,
+          3535
+        ],
+        "disk": "a01966e9eee490e0784bdc974d0430f5dd6a4f693760f600e5b8161e40e1e49b",
+        "serial_sha256": "ce79dcd3f3bcf23a99e8b6a741e9858f03cef6922154c88dc3f8bfd86fd789ae",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "x86_64",
+          "reopened": true,
+          "committed": true,
+          "generation": 3,
+          "document_sha256": "5b8539065218c93bf76a0bb44d777c1ec4e3761505ae0474f9b3886befd4098f"
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "peer_build_count": 2,
+    "peer": "x86_64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "be3b1f6b1cbe5f3f7c85d8e7c5467f99acd29b0db93e0a4d19c4907337815747",
+      "phases": {
+        "build-a": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "d4e77512f304cc7e679b0bad6f8cba6ec905c14827670c87f13808853f4e560d",
+          "elapsed_seconds": 8.335
+        },
+        "build-b": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "cba7c9f792fc957059334967177fbfb6574636f311b4583ad1ef64c2f237359d",
+          "elapsed_seconds": 8.517
+        },
+        "peer-a": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "b23114b7e4f89bfbc9c1c5603c58197d372f868bb5ad6d41b4f269c2068ead7a",
+          "elapsed_seconds": 7.986
+        },
+        "peer-b": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "e9c7ac7be5506afd5f1bc435f6b611801817e7ec518b3677874f72093f4089e5",
+          "elapsed_seconds": 8.256
+        },
+        "launch": {
+          "program_sha256": "c55baf69dc47347af998099587b9769894417892677ecc185c86f19b095e9c14",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 12.012
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "eb3e442c515bacc003784209e981c3fd646033db5c1a41b011902ca8aa8ca298"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "arm64",
+    "scenario": "silent",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "build_count": 2,
+    "launch_sha256": "4df228c03b47ef14ee95d35a41966375d2d111b6b719e66f91dc70fa1c72be9f",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:538b29a2",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:FAILED=4",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          114,
+          3674,
+          3680,
+          3691,
+          3700,
+          3786,
+          3832,
+          3901,
+          3911,
+          3921,
+          3931,
+          3941,
+          3951,
+          3961,
+          3971,
+          3981,
+          3991,
+          4001,
+          4011,
+          4021,
+          4031,
+          4042,
+          16315,
+          16323
+        ],
+        "disk": "6338862dff08326b8c5cf9bbf7bdb07f4ae64b591ce008142f4b65714f666fe9",
+        "serial_sha256": "609d757f7cb95ee19cd82cf9981e6e35ef9676e1abf25a8642f1cf0c4cd3fb76",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "7b123e12827e8b86da0a46f8afad934299385c79f7eed41dc601ae93cde49579"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "peak_kib": 316064,
+          "wire": {
+            "frames": [
+              4,
+              0
+            ],
+            "octets": [
+              1368,
+              0
+            ],
+            "packets": [
+              {
+                "arp": 0,
+                "dhcp": 4,
+                "echo": 0,
+                "dns": 0,
+                "tcp": 0
+              },
+              {
+                "arp": 0,
+                "dhcp": 0,
+                "echo": 0,
+                "dns": 0,
+                "tcp": 0
+              }
+            ],
+            "lost": 0,
+            "duplicate": 0,
+            "recovered": 0,
+            "later": 0,
+            "withheld": [
+              4,
+              0
+            ],
+            "large": 0,
+            "sha256": "3d9a809fd9afd90be19e96c1e57860e76a87c9d1dddb721f609d5284606e992b",
+            "authorized": true,
+            "fence": false,
+            "quiescent": true
+          },
+          "stages": [
+            0
+          ],
+          "stale": 0,
+          "outcome": "silent"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:c09ac202",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:FAILED=4",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3651,
+          3666,
+          3671,
+          3683,
+          3691,
+          3763,
+          3806,
+          3830,
+          3859,
+          3888,
+          3890,
+          3900,
+          3910,
+          3920,
+          3930,
+          3940,
+          3950,
+          3960,
+          3970,
+          3980,
+          3990,
+          4000,
+          4010,
+          4020,
+          4030,
+          16090,
+          16100
+        ],
+        "disk": "b78de3487d5e0d9a550ea49597b73e34e0a7e3388fe8ab3405189bc02dfd740d",
+        "serial_sha256": "55f344039daf4cd9693f964bef5a335b2d36405558fdad4bf5c5e7e555b232ff",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "f86abf31fa0df69c1371e59dcff664d43686332f27609ba9644251ce35daa5a4",
+          "2ff06df49f396c64c3e8658ae5c7dd3e833941427749a1e5fc1b22224380dc37"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "focused",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            640,
+            640,
+            640
+          ],
+          "authorized": true,
+          "committed": false,
+          "stages": [
+            0
+          ],
+          "stale": 1,
+          "outcome": "silent"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:f99d6500",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:UNCHANGED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3401,
+          3412,
+          3412,
+          3421,
+          3431,
+          3447
+        ],
+        "disk": "b78de3487d5e0d9a550ea49597b73e34e0a7e3388fe8ab3405189bc02dfd740d",
+        "serial_sha256": "0e07e4ae83a1ccd9357a64dbb589c02cc65a02868ae4a83ea8898943579a0d73",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "x86_64",
+          "reopened": true,
+          "committed": false,
+          "generation": 2,
+          "document_sha256": null
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "peer_build_count": 2,
+    "peer": "x86_64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "56b5f6f0d861ab01e5496a4faf2a6981dd082873da55c3c8bf73570a614fea18",
+      "phases": {
+        "build-a": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "dc992117d37c683d736ccf31adcd6f345ddb1d8b53130883054752f6cc9bfb80",
+          "elapsed_seconds": 7.92
+        },
+        "build-b": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "8fb7589813cede6bdbc82c4e5ff5a54b798523a17c5c8e0d577c647730d2bbc7",
+          "elapsed_seconds": 8.065
+        },
+        "peer-a": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "f816c3029ef7dfbd82f74892b4a25ebb54f83fbcc845dffad8d4fccfc9c628fa",
+          "elapsed_seconds": 7.848
+        },
+        "peer-b": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "b5060c6e4225374eb006be5daf16d51b9a90c518cec6ed1344ffc7c1db5174d4",
+          "elapsed_seconds": 8.051
+        },
+        "launch": {
+          "program_sha256": "9803d2c29f31fda5208bb76e55e92d699fa5e29ff34f4c69d2115b7aa8d68013",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 20.446
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "73e9d278769daa4d6383b69c18e4aa03f3e9a1fa7f26ae204844ec676d142731"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "arm64",
+    "scenario": "unpaired",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "build_count": 2,
+    "launch_sha256": "15f02740f985ccd748982d0941988e802e6f353484536256be0ca8ff5c061192",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:78c8a9b6",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=1",
+          "RAR-LINK:STAGE=2",
+          "RAR-LINK:STAGE=3",
+          "RAR-LINK:STAGE=4",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:FAILED=4",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          156,
+          3948,
+          3953,
+          3964,
+          3974,
+          4059,
+          4093,
+          4177,
+          4187,
+          4197,
+          4207,
+          4217,
+          4227,
+          4238,
+          4248,
+          4258,
+          4268,
+          4278,
+          4288,
+          4298,
+          4308,
+          4318,
+          16556,
+          16569
+        ],
+        "disk": "2b572406c8aa40cdf2ee5cea9bdc06fd63432975aee3e21aec3d10e6f373b828",
+        "serial_sha256": "a8ef93132ad5f4f1c434f5fceb9600204f6beefc2867529bb6c86cafb7be6417",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "7b123e12827e8b86da0a46f8afad934299385c79f7eed41dc601ae93cde49579"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "peak_kib": 316208,
+          "wire": {
+            "frames": [
+              11,
+              7
+            ],
+            "octets": [
+              2043,
+              1064
+            ],
+            "packets": [
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 5
+              },
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 1
+              }
+            ],
+            "lost": 0,
+            "duplicate": 0,
+            "recovered": 0,
+            "later": 0,
+            "withheld": [
+              0,
+              0
+            ],
+            "large": 0,
+            "sha256": "49a1cab2f0a5c8e903966e99bf1484d606b2874fede2eeba2d7c04136917fa80",
+            "authorized": true,
+            "fence": false,
+            "quiescent": true
+          },
+          "stages": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "stale": 0,
+          "outcome": "unpaired"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:7869238d",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:FAILED=11",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3899,
+          3916,
+          3919,
+          3930,
+          3939,
+          4007,
+          4062,
+          4079,
+          4108,
+          4139,
+          4149,
+          4159,
+          4169,
+          4179,
+          4189,
+          4199,
+          4209,
+          4219,
+          4229,
+          4239,
+          4249,
+          4259,
+          4269,
+          4279,
+          4289,
+          4415,
+          4429
+        ],
+        "disk": "c4cde6a0686044a0c58b5aa92f5a2ff566b07f5134b82b321eaf3936e15558eb",
+        "serial_sha256": "2515b710b5dda4054eb79637b5c89870bca716513856c8322239f0ba3b7b30ee",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "f86abf31fa0df69c1371e59dcff664d43686332f27609ba9644251ce35daa5a4",
+          "2ff06df49f396c64c3e8658ae5c7dd3e833941427749a1e5fc1b22224380dc37"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "focused",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            640,
+            640,
+            640
+          ],
+          "authorized": true,
+          "committed": false,
+          "stages": [
+            0,
+            5
+          ],
+          "stale": 1,
+          "outcome": "unpaired"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:cb3bd688",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:UNCHANGED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3566,
+          3577,
+          3586,
+          3596,
+          3606,
+          3623
+        ],
+        "disk": "c4cde6a0686044a0c58b5aa92f5a2ff566b07f5134b82b321eaf3936e15558eb",
+        "serial_sha256": "852a91747dc8a96a756f06c25b3263dde04dec61406c692f81f5e01887709fa1",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "x86_64",
+          "reopened": true,
+          "committed": false,
+          "generation": 2,
+          "document_sha256": null
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "peer_build_count": 2,
+    "peer": "x86_64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "90ec7de8e8774a0e5f93dd169813ba4b10e50d55bb130adf60731b9a6a9706dd",
+      "phases": {
+        "build-a": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "9c21db0a47db1eb490d02e251ad3a65c477ff8440837fafb55aecab6a87246fe",
+          "elapsed_seconds": 7.947
+        },
+        "build-b": {
+          "program_sha256": "ea02e0948891dde55677b6112655b65fe3807b616511d10c892f5cb9fea906fc",
+          "log_sha256": "f6eeb9b66db060815e37169ca8c004655a7cf07ce1a469caec900be9b0f6dc19",
+          "elapsed_seconds": 8.217
+        },
+        "peer-a": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "bc50d546e4fd54fcc221b6f48472714be90886456baccdf537dec53d8a8815e6",
+          "elapsed_seconds": 8.491
+        },
+        "peer-b": {
+          "program_sha256": "c1735d38200c19fa769929cc8ddaea06f58cfead1d7dec480f1810f28137455a",
+          "log_sha256": "aca5fa866fa612d915684e6a8fe7467e9e4f2a031bb114b66345444a44be7f04",
+          "elapsed_seconds": 8.296
+        },
+        "launch": {
+          "program_sha256": "7e0433a8c8c385c8c423da115279b05faffdc1e04630cf1aa701ec7409becb76",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 21.72
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "27274cf1d26f21e1932426743f9a033ad065fb7a5bcd96a8d780a4c3ef178f12"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "x86_64",
+    "scenario": "decline",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "build_count": 2,
+    "launch_sha256": "fc1f79322d858c5c9b63d5f2d61e919c3e0a78d050fb15be551041d8944f3cd8",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:0b68ea77",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=1",
+          "RAR-LINK:STAGE=2",
+          "RAR-LINK:STAGE=3",
+          "RAR-LINK:STAGE=4",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LINK:STAGE=8",
+          "RAR-LINK:STAGE=9",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:CANCELLED",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3388,
+          3399,
+          3408,
+          3418,
+          3428,
+          3474,
+          3517,
+          3640,
+          3648,
+          3658,
+          3668,
+          3678,
+          3688,
+          3698,
+          3708,
+          3718,
+          3728,
+          3738,
+          3748,
+          3758,
+          3768,
+          3778,
+          6080,
+          6088
+        ],
+        "disk": "69a35d25010bb6a455f5682c1a8be69f8f045b1a449d2c214f5a24a9dd553e1d",
+        "serial_sha256": "671f8f7de897aecb02d11c09b869b885799d25e01a6b2ce8ed7913a1b9f9d2b1",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "7831a099e386e502fd616897f05f2822bd14bb832294cef9e785242d428545c1"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "peak_kib": 319784,
+          "wire": {
+            "frames": [
+              12,
+              13
+            ],
+            "octets": [
+              1648,
+              1700
+            ],
+            "packets": [
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 6
+              },
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 7
+              }
+            ],
+            "lost": 0,
+            "duplicate": 0,
+            "recovered": 0,
+            "later": 0,
+            "withheld": [
+              0,
+              0
+            ],
+            "large": 0,
+            "sha256": "7728384bbc2f783f924083f42dbb729185741435d22211deaeb77bda7a75139d",
+            "authorized": true,
+            "fence": false,
+            "quiescent": true
+          },
+          "stages": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "stale": 0,
+          "outcome": "decline"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:14c4657d",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LAB:OFFER",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:DECLINE",
+          "RAR-LINK:STAGE=8",
+          "RAR-LINK:STAGE=9",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:CANCELLED",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          90,
+          3393,
+          3393,
+          3399,
+          3409,
+          3446,
+          3495,
+          3516,
+          3556,
+          3632,
+          3642,
+          3652,
+          3662,
+          3672,
+          3682,
+          3692,
+          3702,
+          3712,
+          3722,
+          3732,
+          3742,
+          3752,
+          3762,
+          3772,
+          3782,
+          3930,
+          3950,
+          3984,
+          4010,
+          6091,
+          6097
+        ],
+        "disk": "b32cf59f9cf7c43a7f773a3af716ed6996279de81e8bb59dd8d022bb1b75bf24",
+        "serial_sha256": "e3e1c33c32cddcedbdc8522314122e472dd1facaadb75d7e01d64ecd67bda436",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "f86abf31fa0df69c1371e59dcff664d43686332f27609ba9644251ce35daa5a4",
+          "989f13acfe6e715d9c1d16dc9d90028d75c5a2e6db4cc95fc2084a2c4e1462c8",
+          "44f1fdaf1ee44cbfe1714f158ac3129d918b38671542d8325f9aae6fe12dc349",
+          "d824ec1ecb850d843db505d35f15dc1e08c36e7ab037f4de1c48086b1ef5af78",
+          "7831a099e386e502fd616897f05f2822bd14bb832294cef9e785242d428545c1"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "focused",
+            "proposal",
+            "pointer",
+            "compact",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            640,
+            640,
+            640,
+            640,
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "stages": [
+            0,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "stale": 2,
+          "outcome": "decline"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:e237ead3",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:UNCHANGED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          138,
+          149,
+          149,
+          158,
+          168,
+          184
+        ],
+        "disk": "b32cf59f9cf7c43a7f773a3af716ed6996279de81e8bb59dd8d022bb1b75bf24",
+        "serial_sha256": "aff731c6c9b00a4f1d75c91812a1132bf735637868ca221a67cc78d9ef9bc902",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "arm64",
+          "reopened": true,
+          "committed": false,
+          "generation": 2,
+          "document_sha256": null
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "peer_build_count": 2,
+    "peer": "arm64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "f1c991b489ccce962fc24bff43c1b605c1ff6d1e35eb68307c5be25f6a8ccd93",
+      "phases": {
+        "build-a": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "a42441e7cb33b886e7811a10ef5345786d5c9270c10b070fadb5febf76a2bd8b",
+          "elapsed_seconds": 8.617
+        },
+        "build-b": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "c9f849ca3a2c8dbf456cfae4367c85361a54bf8fbe15b364870fcbee1976fd11",
+          "elapsed_seconds": 9.108
+        },
+        "peer-a": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "7ef54cb79664b62f5e9d033e09bf0d661414fd73d2500a4bf63c80a219617534",
+          "elapsed_seconds": 8.286
+        },
+        "peer-b": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "7676aa3a931d986a6f0e316f55c0eec0ccf101ae61da8ae3a07eef66e0b871bd",
+          "elapsed_seconds": 8.937
+        },
+        "launch": {
+          "program_sha256": "9b46a98a52ce0e5cbaf7f4c9f6856226fda498b176628d44634106f76ec2e710",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 7.076
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "042377a1becf8d995cf6c4f9489de96e742b2fef36ddb75f97e1c80264c1d266"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "x86_64",
+    "scenario": "localtimeout",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "build_count": 2,
+    "launch_sha256": "ee81c66da2de374bd921bbaf8ddf5885a83100348f8ae3e97ed449fd1eebbd5c",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:fd304f12",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:INTERRUPTED",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3691,
+          3703,
+          3711,
+          3721,
+          3731,
+          3791,
+          9767,
+          9791
+        ],
+        "disk": "3bdfa040b47ee067fafb473be8090b9801c05f20b7e8a8064a44c65f3e9b3baf",
+        "serial_sha256": "d28b09f4a33cfb8aa206bc5fdc33d5d30dd4cc3dda2149b784726fe35d3b1e1d",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "fe7c266e2eb2e0b266e4540de4eefc91ea52ce50e8e349338947a2aa81f45f55"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": false,
+          "committed": false,
+          "peak_kib": 307440,
+          "wire": {
+            "frames": [
+              0,
+              0
+            ],
+            "octets": [
+              0,
+              0
+            ],
+            "packets": [
+              {
+                "arp": 0,
+                "dhcp": 0,
+                "echo": 0,
+                "dns": 0,
+                "tcp": 0
+              },
+              {
+                "arp": 0,
+                "dhcp": 0,
+                "echo": 0,
+                "dns": 0,
+                "tcp": 0
+              }
+            ],
+            "lost": 0,
+            "duplicate": 0,
+            "recovered": 0,
+            "later": 0,
+            "withheld": [
+              0,
+              0
+            ],
+            "large": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "authorized": false,
+            "fence": false,
+            "quiescent": true
+          },
+          "stages": [],
+          "stale": 0,
+          "outcome": "localtimeout"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:c8757a8d",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:INTERRUPTED",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          97,
+          3702,
+          3707,
+          3717,
+          3726,
+          3766,
+          9829,
+          9850
+        ],
+        "disk": "8f324082195b558db8b0313509fd7ee9fb3d96ced3559dd33e00cd35b02b9904",
+        "serial_sha256": "7a90d9f88de60c8ec920783fd83082e360cb18e3d7aec7bdebf9d0ca22345b56",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "fe7c266e2eb2e0b266e4540de4eefc91ea52ce50e8e349338947a2aa81f45f55"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": false,
+          "committed": false,
+          "stages": [],
+          "stale": 0,
+          "outcome": "localtimeout"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:154becce",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:UNCHANGED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          143,
+          155,
+          164,
+          174,
+          184,
+          211
+        ],
+        "disk": "8f324082195b558db8b0313509fd7ee9fb3d96ced3559dd33e00cd35b02b9904",
+        "serial_sha256": "7b3f486965adbd53c3f6ce0767dea381d86df88ba0a4779b15655dc14c382cdb",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "arm64",
+          "reopened": true,
+          "committed": false,
+          "generation": 2,
+          "document_sha256": null
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "peer_build_count": 2,
+    "peer": "arm64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "e257508258a26d5cc85089bccdd439075d9d663715c54302bf6539947510f12e",
+      "phases": {
+        "build-a": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "940b5da4667d01f72966bdaff607da0940b5d16f815ad21a2ec015dbd8435c58",
+          "elapsed_seconds": 8.31
+        },
+        "build-b": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "3f125d2a022e1292c79c195fb6b490823f1c4dbfb41182c6e5b2d297d684e4e0",
+          "elapsed_seconds": 9.186
+        },
+        "peer-a": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "84472b1cf71de8cb2749a3894cadd26eedd16a56e6938339b13d86fdd1847437",
+          "elapsed_seconds": 8.707
+        },
+        "peer-b": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "238f8ba0f4d3318a1b2abf55d4ddd8e673e4f360e0f57c16f30da045dd477a56",
+          "elapsed_seconds": 8.171
+        },
+        "launch": {
+          "program_sha256": "9aa3b018e2c81d48b313d9c0a31ec7b96119df4a3fccf13c0e04e0e17107477f",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 10.752
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "814efdc7f5eccc794c691c84bdee24c6fdc9897c0351ff2e3c904b11d3109b91"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "x86_64",
+    "scenario": "lostreceipt",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "build_count": 2,
+    "launch_sha256": "24d5f4396e4c61c076902f99c21bbb2258738968f910dd722da6f4fa6525c411",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:60a27b33",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=1",
+          "RAR-LINK:STAGE=2",
+          "RAR-LINK:STAGE=3",
+          "RAR-LINK:STAGE=4",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:UNCERTAIN",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3442,
+          3450,
+          3457,
+          3467,
+          3477,
+          3543,
+          3561,
+          3657,
+          3667,
+          3676,
+          3686,
+          3696,
+          3706,
+          3716,
+          3726,
+          3736,
+          3746,
+          3756,
+          3766,
+          3776,
+          3786,
+          3796,
+          21109,
+          21127
+        ],
+        "disk": "8937ea5cea2ac506a71cc402e054e7df7239078479efd75e3873dc104c3fe8cd",
+        "serial_sha256": "a6d8e9061221605675c257dc081fee54c738eea325057aa4825b65f194e7aea0",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "4e160fc5aad88f79e1e9c575b1eaae9c62b830231a807e3e89547de8e43ce08a"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "peak_kib": 320484,
+          "wire": {
+            "frames": [
+              31,
+              27
+            ],
+            "octets": [
+              18831,
+              3557
+            ],
+            "packets": [
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 25
+              },
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 21
+              }
+            ],
+            "lost": 1,
+            "duplicate": 1,
+            "recovered": 1,
+            "later": 2,
+            "withheld": [
+              0,
+              10
+            ],
+            "large": 11,
+            "sha256": "bdb18e37705298fad80cb23e04edd1613cb8792f50bb98eb088e7ef2efc96917",
+            "authorized": true,
+            "fence": true,
+            "quiescent": true
+          },
+          "stages": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "stale": 0,
+          "outcome": "lostreceipt"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:24eee7ce",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LAB:OFFER",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ACCEPT",
+          "RAR-LINK:COMMITTED",
+          "RAR-LAB:FENCE",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:UNCERTAIN",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          86,
+          3454,
+          3459,
+          3469,
+          3479,
+          3529,
+          3576,
+          3591,
+          3624,
+          3654,
+          3664,
+          3674,
+          3684,
+          3694,
+          3704,
+          3714,
+          3724,
+          3734,
+          3744,
+          3754,
+          3764,
+          3774,
+          3784,
+          3794,
+          3805,
+          3971,
+          3986,
+          4021,
+          4052,
+          5139,
+          21367,
+          21373
+        ],
+        "disk": "d7a9a8f760aac3142fc83ee17a28bf68c2fcbb246e6976a93bea5e0aa660b0fa",
+        "serial_sha256": "d1e1df5d4810925f40357101f1cd8c92b232f56874d55b53aeda7b53818fe9b3",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "f86abf31fa0df69c1371e59dcff664d43686332f27609ba9644251ce35daa5a4",
+          "989f13acfe6e715d9c1d16dc9d90028d75c5a2e6db4cc95fc2084a2c4e1462c8",
+          "44f1fdaf1ee44cbfe1714f158ac3129d918b38671542d8325f9aae6fe12dc349",
+          "d824ec1ecb850d843db505d35f15dc1e08c36e7ab037f4de1c48086b1ef5af78",
+          "0f0df711f1728056675f1a2d3499c5863b0d0ce90c322e956de68dcd7b8e918a"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "focused",
+            "proposal",
+            "pointer",
+            "compact",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            640,
+            640,
+            640,
+            640,
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": true,
+          "stages": [
+            0,
+            5,
+            6,
+            7
+          ],
+          "stale": 2,
+          "outcome": "lostreceipt"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:5d3dcaa6",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:FILE=11880,868ec78acdaa361a47c23f8df054266f9e7cee3fe9ad96740ea7388fa8260d62",
+          "RAR-LINK:REOPENED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          103,
+          105,
+          105,
+          113,
+          114,
+          125
+        ],
+        "disk": "d7a9a8f760aac3142fc83ee17a28bf68c2fcbb246e6976a93bea5e0aa660b0fa",
+        "serial_sha256": "6afdf7ea623e89d213ffc1dce1d99fec07dfe290a11bbbc5f115e2c2d799fcfa",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "arm64",
+          "reopened": true,
+          "committed": true,
+          "generation": 3,
+          "document_sha256": "868ec78acdaa361a47c23f8df054266f9e7cee3fe9ad96740ea7388fa8260d62"
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "peer_build_count": 2,
+    "peer": "arm64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "d4602c0f01837e75f03f110b1bc90e75c3e209ac486411d75ebc89719dc516a8",
+      "phases": {
+        "build-a": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "028792c05ec5f3060c381a1490c24192c4ce520beda4fc8f811a03d02c45f564",
+          "elapsed_seconds": 8.213
+        },
+        "build-b": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "7dd5e4c33f3fb739bdae5c9a95b2ef92e4b7d3c9f53d56448b96c32e4fc9798b",
+          "elapsed_seconds": 7.869
+        },
+        "peer-a": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "c56ca63720442e49331927327ba593ace11868e7a6d5a05f1b51639ff3bf77ae",
+          "elapsed_seconds": 8.188
+        },
+        "peer-b": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "ffcc13feb30081d84ffb670db8e972f2394c373d8d636714c5450f44fc1a7562",
+          "elapsed_seconds": 8.0
+        },
+        "launch": {
+          "program_sha256": "d64fc5981ed062cc1b8b22cb42e78f390a2cd80dfcbcc2cfa3fc518f506f31a8",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 22.052
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "d316896b631d27aae1e533bf0d7ef633b35f657061fee6dbd05c702f7b2c9a34"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "x86_64",
+    "scenario": "offertimeout",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "build_count": 2,
+    "launch_sha256": "7385627878416fa60c68cc2eb848084f88f2b5f5fe44d82870683bc0745152f3",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:57106e8c",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=1",
+          "RAR-LINK:STAGE=2",
+          "RAR-LINK:STAGE=3",
+          "RAR-LINK:STAGE=4",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:FAILED=4",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3518,
+          3531,
+          3538,
+          3548,
+          3558,
+          3605,
+          3627,
+          3718,
+          3728,
+          3738,
+          3748,
+          3758,
+          3768,
+          3778,
+          3788,
+          3798,
+          3808,
+          3818,
+          3828,
+          3838,
+          3848,
+          3858,
+          15899,
+          15918
+        ],
+        "disk": "572521efc5ff7d68a9b499c47bd266c852af1b257b4557567b855769e9256fe7",
+        "serial_sha256": "ab79c023beddcc59736cb3279386ba26942d6563cc5dbd306476f6b0587a458d",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "7b123e12827e8b86da0a46f8afad934299385c79f7eed41dc601ae93cde49579"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "peak_kib": 320876,
+          "wire": {
+            "frames": [
+              9,
+              9
+            ],
+            "octets": [
+              1450,
+              1382
+            ],
+            "packets": [
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 3
+              },
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 3
+              }
+            ],
+            "lost": 0,
+            "duplicate": 0,
+            "recovered": 0,
+            "later": 0,
+            "withheld": [
+              0,
+              0
+            ],
+            "large": 0,
+            "sha256": "ae742dcc57ac8c0511968a60f50aaf514ff30b15e00805677880027c6745f511",
+            "authorized": true,
+            "fence": false,
+            "quiescent": true
+          },
+          "stages": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "stale": 0,
+          "outcome": "offertimeout"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:6274f09b",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LAB:OFFER",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:INTERRUPTED",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          77,
+          3530,
+          3536,
+          3546,
+          3556,
+          3596,
+          3634,
+          3647,
+          3680,
+          3715,
+          3721,
+          3731,
+          3741,
+          3751,
+          3761,
+          3772,
+          3781,
+          3792,
+          3802,
+          3812,
+          3822,
+          3832,
+          3842,
+          3852,
+          3862,
+          4001,
+          10079,
+          10109
+        ],
+        "disk": "38e6ef26d4d354e0b44f5587a5c0e90f2821c3b66709891ea5c100869f3c98e7",
+        "serial_sha256": "604a1d55e4a66453a5f897487264dd4aa079e37cd4f400591f1af0120def4957",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "f86abf31fa0df69c1371e59dcff664d43686332f27609ba9644251ce35daa5a4",
+          "989f13acfe6e715d9c1d16dc9d90028d75c5a2e6db4cc95fc2084a2c4e1462c8",
+          "2ff06df49f396c64c3e8658ae5c7dd3e833941427749a1e5fc1b22224380dc37"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "focused",
+            "proposal",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            640,
+            640,
+            640,
+            640
+          ],
+          "authorized": true,
+          "committed": false,
+          "stages": [
+            0,
+            5,
+            6,
+            7
+          ],
+          "stale": 1,
+          "outcome": "offertimeout"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:18713501",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:UNCHANGED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          157,
+          158,
+          159,
+          167,
+          167,
+          186
+        ],
+        "disk": "38e6ef26d4d354e0b44f5587a5c0e90f2821c3b66709891ea5c100869f3c98e7",
+        "serial_sha256": "b29760c1070796ab7794200138fbf65f01190d68956e4754c32a1e105f186d7e",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "arm64",
+          "reopened": true,
+          "committed": false,
+          "generation": 2,
+          "document_sha256": null
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "peer_build_count": 2,
+    "peer": "arm64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "6c77de64d083e9a58a5fc878c58c616b95500235dda22590aa53e04447957b29",
+      "phases": {
+        "build-a": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "bd477e3a76ca77464bb687e8f5b8af524e4c6df1e9b125e69753f402f21b7805",
+          "elapsed_seconds": 8.376
+        },
+        "build-b": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "eca674610a0c3dd9064dfdcff89790e45b2d5aef9fb591f85fd7d3d5eb339289",
+          "elapsed_seconds": 8.294
+        },
+        "peer-a": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "b6a35d6da3680a56a007a3dfc63083afb8e1edbdc41b1ab3362dec235e16bea0",
+          "elapsed_seconds": 7.858
+        },
+        "peer-b": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "e3a7be759601fa3b3e6a936da45f12d7bd642a67f313805db2954506925b2cb9",
+          "elapsed_seconds": 7.959
+        },
+        "launch": {
+          "program_sha256": "0b939f85d870c8e605cc7f6ca096a86de17566b718cf1cca43c34bfe668073f6",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 16.813
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "fc0c3d4d7d5b9bd7a2a799bc5e9b850f88f1e56e9f191c71d93823786d9b086a"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "x86_64",
+    "scenario": "offline",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "build_count": 2,
+    "launch_sha256": "5cbd3df6841029f2377e260f3be2df6d19eea41bf9e3b5319848592a745cdc88",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:dc6547ab",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:OFFLINE",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3667,
+          3681,
+          3687,
+          3697,
+          3707,
+          3756,
+          3811,
+          3817
+        ],
+        "disk": "235a115126e4d5eaf603bf06c442d66b57be230641e4d1aa21db66ffbcc56462",
+        "serial_sha256": "030992bb20a706b7958fed30e7a2014938d1702652f79a4f8ff42689d8287ec4",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "fe7c266e2eb2e0b266e4540de4eefc91ea52ce50e8e349338947a2aa81f45f55"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": false,
+          "committed": false,
+          "peak_kib": 310400,
+          "wire": {
+            "frames": [
+              0,
+              0
+            ],
+            "octets": [
+              0,
+              0
+            ],
+            "packets": [
+              {
+                "arp": 0,
+                "dhcp": 0,
+                "echo": 0,
+                "dns": 0,
+                "tcp": 0
+              },
+              {
+                "arp": 0,
+                "dhcp": 0,
+                "echo": 0,
+                "dns": 0,
+                "tcp": 0
+              }
+            ],
+            "lost": 0,
+            "duplicate": 0,
+            "recovered": 0,
+            "later": 0,
+            "withheld": [
+              0,
+              0
+            ],
+            "large": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "authorized": false,
+            "fence": false,
+            "quiescent": true
+          },
+          "stages": [],
+          "stale": 0,
+          "outcome": "offline"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:0119e973",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:OFFLINE",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          76,
+          3685,
+          3689,
+          3699,
+          3709,
+          3748,
+          3787,
+          3818,
+          3875,
+          3895
+        ],
+        "disk": "704713f0b8dd4ce4052a9ca6fff9f522dda870a7de7ae94f857d798006be8c04",
+        "serial_sha256": "07b0e93416c120f87bb9ebb60e4964a8515fe99a13e0484457764dc12bd33111",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "ad7d34d2d81fea898c616320a5a4d18ad60577062ed600aecbd0148148229240"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            640,
+            640
+          ],
+          "authorized": false,
+          "committed": false,
+          "stages": [],
+          "stale": 1,
+          "outcome": "offline"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:665e7b12",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:UNCHANGED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          86,
+          88,
+          88,
+          96,
+          106,
+          126
+        ],
+        "disk": "704713f0b8dd4ce4052a9ca6fff9f522dda870a7de7ae94f857d798006be8c04",
+        "serial_sha256": "688ac2a7f13431cd23f1e67a0b5951f931aa7b99f83265479e016082124f5e59",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "arm64",
+          "reopened": true,
+          "committed": false,
+          "generation": 2,
+          "document_sha256": null
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "peer_build_count": 2,
+    "peer": "arm64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "2744cfba670d72a2d4e289623b5c2e0127baf3f245534221859dcfde9737b9f4",
+      "phases": {
+        "build-a": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "5d13a21f97d70d9beeb3d10c0271d916d226330bbc2990ab5fb47a72a0e370d3",
+          "elapsed_seconds": 7.907
+        },
+        "build-b": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "3736fefb19e2af1fb74efb6339f6d19c41c709e5256204a08c3cf89e1fe062a6",
+          "elapsed_seconds": 8.066
+        },
+        "peer-a": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "014fa7e48101d7c7b6f50802d4416b363cec2ab2041cf9824ca4b30d0d006d09",
+          "elapsed_seconds": 8.194
+        },
+        "peer-b": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "65a1e4e8ea3a91201be4035ec034a376b6ee5cc3353541d23a28ba49013194d4",
+          "elapsed_seconds": 8.192
+        },
+        "launch": {
+          "program_sha256": "12493589c51f06dffb105cb8ee54f8c07b62d29e51068c172856b8b1aabf6ff4",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 4.606
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "99cfc4aa6eb611897e6fb53af4d02f1d8f8c8d6b66a1d22e6beca7884ca4e6c9"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "x86_64",
+    "scenario": "pair",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "build_count": 2,
+    "launch_sha256": "e9b09d26151802a2ac9891dc6871baae161eac0f2b821e260fda386417d9593f",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:c829b08d",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=1",
+          "RAR-LINK:STAGE=2",
+          "RAR-LINK:STAGE=3",
+          "RAR-LINK:STAGE=4",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LINK:STAGE=8",
+          "RAR-LINK:STAGE=9",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:RECEIPT=c61ddd9c,336,29,21,0,7,1,0,0",
+          "RAR-LINK:FILE=11880,6321292c0100a380f29630ba508c73ae2a9fb9b7808e0f23c76ad5d07a705fb0",
+          "RAR-LAB:SHARED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3877,
+          3884,
+          3892,
+          3902,
+          3913,
+          3968,
+          3988,
+          4102,
+          4112,
+          4122,
+          4132,
+          4142,
+          4152,
+          4162,
+          4172,
+          4182,
+          4192,
+          4202,
+          4212,
+          4222,
+          4232,
+          4242,
+          7638,
+          7666
+        ],
+        "disk": "89f5e2230990f0049c259675bf2f72b067fd08ab945cc6b145da13bf4ce651cd",
+        "serial_sha256": "2ba4c2bf9b20a564ee2bc757e703a3babee82eeadf60dfb402b0bbba9d62daa6",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "f099cb0b7afc6f949c69df8994620e62960f0923d649082c3013a6774c85c0d6"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "notice"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "peak_kib": 323072,
+          "wire": {
+            "frames": [
+              29,
+              21
+            ],
+            "octets": [
+              15757,
+              2381
+            ],
+            "packets": [
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 23
+              },
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 15
+              }
+            ],
+            "lost": 1,
+            "duplicate": 1,
+            "recovered": 1,
+            "later": 2,
+            "withheld": [
+              0,
+              0
+            ],
+            "large": 11,
+            "sha256": "afdc0ab121b1e588aa4e1d2f45fd02ade60aaaf901042c6299c70b68aafec6b4",
+            "authorized": true,
+            "fence": true,
+            "quiescent": true
+          },
+          "elapsed_ticks": 336,
+          "tx": 29,
+          "rx": 21,
+          "discarded": 0,
+          "records": 7,
+          "retries": 1,
+          "out_of_order": 0,
+          "duplicates": 0,
+          "document_sha256": "6321292c0100a380f29630ba508c73ae2a9fb9b7808e0f23c76ad5d07a705fb0",
+          "stages": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "stale": 0,
+          "outcome": "pair"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:c61ddd9c",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:STAGE=7",
+          "RAR-LAB:OFFER",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ACCEPT",
+          "RAR-LINK:COMMITTED",
+          "RAR-LAB:FENCE",
+          "RAR-LINK:STAGE=8",
+          "RAR-LINK:STAGE=9",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:RECEIPT=c61ddd9c,333,21,29,0,9,0,5,0",
+          "RAR-LINK:FILE=11880,6321292c0100a380f29630ba508c73ae2a9fb9b7808e0f23c76ad5d07a705fb0",
+          "RAR-LAB:SHARED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          93,
+          3885,
+          3886,
+          3890,
+          3901,
+          3950,
+          4004,
+          4023,
+          4057,
+          4097,
+          4104,
+          4114,
+          4124,
+          4134,
+          4144,
+          4154,
+          4164,
+          4174,
+          4184,
+          4195,
+          4204,
+          4215,
+          4225,
+          4235,
+          4245,
+          4383,
+          4397,
+          4432,
+          4459,
+          5568,
+          7659,
+          7673
+        ],
+        "disk": "95170948983be370b20346914655910c58f0b8bcb2053a6cf02bf357411dfba9",
+        "serial_sha256": "7ef5713744d8bbcd06df5202884a0059b32524636556a1cbf2b8054adeee4657",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "f86abf31fa0df69c1371e59dcff664d43686332f27609ba9644251ce35daa5a4",
+          "989f13acfe6e715d9c1d16dc9d90028d75c5a2e6db4cc95fc2084a2c4e1462c8",
+          "44f1fdaf1ee44cbfe1714f158ac3129d918b38671542d8325f9aae6fe12dc349",
+          "d824ec1ecb850d843db505d35f15dc1e08c36e7ab037f4de1c48086b1ef5af78",
+          "f74d7bfe15dd18b7da6332ca67999eebc61384a11545b2790cdad0313bb5d3a7"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "focused",
+            "proposal",
+            "pointer",
+            "compact",
+            "notice"
+          ],
+          "widths": [
+            320,
+            640,
+            640,
+            640,
+            640,
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": true,
+          "elapsed_ticks": 333,
+          "tx": 21,
+          "rx": 29,
+          "discarded": 0,
+          "records": 9,
+          "retries": 0,
+          "out_of_order": 5,
+          "duplicates": 0,
+          "document_sha256": "6321292c0100a380f29630ba508c73ae2a9fb9b7808e0f23c76ad5d07a705fb0",
+          "stages": [
+            0,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "stale": 2,
+          "outcome": "pair"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:b8b71a16",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:FILE=11880,6321292c0100a380f29630ba508c73ae2a9fb9b7808e0f23c76ad5d07a705fb0",
+          "RAR-LINK:REOPENED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          91,
+          93,
+          93,
+          102,
+          112,
+          134
+        ],
+        "disk": "95170948983be370b20346914655910c58f0b8bcb2053a6cf02bf357411dfba9",
+        "serial_sha256": "a9075ac9c3631b7d88a81e41d01d14a8607c510f3132ec1c21099feaa0025476",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "arm64",
+          "reopened": true,
+          "committed": true,
+          "generation": 3,
+          "document_sha256": "6321292c0100a380f29630ba508c73ae2a9fb9b7808e0f23c76ad5d07a705fb0"
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "peer_build_count": 2,
+    "peer": "arm64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "fc7f1b816841022bc57564e1b7a963b37eb9f67b15ec56f348cf86e6d6bb8f14",
+      "phases": {
+        "build-a": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "ec690853c4da3578a392a258b0959f6a086dedb63bd8777bb56b493fb6633a22",
+          "elapsed_seconds": 8.459
+        },
+        "build-b": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "cd462c285b916632af848fbdeedd3e78c45bff79ae63c408e9aaaa0d67d79af2",
+          "elapsed_seconds": 7.978
+        },
+        "peer-a": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "2cfbc310014ae0827ba75651795d44204767d75391e46df37f70882269a016fd",
+          "elapsed_seconds": 8.624
+        },
+        "peer-b": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "1d18e2a295c371522a948357efafa4032d2ba0d9bf044a91e82809fb0c67cd2c",
+          "elapsed_seconds": 8.193
+        },
+        "launch": {
+          "program_sha256": "fa263681f0e68e2951b27946d64d777d73e4a00c49b083af574710c50c1395e3",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 8.635
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "af904736a0bbf0d3c566b5a8485148077df3c7c2c06eae64215ea5de073595cb"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "x86_64",
+    "scenario": "silent",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "build_count": 2,
+    "launch_sha256": "689e00b90b22790f059e1627b742da0b12ea426db5226aefdb71605cd12e390a",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:b53e6353",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:FAILED=4",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3374,
+          3387,
+          3394,
+          3404,
+          3414,
+          3470,
+          3484,
+          3594,
+          3604,
+          3614,
+          3624,
+          3634,
+          3644,
+          3654,
+          3664,
+          3674,
+          3684,
+          3694,
+          3704,
+          3714,
+          3725,
+          3736,
+          15759,
+          15768
+        ],
+        "disk": "bce8f2e96c3d3b508664192cd544c198d51fd8cdad0610c9ac6cbe6f2236903e",
+        "serial_sha256": "60918908005e6504a2976bde1d48e5b23c2af248af1ea6d117a450d30de20063",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "7b123e12827e8b86da0a46f8afad934299385c79f7eed41dc601ae93cde49579"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "peak_kib": 315884,
+          "wire": {
+            "frames": [
+              4,
+              0
+            ],
+            "octets": [
+              1368,
+              0
+            ],
+            "packets": [
+              {
+                "arp": 0,
+                "dhcp": 4,
+                "echo": 0,
+                "dns": 0,
+                "tcp": 0
+              },
+              {
+                "arp": 0,
+                "dhcp": 0,
+                "echo": 0,
+                "dns": 0,
+                "tcp": 0
+              }
+            ],
+            "lost": 0,
+            "duplicate": 0,
+            "recovered": 0,
+            "later": 0,
+            "withheld": [
+              4,
+              0
+            ],
+            "large": 0,
+            "sha256": "bfe3fd3b21f12ad3f2532465fe6d35a42b96917c0f60a3c0cd2469bf753b9bab",
+            "authorized": true,
+            "fence": false,
+            "quiescent": true
+          },
+          "stages": [
+            0
+          ],
+          "stale": 0,
+          "outcome": "silent"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:9ba4cc12",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:FAILED=4",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          134,
+          3385,
+          3391,
+          3401,
+          3411,
+          3454,
+          3500,
+          3514,
+          3549,
+          3588,
+          3594,
+          3604,
+          3614,
+          3624,
+          3634,
+          3644,
+          3655,
+          3665,
+          3675,
+          3685,
+          3695,
+          3705,
+          3715,
+          3726,
+          3737,
+          15932,
+          15948
+        ],
+        "disk": "a2fe6ab164af4b50399d278ab193188cce179c2a2e39c51f154475024d7f9202",
+        "serial_sha256": "a3986cbc3569cd0262a8ef0aa76102e27b106f034f30b796d1c01b66fb1bfc08",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "f86abf31fa0df69c1371e59dcff664d43686332f27609ba9644251ce35daa5a4",
+          "2ff06df49f396c64c3e8658ae5c7dd3e833941427749a1e5fc1b22224380dc37"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "focused",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            640,
+            640,
+            640
+          ],
+          "authorized": true,
+          "committed": false,
+          "stages": [
+            0
+          ],
+          "stale": 1,
+          "outcome": "silent"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:54c0a5bf",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:UNCHANGED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          85,
+          87,
+          87,
+          96,
+          96,
+          114
+        ],
+        "disk": "a2fe6ab164af4b50399d278ab193188cce179c2a2e39c51f154475024d7f9202",
+        "serial_sha256": "547928554d2536d34affa01e31e8af1519bcde00d878137c29ba2201d7deae10",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "arm64",
+          "reopened": true,
+          "committed": false,
+          "generation": 2,
+          "document_sha256": null
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "peer_build_count": 2,
+    "peer": "arm64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "edebcb82a1fa1724952ac24bbcccfda98f0cb367d2d38a32f247a922e5d6af17",
+      "phases": {
+        "build-a": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "1eed7381a2dced3a84373fa5615d730527698ff3604597d52d07fe0908a23f26",
+          "elapsed_seconds": 8.747
+        },
+        "build-b": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "29787c78472a823ccc9736c4d3634d0c85e81392e093510b62bc0048b5132a2a",
+          "elapsed_seconds": 8.429
+        },
+        "peer-a": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "373fed2df96cda30febe2a85ece0b021737f985993959b979e43174ea0f45922",
+          "elapsed_seconds": 8.845
+        },
+        "peer-b": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "59c5e7b2040f996f12b49c82e2e05ab1a5608f2cebab26bedc4b3d300d815942",
+          "elapsed_seconds": 8.228
+        },
+        "launch": {
+          "program_sha256": "d55319ea1862403c5867fc98421a2f98390056e05d7fbe1efcdb71e5490a21d2",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 17.073
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "a43ca42ad9e16e94e8ec669846d24f3f85af540794e7ff5b4f084345b25b3e99"
+    }
+  },
+  {
+    "source": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "controller": "53c57d6444c3de913a9e0c2bc30f98ba68fef8a7",
+    "arch": "x86_64",
+    "scenario": "unpaired",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "5f5878f516e1a4ecce8e8a3da51bd80a18cd0d131610c30eb927f59ea7c0f04c",
+    "build_count": 2,
+    "launch_sha256": "651c797afa8b1cf94f46451d7740fd03da9078be1f67f56d4c520d2253ed4ed0",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:bf364074",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=1",
+          "RAR-LINK:STAGE=2",
+          "RAR-LINK:STAGE=3",
+          "RAR-LINK:STAGE=4",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:STAGE=6",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:FAILED=4",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3595,
+          3607,
+          3616,
+          3625,
+          3635,
+          3687,
+          3720,
+          3826,
+          3835,
+          3845,
+          3855,
+          3865,
+          3875,
+          3885,
+          3896,
+          3905,
+          3915,
+          3925,
+          3935,
+          3945,
+          3955,
+          3965,
+          16033,
+          16046
+        ],
+        "disk": "c2f532ab1e3510eb798d4b3b89ca8230a52bed08072b0545c7ed8716ddab0348",
+        "serial_sha256": "18ea274e60eea602e6e9f50c6bc11f0b3780a3a87a80e43783627bc04e64d0d9",
+        "status": 0,
+        "frames": [
+          "2bb04bb6a4f83d7e5b9fa34a2eb3b34888ec9b059a95ed0268e3ec89c9ed0d66",
+          "7b123e12827e8b86da0a46f8afad934299385c79f7eed41dc601ae93cde49579"
+        ],
+        "connection": {
+          "arch": "x86_64",
+          "compared": true,
+          "role": 1,
+          "captures": [
+            "send",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            320
+          ],
+          "authorized": true,
+          "committed": false,
+          "peak_kib": 318100,
+          "wire": {
+            "frames": [
+              11,
+              7
+            ],
+            "octets": [
+              2043,
+              1064
+            ],
+            "packets": [
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 5
+              },
+              {
+                "arp": 1,
+                "dhcp": 2,
+                "echo": 1,
+                "dns": 2,
+                "tcp": 1
+              }
+            ],
+            "lost": 0,
+            "duplicate": 0,
+            "recovered": 0,
+            "later": 0,
+            "withheld": [
+              0,
+              0
+            ],
+            "large": 0,
+            "sha256": "bbc3af81df2a857031c51eeee3f65d0373246b3b2e577825980bd26a381287f1",
+            "authorized": true,
+            "fence": false,
+            "quiescent": true
+          },
+          "stages": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "stale": 0,
+          "outcome": "unpaired"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:6125fe07",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:PREPARED",
+          "RAR-LAB:LOCAL",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:STALE",
+          "RAR-LAB:DECISION",
+          "RAR-LAB:DECISION",
+          "RAR-LINK:ALLOWED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LAB:SEED",
+          "RAR-LINK:STAGE=0",
+          "RAR-LINK:STAGE=5",
+          "RAR-LINK:RETIRED",
+          "RAR-LINK:FAILED=11",
+          "RAR-LAB:OUTCOME",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          86,
+          3603,
+          3608,
+          3618,
+          3628,
+          3669,
+          3728,
+          3747,
+          3782,
+          3823,
+          3830,
+          3840,
+          3850,
+          3860,
+          3870,
+          3880,
+          3890,
+          3900,
+          3910,
+          3920,
+          3930,
+          3940,
+          3950,
+          3961,
+          3971,
+          4099,
+          4116
+        ],
+        "disk": "89774b2129330836318cc68e09309e3d40632cfcbf3a0cf49228d90dbabf9432",
+        "serial_sha256": "cc8d6725d5ce500db972f3286e337e8403109cda7fe8e221bb7492b7e3518156",
+        "status": 0,
+        "frames": [
+          "192d26232e6def7578c7f58d51ee89f834888e831d1eb686247ba7de80566659",
+          "0e7b19295aab9801c5a5ff432cce59d35f6e5927c924c53abc207dccde3dfd08",
+          "f86abf31fa0df69c1371e59dcff664d43686332f27609ba9644251ce35daa5a4",
+          "2ff06df49f396c64c3e8658ae5c7dd3e833941427749a1e5fc1b22224380dc37"
+        ],
+        "connection": {
+          "arch": "arm64",
+          "compared": true,
+          "role": 2,
+          "captures": [
+            "listen",
+            "default",
+            "focused",
+            "outcome"
+          ],
+          "widths": [
+            320,
+            640,
+            640,
+            640
+          ],
+          "authorized": true,
+          "committed": false,
+          "stages": [
+            0,
+            5
+          ],
+          "stale": 1,
+          "outcome": "unpaired"
+        }
+      },
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:c9441791",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LINK:UNCHANGED",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          103,
+          105,
+          106,
+          114,
+          124,
+          140
+        ],
+        "disk": "89774b2129330836318cc68e09309e3d40632cfcbf3a0cf49228d90dbabf9432",
+        "serial_sha256": "d1d6fdfc0393e2cd55eeb8ad971d835afb85e14dc46226988cb07aa6d70f4fa6",
+        "status": 0,
+        "frames": [],
+        "connection": {
+          "arch": "arm64",
+          "reopened": true,
+          "committed": false,
+          "generation": 2,
+          "document_sha256": null
+        }
+      }
+    ],
+    "build_images": {
+      "application.elf": {
+        "code": 475136,
+        "constant": 90112,
+        "file": 570272,
+        "mapped": 1617920,
+        "mutable": 1052672,
+        "sha256": "830b0431d3ed8128e387efc31c7f8689436ac8d9a4de2acd433b9f9e965cc535"
+      }
+    },
+    "peer_images": {
+      "application.elf": {
+        "code": 430080,
+        "constant": 77824,
+        "file": 512352,
+        "mapped": 1560576,
+        "mutable": 1052672,
+        "sha256": "a1cfe7442f1a4129a9db6a0360e275e12c9a8c3d94029c5c901da0c94d17c63f"
+      }
+    },
+    "peer_build_sha256": "76d9b5d1abe4e0cdbd5585d34b6e31a2827e5342d262983f1084cf872051a43f",
+    "peer_build_count": 2,
+    "peer": "arm64",
+    "renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+    "verified_inputs": {
+      "controller_sha256": "15af69f6150d595986b2233f74200017092a39ac3e4c39e4c97c0bc9fcfbb3fb",
+      "input_tar_sha256": "8e9e7a07d4222d8a164bd95a2cc10eff3cf88178cc3f43eaf1878ca386b1ceaf",
+      "journal_sha256": "f93dad2465b4db4dfcf47e2974ba0ca8b771cce9a0c3805c6c01d6b620c0a736",
+      "phases": {
+        "build-a": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "01f850354e7e43e37ff4d0a277ddffd50bcb95cc13b200e00f58c1fa70a321f7",
+          "elapsed_seconds": 7.687
+        },
+        "build-b": {
+          "program_sha256": "fe765f8b7162f21e57ab252f4f3a7bba410a102459ef252ae92d56bba8722496",
+          "log_sha256": "b93d47d5637bde49698160380a2a1a503498f80e249d10546da56c806bd718bb",
+          "elapsed_seconds": 8.55
+        },
+        "peer-a": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "582270194ffb80b269afaa718c06488a63c01a9b1eee98367f51215e12713dfc",
+          "elapsed_seconds": 8.402
+        },
+        "peer-b": {
+          "program_sha256": "e7a3a7731f6bca05c372d3583798d5bf78833d0271e967099a1952080c4649a6",
+          "log_sha256": "864837d4b4656da1a6c11a318907b2b89ef93240af2da04bdd6b23a0f23a13e1",
+          "elapsed_seconds": 8.456
+        },
+        "launch": {
+          "program_sha256": "f218cc605c9f623d44a1d0ab91b4319d8297c02acb477e3a2856dc402c21abf1",
+          "log_sha256": "2b7ac50464d44b857b71dbc3339c2f3f6a64713f30c5b70af5709aa96cf130fd",
+          "elapsed_seconds": 16.812
+        }
+      },
+      "readback_renderer_sha256": "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81",
+      "reference_sha256": "e7fa66209fefc8464a9a4d234ae105bd9146af877604961071a45e2eb655c2f0"
+    }
+  }
+]

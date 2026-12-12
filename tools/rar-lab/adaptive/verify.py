@@ -259,6 +259,7 @@ def paired(run, boot, events, episodes):
 
 FIRST_REVIEW = "b0875443ff91acb2f63eb7a5b016ff72189c9119"
 FIRST_RENDERER = "e30ef37923f07b77a07c2f9b6aeef41963c5c1641060f1874f5cdf03f743dc81"
+REVIEW_RENDERER = "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81"
 
 
 def paired_reference(run, raw, renderer):
@@ -308,9 +309,15 @@ def link_summary(mode,trace):
     require(all(type(n) is int and n>=0 for n in counters),"invalid wire counter")
     for i,counts in enumerate(trace["packets"]):
         n=trace["frames"][i]
+        # Ethernet padding is 60 bytes. A DHCP datagram must include
+        # the cookie at offset 244 of the IP body. A large sender TCP
+        # segment has at least 900 bytes of data after its headers.
+        minimum=60*n+222*counts["dhcp"]+(894*trace["large"] if not i else 0)
         require(n==sum(counts.values()) and n<=2048 and
-                60*n<=trace["octets"][i]<=min(n*1514,2*1024*1024) and
+                minimum<=trace["octets"][i]<=min(n*1514,2*1024*1024) and
                 trace["withheld"][i]<=n,"bounded frame accounting")
+        if n:
+            require(trace["sha256"]!=sha(b""),"nonempty link requires traffic hash")
         if mode in ("offline","localtimeout"):
             require(n==0 and trace["sha256"]==sha(b""),"traffic before authorization")
         elif mode=="silent":
@@ -319,7 +326,9 @@ def link_summary(mode,trace):
         else:
             require(counts["arp"]>=1 and counts["dhcp"]>=2 and counts["echo"]>=1
                     and counts["dns"]>=2 and counts["tcp"]>=1,"partial discovery")
-            require(trace["sha256"]!=sha(b""),"no peer traffic")
+    large=trace["large"]
+    require(trace["lost"]+trace["later"]+trace["recovered"]<=large<=trace["packets"][0]["tcp"]
+            and trace["duplicate"]<=trace["later"],"infeasible frame counts")
     if mode=="lostreceipt":
         require(trace["withheld"][0]==0 and trace["withheld"][1]>=2,"receipt and retry lost")
     elif mode!="silent":
@@ -330,6 +339,23 @@ def link_summary(mode,trace):
                 trace["octets"][0]>11880,"missing retransmission")
     else:
         require(not any(counters[:5]) and trace["octets"][0]<11880,"body sent without approval")
+
+def validate_stages(mode,i,stages):
+    # Progress is sampled after a batch of up to four frames. A listener
+    # can process the final ACK and reject the TLS binder in that batch,
+    # before publishing Handshake. Its secure failure is mandatory below.
+    connecting=[0,5] if i else list(range(6))
+    handshake=connecting+[6]
+    if mode=="silent":
+        valid=([0],)
+    elif mode=="unpaired":
+        valid=(connecting,handshake) if i else (handshake,)
+    elif mode in ("lostreceipt","offertimeout"):
+        valid=(handshake+[7],handshake+[7,8])
+    else:
+        # Closing can also drain before the next notification.
+        valid=(handshake+[7,8,9],handshake+[7,9])
+    require(stages in valid,"discovery or authenticated progress")
 
 def sharing(run,boot,events,episodes,reference):
     mode=run["scenario"]
@@ -409,16 +435,7 @@ def sharing(run,boot,events,episodes,reference):
                     expect("RAR-LAB:FENCE")
                 else:
                     expect("RAR-LINK:DECLINE")
-        require(stages==sorted(set(stages)) and stages,"wire progress order")
-        if mode=="silent":
-            require(stages==[0],"unexpected discovery")
-        else:
-            require(set([5,6] if i else range(7))<=set(stages),"discovery evidence")
-            if mode=="unpaired":
-                require(stages[-1]==6,"unpaired TLS online")
-            else:
-                require(7 in stages and (stages[-1]==9 if mode not in ("lostreceipt","offertimeout")
-                                         else stages[-1] in (7,8)),"authenticated progress")
+        validate_stages(mode,i,stages)
         if mode=="pair":
             receipt=re.fullmatch("RAR-LINK:RECEIPT="+run["second"]+
                                  r",([0-9]+(?:,[0-9]+){7})",next(seq,""))
@@ -426,7 +443,7 @@ def sharing(run,boot,events,episodes,reference):
             elapsed,tx,rx,dropped,records,retries,disorder,dups=map(int,receipt[1].split(","))
             trace=episodes[0]["connection"]["wire"] if i else boot["wire"]
             require(0<elapsed<2900 and 0<tx==trace["frames"][i] and
-                    0<rx<=trace["frames"][1-i]+1 and dropped<64 and records>=4 and
+                    0<rx<=trace["frames"][1-i] and dropped<=rx and dropped<64 and records>=4 and
                     (disorder>0 if i else retries>0),"paired counters")
             report.update(elapsed_ticks=elapsed,tx=tx,rx=rx,discarded=dropped,records=records,
                           retries=retries,out_of_order=disorder,duplicates=dups,document_sha256=sha(contents))
@@ -851,7 +868,7 @@ def verify(directory, app_fixture=None, native_reference=None):
             if native_reference is None:
                 with (directory/"reference.txt").open("rb") as src:
                     native_reference=src.read(4097)
-            renderer=FIRST_RENDERER if run["controller"]==FIRST_REVIEW else sha(Path(__file__).with_name("nearby.rs").read_bytes())
+            renderer=FIRST_RENDERER if run["controller"]==FIRST_REVIEW else REVIEW_RENDERER
             summary["renderer_sha256"]=renderer
             reference=paired_reference(run,native_reference,renderer)
     elif removal:

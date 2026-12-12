@@ -11,6 +11,19 @@ for name in ("guard", "build", "launch", "app_frames", "routes", "pair", "remova
 
 
 class Lab(unittest.TestCase):
+    def test_batched_tls_rejection_stops_before_online(self):
+        check=scope["validate_stages"]
+        check("unpaired",1,[0,5])
+        check("unpaired",1,[0,5,6])
+        check("unpaired",0,list(range(7)))
+        for role,stages in [(0,list(range(6))),(1,[0]),(1,[5]),(1,[0,5,5]),
+                            (1,[0,5,7]),(1,[0,5,6,7]),(0,list(range(8)))]:
+            with self.assertRaises(ValueError):
+                check("unpaired",role,stages)
+        for stages in ([0,5,7,9],[0,5,6,7],[0,6,7,9],[0,5,6,7,8,9,9]):
+            with self.assertRaises(ValueError):
+                check("pair",1,stages)
+
     def test_full_session_proof_is_bound_to_the_challenge_tree_and_screen_order(self):
         r = {"source": "9"*40, "nonce": "1234fefe"}
         views = [bytes([i])*40 for i in range(6)]
@@ -333,6 +346,21 @@ class Lab(unittest.TestCase):
         for mode in ("offline","pair","decline","unpaired","silent","offertimeout"):
             with self.assertRaises(ValueError):
                 check(mode,trace)
+        for update in (dict(large=19),dict(large=3),dict(recovered=8),dict(large=15)):
+            with self.assertRaises(ValueError):
+                check("lostreceipt",{**trace,**update})
+        blank=dict(arp=0,dhcp=0,dns=0,tcp=0,echo=0)
+        quiet=dict(base,authorized=True,packets=[dict(blank,dhcp=2),blank],frames=[2,0],
+                   octets=[600,0],withheld=[2,0])
+        with self.assertRaises(ValueError):
+            check("silent",quiet)
+        check("silent",dict(quiet,sha256="a"*64,octets=[564,0]))
+        for n in (120,563):
+            with self.assertRaises(ValueError):
+                check("silent",dict(quiet,sha256="a"*64,octets=[n,0]))
+        for sizes in ([12611,2300],[14600,1763]):
+            with self.assertRaises(ValueError):
+                check("lostreceipt",dict(trace,octets=sizes))
 
     def test_only_fixed_local_decisions(self):
         cases={"pair","offline","decline","silent","unpaired","lostreceipt","localtimeout","offertimeout"}
