@@ -689,10 +689,33 @@ impl<'a> File<'a> {
         for f in self.fields() {
             require(f.defined() && self.classes().iter().any(|c| c.kind == f.owner))?;
         }
-        for m in self.methods() {
-            require(m.defined() == self.classes().iter().any(|c| c.kind == m.owner))?;
+        for (i, m) in self.methods().iter().enumerate() {
+            let local = self.classes().iter().any(|c| c.kind == m.owner);
+            if m.defined() != local {
+                // DEX method IDs may use the receiving subclass as
+                // owner for a method supplied by its framework parent.
+                require(local && self.inherited_resource(i as u16)?)?;
+            }
         }
         Ok(())
+    }
+
+    pub(super) fn inherited_resource(&self, id: u16) -> Result<bool> {
+        let m = self.method(id)?;
+        if m.defined()
+            || !self
+                .classes()
+                .iter()
+                .any(|c| c.kind == m.owner && self.ty(c.parent) == Ok("Landroid/app/Activity;"))
+        {
+            return Ok(false);
+        }
+        Ok(matches!(
+            (self.name(id)?, self.signature(id)?.as_str()),
+            ("setContentView", "(I)V" | "(Landroid/view/View;)V")
+                | ("findViewById", "(I)Landroid/view/View;")
+                | ("getString", "(I)Ljava/lang/String;")
+        ))
     }
 }
 fn visibility(bits: u32) -> bool {

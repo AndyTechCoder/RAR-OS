@@ -180,6 +180,7 @@ const ROLES: &[Role] = &[
     Role::Button,
     Role::Edit,
     Role::Progress,
+    Role::Busy,
 ];
 const ERRORS: &[Error] = &[
     Error::Bounds,

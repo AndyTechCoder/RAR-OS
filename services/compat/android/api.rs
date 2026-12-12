@@ -94,6 +94,10 @@ pub enum Api {
     Open,
     SetResult,
     Content,
+    Inflate,
+    FindView,
+    ResourceText,
+    ResourceString,
     Preferences,
     Permission,
     Service,
@@ -163,6 +167,11 @@ impl Api {
         let name = file.name(id)?;
         let descriptor = file.signature(id)?;
         let sig = descriptor.as_str();
+        let owner = if file.inherited_resource(id)? {
+            ACT
+        } else {
+            owner
+        };
         if owner == ACT {
             if let Some(event) = Life::resolve(name, sig) {
                 return Ok(Self::Life(event));
@@ -185,6 +194,12 @@ impl Api {
             ) => Self::PutExtra,
             (INTENT, "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;") => Self::GetExtra,
             (ACT, "setContentView", "(Landroid/view/View;)V") => Self::Content,
+            (ACT, "setContentView", "(I)V") => Self::Inflate,
+            (ACT, "findViewById", "(I)Landroid/view/View;") => Self::FindView,
+            (ACT | "Landroid/content/Context;", "getString", "(I)Ljava/lang/String;") => {
+                Self::ResourceString
+            }
+            (TEXT | BUTTON | EDIT, "setText", "(I)V") => Self::ResourceText,
             (ACT, "getPreferences", "(I)Landroid/content/SharedPreferences;") => Self::Preferences,
             (ACT, "checkSelfPermission", "(Ljava/lang/String;)I") => Self::Permission,
             (ACT, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;") => Self::Service,

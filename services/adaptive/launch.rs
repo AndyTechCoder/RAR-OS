@@ -731,7 +731,12 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                         let layout = Layout::new(w, &picture.controls, self.scroll, false)?;
                         target = layout.hit(x, y);
                         if let Some(Hit::Control(cmd)) = target
-                            && let Action::Event(Input::Focus(id)) = cmd.action
+                            && let Action::Event(Input::Focus(id) | Input::Activate(id)) =
+                                cmd.action
+                            && picture
+                                .controls
+                                .find(id)
+                                .is_some_and(|w| w.role == Role::Edit)
                         {
                             request = Some(Recipient::Field(id));
                         }

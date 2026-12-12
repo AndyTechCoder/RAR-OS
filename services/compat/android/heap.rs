@@ -16,6 +16,9 @@ pub struct Widget {
     pub listener: i32,
     pub id: i32,
     pub visibility: i32,
+    pub bind_text: bool,
+    pub bind_hint: bool,
+    pub bind_group: bool,
     parent: i32,
     ordinal: usize,
     children: usize,
@@ -214,6 +217,9 @@ impl Heap {
                 parent: 0,
                 id: -1,
                 visibility: 0,
+                bind_text: false,
+                bind_hint: false,
+                bind_group: false,
                 listener: 0,
                 ordinal: 0,
                 children: 0,
@@ -243,6 +249,37 @@ impl Heap {
         w.parent = parent;
         w.ordinal = position;
         Ok(())
+    }
+    // Preorder within this content root only. The object table can
+    // contain other activities and detached trees with identical IDs.
+    pub fn lookup(&self, root: i32, id: i32) -> Result<i32> {
+        if root == 0 || id < 0 {
+            return Ok(0);
+        }
+        self.valid_root(root)?;
+        let mut stack = [0; CONTROLS];
+        stack[0] = root;
+        let (mut len, mut seen) = (1, 1);
+        while len != 0 {
+            len -= 1;
+            let parent = stack[len];
+            let entry = self.widget(parent)?;
+            if entry.id == id {
+                return Ok(parent);
+            }
+            if entry.children > CONTROLS - seen {
+                return Err(Error::Budget);
+            }
+            seen += entry.children;
+            for order in (0..entry.children).rev() {
+                let found=self.objects.iter().find(|o|
+                    matches!(&o.body, Body::View(v) if v.parent==parent && v.ordinal==order))
+                    .ok_or(Error::State)?;
+                stack[len] = found.handle;
+                len += 1;
+            }
+        }
+        Ok(0)
     }
     pub fn valid_root(&self, root: i32) -> Result<()> {
         if self.widget(root)?.parent != 0 {

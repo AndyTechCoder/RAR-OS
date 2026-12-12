@@ -18,6 +18,7 @@ fn require(ok: bool) -> Result<()> {
 pub(super) struct Instance {
     pub main: i32,
     pub root: i32,
+    pub layout: Option<super::inflation::Tree>,
     pub intent: i32,
     pub fields: [i32; dex::FIELDS],
     pub link: Component,
@@ -30,6 +31,7 @@ impl Instance {
         Ok(Self {
             main: 0,
             root: 0,
+            layout: None,
             intent: 0,
             fields: [0; dex::FIELDS],
             link,
@@ -41,6 +43,7 @@ impl Instance {
     pub fn clear(&mut self) {
         self.main = 0;
         self.root = 0;
+        self.layout = None;
         self.intent = 0;
         self.fields.fill(0);
         self.phase = Phase::Destroyed;

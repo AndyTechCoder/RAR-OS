@@ -118,9 +118,21 @@ widgets, includes, styles, extra roots and text chunks.
   subtypes. Preserve the distinct CharSequence overload. Context.getString
   is inherited by Activity. Missing, zero and wrong-type arguments to
   resource-consuming operations stop the unsupported exception path.
+- A virtual reference can name a verified, direct Activity subclass for
+  an inherited setContentView(int), setContentView(View), findViewById(int)
+  returning View, or getString(int) returning String. Keep the exact DEX
+  descriptor and require the current activity receiver. A declared method
+  remains a program method. No missing local method can become a service
+  call by approximate name or argument count.
+- An unstyled XML ProgressBar has indeterminate progress. The public
+  ProgressBar contract ignores setProgress in this state. Carry it as the
+  original-only busy indicator with no elapsed or maximum value. The
+  explicitly styled horizontal constructor retains its numeric range.
 - Register, replace or clear a View.OnClickListener. Call its public
   onClick exactly once with the clicked instance. Reject hidden, detached,
-  disabled, stale or wrong-activity targets. Inflation cannot cause clicks.
+  disabled, stale or wrong-activity targets. A tap on a listening field
+  sends one activation that can also focus the field. Position the cursor
+  only if that field remains active. Inflation cannot cause clicks.
 - DEX check-cast 0x1f occupies two units. The first high byte selects
   the reference register and the second unit indexes a supported reference
   type. Require an initialized reference or null, correct preceding object

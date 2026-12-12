@@ -12,6 +12,7 @@ import examples
 import programs
 import compiler
 import waypoints
+import respack
 
 
 def generate():
@@ -23,6 +24,7 @@ def generate():
     yield from programs.vectors(key)
     yield from compiler.vectors(key)
     yield from waypoints.vectors(key)
+    yield from respack.vectors(key)
 
 
 def main():
@@ -36,7 +38,7 @@ def main():
     else:
         for name,data in known.items():
             assert (ROOT/(name+".hex")).read_bytes() == data.encode("ascii")+b"\n", name
-        assert set(p.stem for p in ROOT.glob("*.hex")) == set(known) | {"session", "removal"}  # connector traces checked by the lab tests
+        assert set(p.stem for p in ROOT.glob("*.hex")) == set(known) | {"session", "removal", "routes"}  # connector traces checked by the lab tests
         print(len(known),"public vectors regenerated and compared")
 
 

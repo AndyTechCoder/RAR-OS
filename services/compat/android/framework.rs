@@ -90,6 +90,25 @@ impl Activity<'_> {
                 self.receiver(main)?;
                 self.heap.valid_root(node)?;
                 self.screen.root = node;
+                self.screen.layout = None;
+            }
+            (Api::Inflate, &[main, id]) => {
+                self.receiver(main)?;
+                self.inflate(id as u32)?;
+            }
+            (Api::FindView, &[main, id]) => {
+                self.receiver(main)?;
+                return self.heap.lookup(self.screen.root, id);
+            }
+            (Api::ResourceString, &[main, id]) => {
+                self.receiver(main)?;
+                return self.string(self.resource(id as u32)?, false);
+            }
+            (Api::ResourceText, &[view, id]) => {
+                let text = self.resource(id as u32)?;
+                let w = self.heap.view(view)?;
+                w.node.text = text;
+                w.bind_text = false;
             }
             (Api::Preferences, &[main, mode]) => {
                 self.receiver(main)?;
@@ -129,7 +148,9 @@ impl Activity<'_> {
                 self.heap.create_view(obj, Role::Progress)?;
             }
             (Api::Orientation, &[parent, orientation]) => {
-                self.heap.view(parent)?.node.role = match orientation {
+                let group = self.heap.view(parent)?;
+                group.bind_group = false;
+                group.node.role = match orientation {
                     0 => Role::Row,
                     1 => Role::Column,
                     _ => return Err(Error::Execute),
@@ -138,7 +159,9 @@ impl Activity<'_> {
             (Api::Append, &[parent, child]) => self.heap.attach(parent, child, self.screen.root)?,
             (Api::SetText, &[view, value]) => {
                 let text = self.text_or_empty(value)?;
-                self.heap.view(view)?.node.text = text;
+                let w = self.heap.view(view)?;
+                w.node.text = text;
+                w.bind_text = false;
             }
             (Api::GetText, &[view]) => {
                 let w = self.heap.widget(view)?;
@@ -151,7 +174,9 @@ impl Activity<'_> {
             }
             (Api::Hint, &[view, value]) => {
                 let hint = Text::new(self.text_or_empty(value)?.as_str())?;
-                self.heap.view(view)?.node.hint = hint;
+                let w = self.heap.view(view)?;
+                w.node.hint = hint;
+                w.bind_hint = false;
             }
             (Api::TextSize, &[view, bits]) => self.heap.view(view)?.node.size = text_size(bits)?,
             (Api::Listener, &[view, receiver]) => {
@@ -174,12 +199,18 @@ impl Activity<'_> {
             (Api::GetId, &[view]) => return Ok(self.heap.widget(view)?.id),
             (Api::SetMax, &[view, n]) => {
                 let node = &mut self.heap.view(view)?.node;
-                node.maximum = n.max(0) as u32;
-                node.value = node.value.min(node.maximum);
+                if node.role != Role::Busy {
+                    node.maximum = n.max(0) as u32;
+                    node.value = node.value.min(node.maximum);
+                }
             }
             (Api::SetProgress, &[view, n]) => {
                 let node = &mut self.heap.view(view)?.node;
-                node.value = (n.max(0) as u32).min(node.maximum);
+                // A bare XML ProgressBar is indeterminate. The
+                // original program may still call setProgress.
+                if node.role != Role::Busy {
+                    node.value = (n.max(0) as u32).min(node.maximum);
+                }
             }
             (Api::IntString, &[v]) => {
                 let mut text = Text::EMPTY;

@@ -6,7 +6,7 @@ use super::{
         Error, Result, Rights, Text,
         bridge::{Bridge, Preference, Route},
         session::Session,
-        view::{Event, Input, Phase, Role, Surface},
+        view::{Event, Input, Orientation, Phase, Role, Surface},
     },
     Plan, Program,
     api::Life,
@@ -68,6 +68,7 @@ pub struct Activity<'a> {
     pub(super) preferences: Preferences,
     pub(super) native: &'a mut [u8],
     pub(super) screen: Instance,
+    pub(super) orientation: Orientation,
     pub(super) nav: Navigation,
     pub(super) library_loaded: bool,
     pub(super) finishing: bool,
@@ -102,6 +103,7 @@ impl<'a> Activity<'a> {
         native: &'a mut [u8],
         plan: &'a mut Plan,
         limit: Limits,
+        orientation: Orientation,
     ) -> Result<Self> {
         limit.validate()?;
         let route = app.route(pref)?;
@@ -124,6 +126,7 @@ impl<'a> Activity<'a> {
             plan,
             heap: Heap::EMPTY,
             screen,
+            orientation,
             nav: Navigation::EMPTY,
             library_loaded: false,
             finishing: false,
@@ -359,10 +362,14 @@ impl<'a> Activity<'a> {
         })
     }
     pub fn resume(&mut self) -> Result<()> {
+        self.resume_on(self.orientation)
+    }
+    pub fn resume_on(&mut self, orientation: Orientation) -> Result<()> {
         if !matches!(self.screen.phase, Phase::Stopped | Phase::Paused) {
             return Err(Error::State);
         }
         self.update(|a| {
+            a.reflow(orientation)?;
             a.enter()?;
             Ok(a.model.focus)
         })
@@ -377,7 +384,16 @@ impl<'a> Activity<'a> {
         })
     }
     pub fn resize(&mut self) -> Result<()> {
-        self.update(|a| Ok(a.model.focus))
+        self.resize_to(self.orientation)
+    }
+    pub fn orientation(&self) -> Orientation {
+        self.orientation
+    }
+    pub fn resize_to(&mut self, orientation: Orientation) -> Result<()> {
+        self.update(|a| {
+            a.reflow(orientation)?;
+            Ok(a.model.focus)
+        })
     }
     pub fn deliver(&mut self, event: Event) -> Result<()> {
         self.model.accepts(&event)?;
@@ -406,6 +422,7 @@ impl<'a> Activity<'a> {
                         return Err(Error::Execute);
                     }
                     w.node.text = text;
+                    w.bind_text = false;
                     focus = id;
                 }
                 Input::Back => a.lifecycle(Life::Back)?,

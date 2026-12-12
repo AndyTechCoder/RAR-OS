@@ -7,8 +7,8 @@ use super::{
     require,
 };
 
-const NONE: u32 = u32::MAX;
-const URI: &str = "http://schemas.android.com/apk/res/android";
+pub(crate) const NONE: u32 = u32::MAX;
+pub(crate) const URI: &str = "http://schemas.android.com/apk/res/android";
 const STRINGS: usize = 256;
 type Name = Text<256>;
 
@@ -61,25 +61,25 @@ fn string(bytes: &[u8], utf8: bool) -> Result<(Name, usize)> {
     Ok((text, bytes.len() - r.len()))
 }
 
-struct Pool {
-    values: [Name; STRINGS],
+pub(crate) struct Pool<const N: usize = STRINGS> {
+    values: [Name; N],
     count: usize,
-    ids: [u32; STRINGS],
+    ids: [u32; N],
     mapped: usize,
 }
-impl Pool {
-    fn decode(data: &[u8], map: &[u8]) -> Result<Self> {
+impl<const N: usize> Pool<N> {
+    pub(crate) fn plain(data: &[u8]) -> Result<Self> {
         let count = index(data, 8)?;
         let flags = u32le(data, 16)?;
         let start = index(data, 20)?;
-        limit((1..=STRINGS).contains(&count))?;
+        limit((1..=N).contains(&count))?;
         require(
             start == 28 + 4 * count
                 && index(data, 12)? == 0
                 && index(data, 24)? == 0
                 && flags & !0x100 == 0,
         )?;
-        let mut values = [Name::EMPTY; STRINGS];
+        let mut values = [Name::EMPTY; N];
         let mut off = start;
         for (i, value) in values.iter_mut().take(count).enumerate() {
             require(index(data, 28 + 4 * i)? == off - start)?;
@@ -88,27 +88,40 @@ impl Pool {
             *value = item;
         }
         require(data.len() - off < 4 && data[off..].iter().all(|&b| b == 0))?;
-        let mut ids = [0; STRINGS];
-        let mapped = (map.len() - 8) / 4;
-        require(mapped <= count)?;
+        Ok(Self {
+            values,
+            count,
+            ids: [0; N],
+            mapped: 0,
+        })
+    }
+    pub(crate) fn decode(data: &[u8], map: &[u8]) -> Result<Self> {
+        let mut pool = Self::plain(data)?;
+        let mapped = map.len().checked_sub(8).ok_or(Error::Bounds)? / 4;
+        require(mapped <= pool.count && map.len() == 8 + 4 * mapped)?;
+        let ids = &mut pool.ids;
         for i in 0..mapped {
             let id = u32le(map, 8 + 4 * i)?;
             require(id != 0 && !ids[..i].contains(&id))?;
             ids[i] = id;
         }
-        Ok(Self {
-            values,
-            count,
-            ids,
-            mapped,
-        })
+        pool.mapped = mapped;
+        Ok(pool)
     }
-    fn text(&self, id: u32) -> Result<&str> {
+    pub(crate) fn count(&self) -> usize {
+        self.count
+    }
+    pub(crate) fn mapped(&self) -> &[u32] {
+        &self.ids[..self.mapped]
+    }
+    pub(crate) fn text(&self, id: u32) -> Result<&str> {
         self.values[..self.count]
             .get(id as usize)
             .map(|v| v.as_str())
             .ok_or(Error::Bounds)
     }
+}
+impl Pool {
     fn attribute(&self, ns: u32, id: u32, android: u32) -> Result<&str> {
         let name = self.text(id)?;
         if ns == NONE {
@@ -135,7 +148,7 @@ impl Pool {
     }
 }
 
-fn chunk<'a>(r: &mut Reader<'a>, header: usize) -> Result<(u16, &'a [u8])> {
+pub(crate) fn chunk<'a>(r: &mut Reader<'a>, header: usize) -> Result<(u16, &'a [u8])> {
     let kind = u16le(r.0, 0)?;
     let len = index(r.0, 4)?;
     require(len >= header && len % 4 == 0 && usize::from(u16le(r.0, 2)?) == header)?;
@@ -249,7 +262,7 @@ impl Manifest {
         require(kind == 1)?;
         let (kind, map) = chunk(&mut r, 8)?;
         require(kind == 0x180)?;
-        let pool = Pool::decode(table, map)?;
+        let pool = Pool::<STRINGS>::decode(table, map)?;
         let (kind, ns) = chunk(&mut r, 16)?;
         require(
             kind == 0x100

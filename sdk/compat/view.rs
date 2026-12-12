@@ -4,6 +4,24 @@
 use super::types::{Error, Result, Text};
 pub const CONTROLS: usize = 12;
 
+/// The only supported resource qualifier. No raw display identity,
+/// physical address or permission is communicated to an application.
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
+pub enum Orientation {
+    #[default]
+    Portrait,
+    Landscape,
+}
+impl Orientation {
+    pub fn from_size(width: u16, height: u16) -> Self {
+        if width > height {
+            Self::Landscape
+        } else {
+            Self::Portrait
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Role {
     Column,
@@ -12,6 +30,7 @@ pub enum Role {
     Button,
     Edit,
     Progress,
+    Busy,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Node {

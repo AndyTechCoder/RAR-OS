@@ -79,6 +79,7 @@ fn authenticate(block: &[u8], expected: &Digest, enrolled: &Digest) -> Result<()
 struct Entry<'a> {
     path: &'a str,
     packed: &'a [u8],
+    offset: usize,
     size: usize,
     method: u16,
     crc: u32,
@@ -87,6 +88,7 @@ impl Entry<'_> {
     const EMPTY: Self = Self {
         path: "",
         packed: &[],
+        offset: 0,
         size: 0,
         method: 0,
         crc: 0,
@@ -210,6 +212,7 @@ impl<'a> Archive<'a> {
             )?;
             let entry = Entry {
                 path,
+                offset: prefix.len() - locals.len(),
                 packed: locals.take(packed)?,
                 size: plain,
                 method,
@@ -233,6 +236,19 @@ impl<'a> Archive<'a> {
             .find(|e| e.path == path)
             .ok_or(Error::Unsupported)?;
         entry.unpack(scratch, &mut { inflate::MAX_BLOCKS })
+    }
+    // Borrow from the authenticated source. Alignment is relative to
+    // the ZIP file regardless of where its bytes happen to be stored.
+    pub(crate) fn resource_table(&self) -> Result<&'a [u8]> {
+        let entry = self.entries[..self.count]
+            .iter()
+            .find(|e| e.path == "resources.arsc")
+            .ok_or(Error::Format)?;
+        if entry.method != 0 {
+            return Err(Error::Unsupported);
+        }
+        require(entry.offset % 4 == 0)?;
+        Ok(entry.packed)
     }
     pub fn size(&self, path: &str) -> Result<usize> {
         self.entries[..self.count]

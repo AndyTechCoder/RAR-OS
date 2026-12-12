@@ -410,7 +410,7 @@ impl<'a> Layout<'a> {
             Role::Column | Role::Row => Detail::Group,
             Role::Edit => Detail::Edit,
             Role::Button => Detail::Button,
-            Role::Progress => Detail::Progress,
+            Role::Progress | Role::Busy => Detail::Progress,
             Role::Label if node.size >= 26 => Detail::Value,
             Role::Label if self.cells().iter().all(|v| v.kind == Detail::Group) => Detail::Heading,
             Role::Label if self.cells().iter().any(|v| v.kind == Detail::Button) => Detail::Hint,
@@ -527,7 +527,7 @@ impl<'a> Layout<'a> {
                 if !cell.available {
                     return None;
                 }
-                let input = if n.role == Role::Edit {
+                let input = if n.role == Role::Edit && !n.clickable {
                     Input::Focus(n.id)
                 } else {
                     Input::Activate(n.id)

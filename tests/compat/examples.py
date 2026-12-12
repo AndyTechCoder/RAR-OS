@@ -174,7 +174,8 @@ def application(key,progress=False,step=1,version=1,delta=0,case=""):
     entries=[("AndroidManifest.xml",xml,True),("classes.dex",dex,True)]
     if not progress:
         for abi,cpu in (("x86_64",62),("arm64-v8a",183)):
-            lib=shared(cpu,"Java_org_example_trail_Home_"+("altered" if case=="nosymbol" else "advance"),delta)
+            wrong=case=="nosymbol" or (case=="dormant" and cpu==183)
+            lib=shared(cpu,"Java_org_example_trail_Home_"+("altered" if wrong else "advance"),delta)
             entries.append(("lib/"+abi+"/libtrail.so",lib,True))
     return signed_zip(key,entries)
 
@@ -187,6 +188,7 @@ def vectors(key):
     yield "pocket",pocket(key)
     for case in ("jniloop","commitloop","afterpause"):
         yield case,application(key,case=case)
+    yield "dormant",application(key,case="dormant")
     for case in ("badface","badkind","badsig","narrow","nosuper","divide","exhaust","nosymbol","badload"):
         yield case,application(key,progress=case not in ("nosymbol","badload"),case=case)
 

@@ -5,6 +5,7 @@ use super::{
     contract::{
         bridge::Route,
         protocol::{Item, SCREEN_BYTES, State},
+        view::Role,
     },
     services::{
         art,
@@ -619,6 +620,26 @@ fn widget(c: &mut Canvas<'_>, layout: &Layout<'_>, cell: Cell) {
                 );
             } else {
                 c.label(field, n.text.as_str(), cell.face, ink, false);
+            }
+        }
+        Detail::Progress if n.role == Role::Busy => {
+            let (x, y) = r.center();
+            // An open ring, with no suggestion of a completion fraction.
+            let arc = [
+                (0, -9),
+                (5, -8),
+                (8, -5),
+                (9, 0),
+                (8, 5),
+                (5, 8),
+                (0, 9),
+                (-5, 8),
+                (-8, 5),
+                (-9, 0),
+            ];
+            for pair in arc.windows(2) {
+                let [(ax, ay), (bx, by)] = [pair[0], pair[1]];
+                c.line((x + ax, y + ay), (x + bx, y + by), 3, accent);
             }
         }
         Detail::Progress => {

@@ -15,12 +15,13 @@ def item(name):
     return bytes.fromhex((ROOT/(name+".hex")).read_text())
 
 
-def inspect_library(work,blob,abi):
+def inspect_library(work,blob,abi,alternate):
     path=work/"libtrail.so"
     path.write_bytes(blob)
     description=check_output(["/usr/bin/readelf","-Whlsd",path])
     assert b"ELF64" in description and b"DYN (Shared object file)" in description
-    assert b"Java_org_example_trail_Home_advance" in description
+    assert (b"Java_org_example_trail_Home_advance" in description) is not alternate
+    assert (b"Java_org_example_trail_Home_altered" in description) is alternate
     assert b"libtrail.so" in description and b"NEEDED" not in description
     assert (b"AArch64" if abi=="arm64-v8a" else b"X86-64") in description
 
@@ -33,7 +34,21 @@ def inspect_apk(work,name):
         assert dex[:8]==b"dex\n035\0" and get("<I",dex,32)==(len(dex),)
         assert sha1(dex[32:]).digest()==dex[12:32] and zlib.adler32(dex[12:])==get("<I",dex,8)[0]
         class_count,classes=get("<II",dex,96)
-        assert class_count==(2 if name.startswith("way") else 1)
+        assert class_count==(2 if name.startswith(("way","post")) else 1)
+        if name.startswith("post"):
+            assert get("<I",dex,classes)[0] < get("<I",dex,classes+32)[0]
+            assert all(label+b"\x00" in dex for label in (
+                b"Lorg/example/postcard/Detail;",b"Lorg/example/postcard/Home;",
+                b"getId",b"findViewById",b"getString",b"setContentView",b"onClick"))
+            info=apk.getinfo("resources.arsc")
+            assert info.compress_type==zipfile.ZIP_STORED
+            assert (info.header_offset+30+len(info.filename))%4==0
+            table=apk.read(info)
+            assert get("<HHII",table,0)==(2,12,len(table),1)
+            for path in ("home","detail"):
+                for suffix in ("","-land"):
+                    tree=apk.read(f"res/layout{suffix}/{path}.xml")
+                    assert get("<HHI",tree,0)==(3,8,len(tree))
         if name.startswith("way"):
             assert get("<I",dex,classes)[0] < get("<I",dex,classes+32)[0]
             assert all(label+b"\x00" in dex for label in (
@@ -41,9 +56,9 @@ def inspect_apk(work,name):
                 b"startActivityForResult",b"setResult",b"onActivityResult"))
         manifest=apk.read("AndroidManifest.xml")
         assert get("<HHI",manifest,0)==(3,8,len(manifest))
-        if name.startswith("trail"):
+        if name.startswith("trail") or name=="dormant":
             for abi in ("x86_64","arm64-v8a"):
-                inspect_library(work,apk.read("lib/"+abi+"/libtrail.so"),abi)
+                inspect_library(work,apk.read("lib/"+abi+"/libtrail.so"),abi,name=="dormant" and abi=="arm64-v8a")
     # Walk the actual block a second way, checking v2 signedData against
     # OpenSSL's public-key verifier. Enforce exactly one record per list.
     cd=get("<I",raw,len(raw)-6)[0]
@@ -76,7 +91,8 @@ def inspect_apk(work,name):
 
 if __name__=="__main__":
     with tempfile.TemporaryDirectory() as path:
-        for sample in ("trail","trail2","trail3","pages","pocket","waypoints","waypoints2","waypoints3","wayinvalid"):
+        for sample in ("trail","trail2","trail3","pages","pocket","waypoints","waypoints2","waypoints3","wayinvalid",
+                       "postcard","postcard2","poststring","postxml","postwide","postowner","posttouch","dormant"):
             inspect_apk(Path(path),sample)
 
 

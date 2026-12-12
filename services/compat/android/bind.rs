@@ -79,6 +79,14 @@ pub struct Bindings {
     pub unsupported: Option<Unsupported>,
 }
 impl Bindings {
+    pub(super) fn requires_table(&self) -> bool {
+        self.calls.iter().flatten().any(|link| {
+            matches!(
+                link.target,
+                Target::Service(Api::Inflate | Api::ResourceText | Api::ResourceString)
+            )
+        })
+    }
     fn component(&mut self, owner: u16) -> Result<&mut Component> {
         if owner == self.home.class {
             Ok(&mut self.home)

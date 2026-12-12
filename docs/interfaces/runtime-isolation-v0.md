@@ -216,6 +216,10 @@ column. Parent height requests at least one viewport. The adaptive path
 maps controls onto RAR spacing and typography. Both routes preserve the
 tree, visible text, minimum input target, scroll access and tab order.
 
+Control role 6 represents a busy indicator. Value and maximum must be
+zero. The shell shows an unfilled segment of a ring without announcing
+a numeric fraction. Role 5 remains a determinate progress control.
+
 Installed indices 18 and 19 designate the two signed releases of Postcard.
 Use the same multi-activity diagnostics as Waypoints. Bind only the Home
 save action to the sole text key named body in that activity's private

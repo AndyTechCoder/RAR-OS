@@ -9,6 +9,7 @@ use super::{
     dex::File,
     digest,
     manifest::Manifest,
+    resources::Bundle,
     session, view,
 };
 
@@ -23,6 +24,7 @@ pub struct Program<'a> {
     dex: File<'a>,
     library: Option<Image<'a>>,
     links: Bindings,
+    resources: Option<Bundle>,
 }
 fn library_path(path: &str) -> Result<(&str, &str)> {
     let (abi, name) = path
@@ -67,16 +69,23 @@ impl<'a> Program<'a> {
         };
         release.validate()?;
         let mut chosen = None;
+        let mut alternate = None;
         let mut expected = None;
         for path in archive.paths() {
             match path {
-                "AndroidManifest.xml" | "classes.dex" => (),
+                "AndroidManifest.xml" | "classes.dex" | "resources.arsc" => (),
+                s if s.starts_with("res/") => (),
                 s if s.starts_with("lib/") => {
                     let (platform, name) = library_path(s)?;
                     if expected.replace(name).is_some_and(|n| n != name) {
                         return Err(Error::Unsupported);
                     }
-                    if platform == cpu.abi() && chosen.replace(s).is_some() {
+                    let target = if platform == cpu.abi() {
+                        &mut chosen
+                    } else {
+                        &mut alternate
+                    };
+                    if target.replace(s).is_some() {
                         return Err(Error::Format);
                     }
                 }
@@ -84,7 +93,21 @@ impl<'a> Program<'a> {
                 _ => return Err(Error::Unsupported),
             }
         }
+        let resources = Bundle::decode(&archive, &manifest, scratch)?;
         let dex = File::parse(archive.extract("classes.dex", dex_out)?)?;
+        // Verify the unselected ABI before reusing extraction scratch
+        // for the live image. Dormant code gets no weaker admission.
+        if let Some(path) = alternate {
+            let other = match cpu {
+                Cpu::Arm64 => Cpu::X64,
+                Cpu::X64 => Cpu::Arm64,
+            };
+            let lib = Image::parse(archive.extract(path, scratch)?, other, Format::Library)?;
+            if lib.soname() != expected {
+                return Err(Error::Format);
+            }
+            Bindings::verify(&dex, &manifest, Some(&lib))?;
+        }
         let library = if let Some(path) = chosen {
             let lib = Image::parse(archive.extract(path, scratch)?, cpu, Format::Library)?;
             if lib.soname() != expected {
@@ -96,7 +119,15 @@ impl<'a> Program<'a> {
         } else {
             None
         };
-        let links = Bindings::verify(&dex, &manifest, library.as_ref())?;
+        let mut links = Bindings::verify(&dex, &manifest, library.as_ref())?;
+        if let Some(bundle) = resources.as_ref() {
+            if bundle.requires_original() {
+                links.unsupported = Some(super::bridge::Unsupported::ProgressIndicator);
+            }
+            bundle.link(&dex)?;
+        } else if links.requires_table() {
+            return Err(Error::Unsupported);
+        }
         Ok(Self {
             source,
             release,
@@ -104,6 +135,7 @@ impl<'a> Program<'a> {
             dex,
             library,
             links,
+            resources,
         })
     }
     pub fn original(&self) -> &[u8] {
@@ -117,6 +149,9 @@ impl<'a> Program<'a> {
     }
     pub fn library(&self) -> Option<&Image<'_>> {
         self.library.as_ref()
+    }
+    pub fn resources(&self) -> Option<&Bundle> {
+        self.resources.as_ref()
     }
     pub fn release(&self) -> Release {
         self.release
@@ -135,6 +170,7 @@ pub use plan::Plan;
 
 mod execute;
 mod framework;
+mod inflation;
 mod run;
 pub use run::{Activity, Costs, Limits};
 
@@ -147,6 +183,24 @@ impl<'a> Program<'a> {
         plan: &'b mut Plan,
         limits: Limits,
     ) -> Result<Activity<'b>> {
-        Activity::start(self, pref, bridge, native, plan, limits)
+        self.start_in(
+            pref,
+            bridge,
+            native,
+            plan,
+            limits,
+            view::Orientation::Portrait,
+        )
+    }
+    pub fn start_in<'b>(
+        &'b self,
+        pref: Preference,
+        bridge: &'b mut dyn super::bridge::Bridge,
+        native: &'b mut [u8],
+        plan: &'b mut Plan,
+        limits: Limits,
+        orientation: view::Orientation,
+    ) -> Result<Activity<'b>> {
+        Activity::start(self, pref, bridge, native, plan, limits, orientation)
     }
 }

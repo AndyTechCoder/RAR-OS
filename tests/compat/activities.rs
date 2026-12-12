@@ -56,6 +56,7 @@ fn signatures_and_checksums_do_not_replace_linkage_checks() {
         (include_str!("narrow.hex"), Error::Unsupported),
         (include_str!("nosuper.hex"), Error::InvalidCode),
         (include_str!("nosymbol.hex"), Error::Unsupported),
+        (include_str!("dormant.hex"), Error::Unsupported),
     ] {
         let package = bytes(input);
         let mut dex = [0; 8192];

@@ -68,6 +68,34 @@ mod tests {
             Some(Hit::Control(_))
         ));
     }
+    #[test]
+    fn a_listening_edit_field_receives_activation_in_both_presentations() {
+        for route in [Route::Adapted, Route::Direct] {
+            for clickable in [false, true] {
+                let mut s = Surface::EMPTY;
+                s.phase = Phase::Foreground;
+                s.epoch = 19;
+                s.invocation = 7;
+                s.title = Text::new("Clickable").unwrap();
+                s.add(Node {
+                    id: 1,
+                    role: Role::Edit,
+                    clickable,
+                    ..Node::EMPTY
+                })
+                .unwrap();
+                let w = Window::new(320, 480, Preferences::STANDARD, Item::Card, route).unwrap();
+                let l = Layout::new(w, &s, 0, true).unwrap();
+                let (x, y) = l.find(1).unwrap().area.center();
+                let expected = if clickable {
+                    Input::Activate(1)
+                } else {
+                    Input::Focus(1)
+                };
+                assert_eq!(l.hit(x, y), Some(Hit::Control(l.command(expected))));
+            }
+        }
+    }
     fn model() -> Surface {
         let mut s = Surface::EMPTY;
         s.phase = Phase::Foreground;

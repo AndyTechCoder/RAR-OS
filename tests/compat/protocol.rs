@@ -126,6 +126,23 @@ fn all_shapes_are_exact_and_truncation_fails() {
         ..Node::EMPTY
     })
     .unwrap();
+    let busy = Node {
+        id: 18,
+        parent: 7,
+        role: Role::Busy,
+        ..Node::EMPTY
+    };
+    for (maximum, value) in [(1, 0), (0, 1), (100, 65)] {
+        assert_eq!(
+            s.add(Node {
+                maximum,
+                value,
+                ..busy
+            }),
+            Err(Error::InvalidCode)
+        );
+    }
+    s.add(busy).unwrap();
     s.select(11).unwrap();
     let stats = Stats {
         revision: 2,

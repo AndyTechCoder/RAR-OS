@@ -36,20 +36,27 @@ fn bytes(s: &str) -> Vec<u8> {
         .collect()
 }
 pub mod archive;
-#[cfg(test)]
+// CI runs these standalone fixture suites in full before building the
+// cross-service harness. Avoid embedding the entire signed negative
+// corpus twice. This switch never gates implementation or portal tests.
+#[cfg(all(test, not(rar_composition)))]
 #[path = "../../tests/compat/compression.rs"]
 mod compression;
 pub mod cpu;
 pub mod dex;
 pub mod dex_hash;
-#[cfg(test)]
+#[cfg(all(test, not(rar_composition)))]
 #[path = "../../tests/compat/identity.rs"]
 mod identity;
 pub mod inflate;
 pub mod manifest;
+#[cfg(all(test, not(rar_composition)))]
+#[path = "../../tests/compat/resources.rs"]
+mod resource_tests;
+pub mod resources;
 
 pub mod linux;
-#[cfg(test)]
+#[cfg(all(test, not(rar_composition)))]
 #[path = "../../tests/compat/process.rs"]
 mod process;
 
@@ -59,24 +66,24 @@ pub mod session;
 #[path = "../../sdk/compat/storage.rs"]
 pub mod storage;
 
-#[cfg(test)]
+#[cfg(all(test, not(rar_composition)))]
 #[path = "../../tests/compat/host.rs"]
 mod host;
 
 #[path = "../../sdk/compat/view.rs"]
 pub mod view;
 
-#[cfg(test)]
+#[cfg(all(test, not(rar_composition)))]
 #[path = "../../tests/compat/activities.rs"]
 mod activities;
 pub mod android;
-#[cfg(test)]
+#[cfg(all(test, not(rar_composition)))]
 #[path = "../../tests/compat/navigation.rs"]
 mod navigation;
 
 #[path = "../../sdk/compat/protocol.rs"]
 pub mod protocol;
 
-#[cfg(test)]
+#[cfg(all(test, not(rar_composition)))]
 #[path = "../../tests/compat/protocol.rs"]
 mod protocol_tests;
