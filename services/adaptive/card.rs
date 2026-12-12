@@ -80,7 +80,7 @@ impl Editor {
         let mut denied = self.denied;
         check(writes == 0 || (writes == 1 && self.saving(request)))?;
         match request {
-            Message::Start(_) => check(self.first.is_none())?,
+            Message::Start(..) => check(self.first.is_none())?,
             Message::Command(c) => {
                 let t = self.first.ok_or(Error::State)?;
                 match c.action {
@@ -93,8 +93,8 @@ impl Editor {
                     }
                     Action::Event(Input::Back) if preview => preview = false,
                     Action::Event(Input::Focus(_) | Input::Next | Input::Previous)
-                    | Action::Resize
-                    | Action::Resume => (),
+                    | Action::Resize(_)
+                    | Action::Resume(_) => (),
                     _ => return Err(Error::State),
                 }
             }

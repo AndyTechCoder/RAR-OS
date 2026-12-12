@@ -9,7 +9,7 @@ use super::{
         protocol::{Action, Channel, Console, Message, Start, State, Stats},
         signature::Publisher,
         storage::Files,
-        view::{Event, Phase},
+        view::{Event, Orientation, Phase},
     },
     installed::{self, SIDE, SOURCE},
 };
@@ -133,16 +133,18 @@ impl<C: Channel> Agent<'_, C> {
         &self,
         program: &android::Program<'_>,
         start: Start,
+        orientation: Orientation,
         data: &mut [u8],
         plan: &mut android::Plan,
     ) -> Result<()> {
         let mut proxy = Proxy(self);
-        let mut a = program.start(
+        let mut a = program.start_in(
             start.preference,
             &mut proxy,
             data,
             plan,
             android::Limits::MAX,
+            orientation,
         )?;
         let invocation = a.invocation();
         loop {
@@ -176,9 +178,9 @@ impl<C: Channel> Agent<'_, C> {
                     input,
                 })?,
                 Action::Pause => a.pause()?,
-                Action::Resume => a.resume()?,
+                Action::Resume(o) => a.resume_on(o)?,
                 Action::Stop => a.stop()?,
-                Action::Resize => a.resize()?,
+                Action::Resize(o) => a.resize_to(o)?,
                 Action::Finish => a.finish()?,
                 Action::Quiesce => return Ok(()),
                 _ => return Err(Error::Policy),
@@ -215,7 +217,7 @@ impl<C: Channel> Agent<'_, C> {
                         invocation,
                         epoch,
                     )? {
-                        Action::Resume => p.resume()?,
+                        Action::Resume(_) => p.resume()?,
                         Action::Finish | Action::Quiesce => return Ok(()),
                         _ => return Err(Error::State),
                     }
@@ -257,7 +259,7 @@ impl<C: Channel> Agent<'_, C> {
                 Action::Keys(text) => p.input(text.as_bytes())?,
                 Action::Eof => p.eof()?,
                 Action::Pause => p.pause()?,
-                Action::Resize => (),
+                Action::Resize(_) => (),
                 Action::Drain if state == State::Output => {
                     let mut out = [0; 2048];
                     p.drain(false, &mut out);
@@ -271,7 +273,7 @@ impl<C: Channel> Agent<'_, C> {
         }
     }
     #[inline(never)]
-    fn run(&self, start: Start, b: &mut Buffers) -> Result<()> {
+    fn run(&self, start: Start, orientation: Orientation, b: &mut Buffers) -> Result<()> {
         let src = installed::fetch(start, &mut b.source, &mut b.signature)?;
         let pin = installed::pin()?;
         if let Some(sig) = src.signature {
@@ -288,7 +290,7 @@ impl<C: Channel> Agent<'_, C> {
             // zeroed scratch. The ELF loader can zero that entire region
             // without storing it in the boot image. Linux needs no DEX plan.
             let mut plan = android::Plan::EMPTY;
-            let result = self.activity(&app, start, &mut b.primary, &mut plan);
+            let result = self.activity(&app, start, orientation, &mut b.primary, &mut plan);
             plan = android::Plan::EMPTY;
             core::hint::black_box(&mut plan);
             result
@@ -304,8 +306,8 @@ pub enum Step {
 }
 #[inline(never)]
 pub fn serve<C: Channel>(link: &mut C, buffers: &mut Buffers) -> Result<Step> {
-    let start = match link.receive()? {
-        Message::Start(s) => s,
+    let (orientation, start) = match link.receive()? {
+        Message::Start(o, s) => (o, s),
         Message::Isolation => return Ok(Step::Isolation),
         Message::Shutdown => {
             link.forget();
@@ -326,7 +328,7 @@ pub fn serve<C: Channel>(link: &mut C, buffers: &mut Buffers) -> Result<Step> {
         channel: RefCell::new(link),
         failed: Cell::new(false),
     };
-    let result = agent.run(start, buffers);
+    let result = agent.run(start, orientation, buffers);
     buffers.clear();
     if agent.failed.get() {
         return Err(Error::Closed);

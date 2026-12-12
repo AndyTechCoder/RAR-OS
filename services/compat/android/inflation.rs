@@ -62,6 +62,8 @@ fn populate(
         view.bind_hint = true;
         view.bind_group = true;
     }
+    view.node.width = spec.width;
+    view.node.height = spec.height;
     if view.bind_text {
         view.node.text = Text::new(bundle.resolve(spec.text, land)?)?;
     }

@@ -78,6 +78,15 @@ fn run(app: &Program<'_>, pref: Preference) -> Vec<(Surface, Costs)> {
             .start(pref, &mut host, &mut [], &mut plan, Limits::MAX)
             .unwrap();
         assert_eq!(a.orientation(), Portrait);
+        let wrapped = app.original() == bytes(include_str!("postwide.hex"));
+        assert_eq!(
+            a.view().nodes()[0].height == super::view::Extent::Fill,
+            wrapped
+        );
+        assert_eq!(
+            a.view().nodes()[3].width == super::view::Extent::Wrap,
+            wrapped
+        );
         assert_eq!(text(&a, 1), "A note from home");
         assert_eq!(a.view().nodes()[2].hint.as_str(), "Your message");
         assert_eq!(status(&a), "Private · café");

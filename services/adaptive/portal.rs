@@ -9,7 +9,7 @@ use super::{
             Action, Channel, Command, Console, Item, Message, SCREEN_BYTES, Start, State, Stats,
         },
         types::{Error, Origin, Result, Rights},
-        view::{Event, Phase, Surface},
+        view::{Event, Orientation, Phase, Surface},
     },
     library,
 };
@@ -260,6 +260,16 @@ impl<S: Store, C: Channel> Portal<S, C> {
         Ok(())
     }
     pub fn start(&mut self, s: Start, rights: Rights, until: u64, uses: u32) -> Result<Delivery> {
+        self.start_in(s, rights, until, uses, Orientation::Portrait)
+    }
+    pub fn start_in(
+        &mut self,
+        s: Start,
+        rights: Rights,
+        until: u64,
+        uses: u32,
+        orientation: Orientation,
+    ) -> Result<Delivery> {
         self.idle()?;
         let choice = library::review(s)?;
         self.gate.approve(
@@ -271,7 +281,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
             },
         )?;
         self.current = Some(choice);
-        self.drive(Message::Start(s), Expect::Opening)
+        self.drive(Message::Start(orientation, s), Expect::Opening)
     }
     fn idle(&self) -> Result<()> {
         if self.failed || self.retired {
@@ -289,7 +299,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
         if !matches!(s.item, Item::Denied | Item::Corrupt | Item::Unsupported) {
             return Err(Error::Policy);
         }
-        self.drive(Message::Start(s), Expect::Examine)
+        self.drive(Message::Start(Orientation::Portrait, s), Expect::Examine)
     }
     /// Only the trusted supervisor can end service. Never discard a live
     /// invocation. A failed terminal send must not reopen or retry the port.
@@ -319,6 +329,14 @@ impl<S: Store, C: Channel> Portal<S, C> {
     }
 
     pub fn update(&mut self, s: Start, retain: Rights) -> Result<Delivery> {
+        self.update_in(s, retain, Orientation::Portrait)
+    }
+    pub fn update_in(
+        &mut self,
+        s: Start,
+        retain: Rights,
+        orientation: Orientation,
+    ) -> Result<Delivery> {
         self.picture()?;
         if library::multiple(self.selected()?) && !self.editor_ready() {
             return Err(Error::State);
@@ -337,7 +355,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
             return Ok(end);
         }
         self.current = Some(choice);
-        self.drive(Message::Start(s), Expect::Opening)
+        self.drive(Message::Start(orientation, s), Expect::Opening)
     }
 
     pub fn deliver(&mut self, cmd: Command) -> Result<Delivery> {
@@ -368,8 +386,8 @@ impl<S: Store, C: Channel> Portal<S, C> {
                 Expect::View
             }
             Action::Drain if visible && self.picture.state == Some(State::Output) => Expect::View,
-            Action::Resize if visible => Expect::View,
-            Action::Resume if matches!(self.phase, Phase::Paused | Phase::Stopped) => {
+            Action::Resize(_) if visible => Expect::View,
+            Action::Resume(_) if matches!(self.phase, Phase::Paused | Phase::Stopped) => {
                 self.gate.focus(self.id, true)?;
                 Expect::View
             }

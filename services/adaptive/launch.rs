@@ -9,7 +9,7 @@ use super::{
         bridge::Preference,
         protocol::{Action, Channel, Item, Start, State},
         types::{Cpu, Error, Result, Rights, Text},
-        view::{Input, Phase, Role, legible},
+        view::{Input, Orientation, Phase, Role, legible},
     },
     drawer::{Access, Drawer, Panel, Profile, Review, Target},
     library,
@@ -163,6 +163,10 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     }
     pub fn keyboard(&self) -> Option<(Keys, Return)> {
         self.keys.map(|k| (k.page, k.recipient.primary()))
+    }
+    fn orientation(&self) -> Orientation {
+        let d = self.workspace.seat.layout();
+        Orientation::from_size(d.width, d.height)
     }
     pub fn screen(&self) -> Rect {
         let d = self.workspace.seat.layout();
@@ -494,13 +498,15 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     return Err(Error::Policy);
                 }
                 let result = if r.update {
-                    self.portal.update(r.start, r.rights)?
+                    self.portal
+                        .update_in(r.start, r.rights, self.orientation())?
                 } else {
-                    self.portal.start(
+                    self.portal.start_in(
                         r.start,
                         r.rights,
                         now.checked_add(GRANT_TICKS).ok_or(Error::Budget)?,
                         USES,
+                        self.orientation(),
                     )?
                 };
                 self.active = Some(r.start);
@@ -592,7 +598,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 self.invoke(Action::Finish)
             }
             Hit::Back => self.invoke(Action::Event(Input::Back)),
-            Hit::Pause if !foreground => self.invoke(Action::Resume),
+            Hit::Pause if !foreground => self.invoke(Action::Resume(self.orientation())),
             Hit::Pause
                 if matches!(
                     self.portal.picture()?.state(),
@@ -810,7 +816,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             Page::Application => {
                 let visible = self.portal.phase() == Phase::Foreground;
                 match key {
-                    1 if !visible => self.invoke(Action::Resume)?,
+                    1 if !visible => self.invoke(Action::Resume(self.orientation()))?,
                     1 => self.enter()?,
                     2 => self.press(Hit::Back, 0, 0)?,
                     19 => self.press(Hit::Pause, 0, 0)?,
@@ -883,7 +889,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                         self.all_apps = true;
                     }
                     if self.active.is_some() && self.portal.phase() == Phase::Foreground {
-                        self.invoke(Action::Resize)?;
+                        self.invoke(Action::Resize(self.orientation()))?;
                     }
                     Change::Mode
                 }

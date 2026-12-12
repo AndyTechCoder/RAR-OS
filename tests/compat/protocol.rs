@@ -29,11 +29,22 @@ fn round(message: Message<'_>) {
 }
 #[test]
 fn all_shapes_are_exact_and_truncation_fails() {
-    round(Message::Start(Start {
-        item: Item::Trail,
-        cpu: Cpu::Arm64,
-        preference: Preference::Automatic,
-    }));
+    round(Message::Start(
+        super::view::Orientation::Portrait,
+        Start {
+            item: Item::Trail,
+            cpu: Cpu::Arm64,
+            preference: Preference::Automatic,
+        },
+    ));
+    round(Message::Start(
+        super::view::Orientation::Landscape,
+        Start {
+            item: Item::Waypoints,
+            cpu: Cpu::X64,
+            preference: Preference::Direct,
+        },
+    ));
     round(Message::Isolation);
     round(Message::Shutdown);
     round(Message::ShutdownReady);
@@ -72,11 +83,13 @@ fn all_shapes_are_exact_and_truncation_fails() {
     round(Message::Done(Some(Error::Uncertain)));
     round(Message::Done(None));
     for action in [
-        Action::Resize,
+        Action::Resize(super::view::Orientation::Portrait),
+        Action::Resize(super::view::Orientation::Landscape),
         Action::Stop,
         Action::Finish,
         Action::Pause,
-        Action::Resume,
+        Action::Resume(super::view::Orientation::Portrait),
+        Action::Resume(super::view::Orientation::Landscape),
         Action::Quiesce,
         Action::Eof,
         Action::Drain,
@@ -115,6 +128,7 @@ fn all_shapes_are_exact_and_truncation_fails() {
     s.add(Node {
         id: 7,
         role: Role::Column,
+        height: super::view::Extent::Fill,
         ..Node::EMPTY
     })
     .unwrap();
@@ -123,6 +137,7 @@ fn all_shapes_are_exact_and_truncation_fails() {
         parent: 7,
         role: Role::Edit,
         text: Text::new("north").unwrap(),
+        width: super::view::Extent::Wrap,
         ..Node::EMPTY
     })
     .unwrap();

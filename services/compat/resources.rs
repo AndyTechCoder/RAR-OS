@@ -36,11 +36,7 @@ pub enum Value {
     String(u32),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Extent {
-    Fill,
-    Wrap,
-}
+pub use super::view::Extent;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Widget {

@@ -24,11 +24,14 @@ fn file(text: &str) -> Files {
     f
 }
 fn start() -> Message<'static> {
-    Message::Start(Start {
-        cpu: Cpu::Arm64,
-        item: Item::Waypoints,
-        preference: Preference::Automatic,
-    })
+    Message::Start(
+        crate::contract::view::Orientation::Portrait,
+        Start {
+            cpu: Cpu::Arm64,
+            item: Item::Waypoints,
+            preference: Preference::Automatic,
+        },
+    )
 }
 fn command(a: Action) -> Message<'static> {
     Message::Command(Command {
@@ -105,8 +108,8 @@ fn only_the_presented_value_of_the_registered_action_can_be_committed() {
     assert!(!e.permits(&saving, &exact, 2));
     for other in [
         start(),
-        command(Action::Resize),
-        command(Action::Resume),
+        command(Action::Resize(crate::contract::view::Orientation::Portrait)),
+        command(Action::Resume(crate::contract::view::Orientation::Portrait)),
         event(Input::Activate(4)),
         event(Input::Focus(5)),
         event(Input::Back),
@@ -194,8 +197,14 @@ fn request_history_ownership_and_frozen_draft_are_checked_across_views() {
         assert!(e.observe(&launch, Phase::Foreground, &child, t, 0).is_err());
     }
     assert!(
-        e.observe(&command(Action::Resize), Phase::Foreground, &child, open, 0)
-            .is_err()
+        e.observe(
+            &command(Action::Resize(crate::contract::view::Orientation::Portrait)),
+            Phase::Foreground,
+            &child,
+            open,
+            0
+        )
+        .is_err()
     );
     e.observe(&launch, Phase::Foreground, &child, open, 0)
         .unwrap();
@@ -203,7 +212,7 @@ fn request_history_ownership_and_frozen_draft_are_checked_across_views() {
     assert!(!e.permits(&event(Input::Activate(5)), &file("Bay"), 1));
     assert!(
         e.observe(
-            &command(Action::Resize),
+            &command(Action::Resize(crate::contract::view::Orientation::Portrait)),
             Phase::Foreground,
             &child,
             Timeline {

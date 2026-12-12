@@ -824,7 +824,10 @@ fn access_is_trusted_and_can_discard_unsent_work_without_app_input() {
                 assert_eq!(d.client.draft(), "Unsent");
                 d.step(Event::Key(19));
                 assert_eq!(d.client.portal.phase(), Phase::Paused);
-                let stale = d.client.portal.command(Action::Resume);
+                let stale = d
+                    .client
+                    .portal
+                    .command(Action::Resume(crate::contract::view::Orientation::Portrait));
                 d.step(Event::Key(20));
                 d.step(Event::Key(4));
                 d.step(Event::Key(1));

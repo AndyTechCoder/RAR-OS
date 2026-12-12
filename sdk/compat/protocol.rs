@@ -5,7 +5,7 @@ use super::{
     bridge::{Fix, Opening, Preference, Release, Route, Unsupported},
     storage::Files,
     types::{Cpu, Error, Origin, Result, Rights, Text},
-    view::{Input, Node, Phase, Role, Surface, Timeline},
+    view::{Extent, Input, Node, Orientation, Phase, Role, Surface, Timeline},
 };
 
 pub const HEADER: usize = 21;
@@ -57,10 +57,10 @@ pub enum Action {
     Event(Input),
     Keys(Text<512>),
     Eof,
-    Resize,
+    Resize(Orientation),
     Pause,
     Stop,
-    Resume,
+    Resume(Orientation),
     Finish,
     Quiesce,
     Drain,
@@ -112,7 +112,7 @@ impl Console<'_> {
     }
 }
 pub enum Message<'a> {
-    Start(Start),
+    Start(Orientation, Start),
     Command(Command),
     Isolation,
     Shutdown,
@@ -328,10 +328,12 @@ impl Writer<'_> {
                 self.text(&value)
             }
             Action::Eof => self.u8(7),
-            Action::Resize => self.u8(8),
+            Action::Resize(Orientation::Portrait) => self.u8(8),
+            Action::Resize(Orientation::Landscape) => self.u8(15),
             Action::Pause => self.u8(9),
             Action::Stop => self.u8(10),
-            Action::Resume => self.u8(11),
+            Action::Resume(Orientation::Portrait) => self.u8(11),
+            Action::Resume(Orientation::Landscape) => self.u8(16),
             Action::Finish => self.u8(12),
             Action::Quiesce => self.u8(13),
             Action::Drain => self.u8(14),
@@ -351,7 +353,10 @@ impl Writer<'_> {
             self.tag(ROLES, &n.role)?;
             self.text(&n.text)?;
             self.text(&n.hint)?;
-            self.u16(n.size)?;
+            let size = n.size
+                | (u16::from(n.width == Extent::Wrap) << 14)
+                | (u16::from(n.height == Extent::Fill) << 15);
+            self.u16(size)?;
             self.u8(n.enabled.into())?;
             self.u8(n.clickable.into())?;
             self.u8(n.visible.into())?;
@@ -387,8 +392,11 @@ impl Writer<'_> {
     fn message(&mut self, m: &Message<'_>) -> Result<()> {
         use Message::*;
         match m {
-            Start(start) => {
-                self.u8(1)?;
+            Start(orientation, start) => {
+                self.u8(match orientation {
+                    Orientation::Portrait => 1,
+                    Orientation::Landscape => 23,
+                })?;
                 self.tag(ITEMS, &start.item)?;
                 self.u16(start.cpu.machine())?;
                 self.tag(PREFERENCES, &start.preference)
@@ -602,10 +610,12 @@ impl<'a> Reader<'a> {
             5 => Action::Event(Input::Replace(self.u32()?, self.text()?)),
             6 => Action::Keys(self.text()?),
             7 => Action::Eof,
-            8 => Action::Resize,
+            8 => Action::Resize(Orientation::Portrait),
+            15 => Action::Resize(Orientation::Landscape),
             9 => Action::Pause,
             10 => Action::Stop,
-            11 => Action::Resume,
+            11 => Action::Resume(Orientation::Portrait),
+            16 => Action::Resume(Orientation::Landscape),
             12 => Action::Finish,
             13 => Action::Quiesce,
             14 => Action::Drain,
@@ -625,13 +635,29 @@ impl<'a> Reader<'a> {
         s.title = self.text()?;
         s.focus = self.u32()?;
         for _ in 0..self.u8()? {
+            let id = self.u32()?;
+            let parent = self.u32()?;
+            let role = self.tag(ROLES)?;
+            let text = self.text()?;
+            let hint = self.text()?;
+            let word = self.u16()?;
             s.add(Node {
-                id: self.u32()?,
-                parent: self.u32()?,
-                role: self.tag(ROLES)?,
-                text: self.text()?,
-                hint: self.text()?,
-                size: self.u16()?,
+                id,
+                parent,
+                role,
+                text,
+                hint,
+                size: word & 0x3fff,
+                width: if word & 0x4000 == 0 {
+                    Extent::Fill
+                } else {
+                    Extent::Wrap
+                },
+                height: if word & 0x8000 == 0 {
+                    Extent::Wrap
+                } else {
+                    Extent::Fill
+                },
                 enabled: self.flag()?,
                 clickable: self.flag()?,
                 visible: self.flag()?,
@@ -674,11 +700,18 @@ impl<'a> Reader<'a> {
     }
     fn message(&mut self) -> Result<Message<'a>> {
         let value = match self.u8()? {
-            1 => Message::Start(Start {
-                item: self.tag(ITEMS)?,
-                cpu: Cpu::parse(self.u16()?)?,
-                preference: self.tag(PREFERENCES)?,
-            }),
+            op @ (1 | 23) => Message::Start(
+                if op == 1 {
+                    Orientation::Portrait
+                } else {
+                    Orientation::Landscape
+                },
+                Start {
+                    item: self.tag(ITEMS)?,
+                    cpu: Cpu::parse(self.u16()?)?,
+                    preference: self.tag(PREFERENCES)?,
+                },
+            ),
             2 => Message::Command(self.command()?),
             3 => Message::Isolation,
             19 => Message::Shutdown,

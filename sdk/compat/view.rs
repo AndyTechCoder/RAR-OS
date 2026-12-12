@@ -33,6 +33,11 @@ pub enum Role {
     Busy,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Extent {
+    Fill,
+    Wrap,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Node {
     pub id: u32,
     pub parent: u32,
@@ -40,6 +45,8 @@ pub struct Node {
     pub text: Text<384>,
     pub hint: Text<128>,
     pub size: u16,
+    pub width: Extent,
+    pub height: Extent,
     pub enabled: bool,
     pub clickable: bool,
     pub visible: bool,
@@ -54,6 +61,8 @@ impl Node {
         text: Text::EMPTY,
         hint: Text::EMPTY,
         size: 16,
+        width: Extent::Fill,
+        height: Extent::Wrap,
         enabled: true,
         clickable: false,
         visible: true,

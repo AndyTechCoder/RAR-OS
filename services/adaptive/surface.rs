@@ -6,7 +6,7 @@ use super::{
         bridge::Route,
         protocol::{Action, Command, Item},
         types::{Error, Result},
-        view::{CONTROLS, Input, Node, Phase, Role, Surface},
+        view::{CONTROLS, Extent, Input, Node, Phase, Role, Surface},
     },
     services::{
         editor::cluster_len,
@@ -436,12 +436,57 @@ impl<'a> Layout<'a> {
         let minimum = if node.interactive() { min.max(44) } else { min };
         (kind, face, minimum.max(face.line() + 8))
     }
+    /// Direct layout honors the signed content-width hint. A group
+    /// cannot be its own descendant. Surface::add requires each parent
+    /// to precede its children and the whole tree has at most 12 nodes.
+    fn fit_width(&self, n: &Node, limit: i32) -> i32 {
+        if n.width == Extent::Fill || !self.window.route.original() {
+            return limit;
+        }
+        let (kind, face, _) = self.look(n);
+        let preferred = match kind {
+            Detail::Group => {
+                let mut widest = 0;
+                let mut count = 0;
+                for child in self.surface.nodes() {
+                    if child.visible && child.parent == n.id {
+                        widest = widest.max(self.fit_width(child, limit));
+                        count += 1;
+                    }
+                }
+                if n.role == Role::Row && count > 0 {
+                    // Equal lanes, as in the hit-tested row below.
+                    widest * count + 5 * (count - 1)
+                } else {
+                    widest
+                }
+            }
+            Detail::Button => face.measure(n.text.as_str()) + 24,
+            Detail::Edit => {
+                face.measure(n.text.as_str())
+                    .max(face.measure(n.hint.as_str()))
+                    + 36
+            }
+            Detail::Progress => {
+                if n.role == Role::Busy {
+                    28
+                } else {
+                    96
+                }
+            }
+            _ => face.measure(n.text.as_str()) + 4,
+        };
+        preferred
+            .max(if n.interactive() { 44 } else { 1 })
+            .min(limit)
+    }
     fn place(&mut self, index: usize, x: i32, y: i32, width: i32, parent: bool) -> Result<i32> {
         let n = self.surface.nodes().get(index).ok_or(Error::State)?;
         if !n.visible {
             return Ok(0);
         }
         let (kind, face, mut h) = self.look(n);
+        let width = self.fit_width(n, width);
         if matches!(n.role, Role::Label | Role::Button) {
             let space = if kind == Detail::Button {
                 width - 16
@@ -505,8 +550,11 @@ impl<'a> Layout<'a> {
                 top += row_height + gap;
             }
             h = (top - y - gap).max(if n.interactive() { 44 } else { 0 });
-            self.cells[own].area.h = h;
         }
+        if n.height == Extent::Fill && self.window.route.original() {
+            h = h.max(self.window.viewport.h);
+        }
+        self.cells[own].area.h = h;
         Ok(h)
     }
     pub fn command(&self, input: Input) -> Command {

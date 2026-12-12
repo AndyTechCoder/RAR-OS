@@ -193,7 +193,9 @@ fn optional(
             Ok(Delivery::Refused(Error::Rollback))
         );
         assert_eq!(p.catalog().invocation(), None);
-        let stale = p.command(Command::Resize);
+        let stale = p.command(Command::Resize(
+            crate::contract::view::Orientation::Portrait,
+        ));
         p.shutdown().unwrap();
         assert_eq!(p.session(), None);
         assert!(p.deliver(stale).is_err());

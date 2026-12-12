@@ -160,7 +160,7 @@ impl Editor {
         let mut destination = if child { self.edit } else { self.home };
         let mut activate = false;
         match request {
-            Message::Start(_) => {
+            Message::Start(..) => {
                 check(self.parent.is_none() && !child)?;
                 expected.callbacks = history(&[1, 2, 3]);
             }
@@ -192,7 +192,7 @@ impl Editor {
                         expected.callbacks = history(&[24, 20, 7, 2, 9, 3, 21, 22]);
                     }
                     Action::Event(Input::Activate(_)) if self.saving(request) => (),
-                    Action::Resume => {
+                    Action::Resume(_) => {
                         expected.callbacks = match (previous, child) {
                             (Phase::Paused, false) => 3,
                             (Phase::Paused, true) => 19,
@@ -201,7 +201,7 @@ impl Editor {
                             _ => return Err(Error::State),
                         };
                     }
-                    Action::Resize
+                    Action::Resize(_)
                     | Action::Event(Input::Focus(_) | Input::Next | Input::Previous) => (),
                     _ => return Err(Error::State),
                 }

@@ -96,6 +96,66 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn original_content_width_drives_hits_and_adapted_layout_preserves_targets() {
+        use super::contract::view::Extent;
+        for (width, height) in [(320, 480), (640, 480), (256, 384), (512, 384)] {
+            for route in [Route::Direct, Route::Adapted] {
+                let mut s = Surface::EMPTY;
+                s.phase = Phase::Foreground;
+                s.epoch = 8;
+                s.invocation = 4;
+                s.title = Text::new("Sizes").unwrap();
+                s.add(Node {
+                    id: 1,
+                    role: Role::Column,
+                    height: Extent::Fill,
+                    ..Node::EMPTY
+                })
+                .unwrap();
+                s.add(Node {
+                    id: 2,
+                    parent: 1,
+                    role: Role::Button,
+                    clickable: true,
+                    width: Extent::Wrap,
+                    text: Text::new("Hi").unwrap(),
+                    ..Node::EMPTY
+                })
+                .unwrap();
+                s.add(Node {
+                    id: 3,
+                    parent: 1,
+                    role: Role::Edit,
+                    width: Extent::Wrap,
+                    hint: Text::new("Your name").unwrap(),
+                    ..Node::EMPTY
+                })
+                .unwrap();
+                let w =
+                    Window::new(width, height, Preferences::STANDARD, Item::Trail, route).unwrap();
+                let l = Layout::new(w, &s, 0, true).unwrap();
+                let root = l.find(1).unwrap().area;
+                let button = l.find(2).unwrap().area;
+                let field = l.find(3).unwrap().area;
+                assert!(button.w >= 44 && field.w >= 44 && button.h >= 44 && field.h >= 44);
+                assert_eq!(root.w, w.viewport.w);
+                assert_eq!(
+                    l.hit(button.x + 10, button.y + 10),
+                    Some(Hit::Control(l.command(Input::Activate(2))))
+                );
+                if route.original() {
+                    assert_eq!(root.h, w.viewport.h);
+                    assert!(field.w > button.w && field.w < root.w);
+                    assert_eq!(l.hit(button.right() + 2, button.y + 10), None);
+                } else {
+                    assert!(root.h < w.viewport.h);
+                    assert_eq!(button.w, root.w);
+                    assert_eq!(field.w, root.w);
+                }
+            }
+        }
+    }
     fn model() -> Surface {
         let mut s = Surface::EMPTY;
         s.phase = Phase::Foreground;

@@ -9,7 +9,7 @@ use crate::{
         bridge::Preference,
         protocol::{Action, Channel, Item, LIMIT, Link, Start},
         types::{Cpu, Error, Rights},
-        view::{Input, Role},
+        view::{Input, Orientation, Role},
     },
     launch::{Change, Front, Retained},
     library,
@@ -105,7 +105,10 @@ fn rejection<S: Store, C: Channel>(p: &mut Portal<S, C>, cpu: Cpu) {
     assert!(matches!(p.act(Action::Pause), Ok(Delivery::Hidden(_))));
     assert!(p.picture().is_err());
     assert!(matches!(p.act(Action::Stop), Ok(Delivery::Hidden(_))));
-    assert_eq!(p.act(Action::Resume), Ok(Delivery::Visible));
+    assert_eq!(
+        p.act(Action::Resume(Orientation::Portrait)),
+        Ok(Delivery::Visible)
+    );
     assert_eq!(p.deliver(old), Err(Error::Stale));
     p.catalog().revoke(old.invocation, Rights::VIEW).unwrap();
     assert!(p.picture().is_err());

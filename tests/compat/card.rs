@@ -74,11 +74,14 @@ fn picture(value: &str, saved: bool) -> Surface {
 fn draft() -> Editor {
     let mut edit = Editor::load(&file(HOME, HEADER, "Bay")).unwrap();
     edit.observe(
-        &Message::Start(Start {
-            item: Item::Card,
-            cpu: Cpu::X64,
-            preference: Preference::Automatic,
-        }),
+        &Message::Start(
+            crate::contract::view::Orientation::Portrait,
+            Start {
+                item: Item::Card,
+                cpu: Cpu::X64,
+                preference: Preference::Automatic,
+            },
+        ),
         &picture("Bay", false),
         0,
     )
@@ -105,8 +108,8 @@ fn the_active_button_and_exact_record_are_required() {
         assert!(!edit.permits(&save, &valid, count));
     }
     for wrong in [
-        Action::Resize,
-        Action::Resume,
+        Action::Resize(crate::contract::view::Orientation::Portrait),
+        Action::Resume(crate::contract::view::Orientation::Portrait),
         Action::Finish,
         Action::Event(Input::Activate(3)),
         Action::Event(Input::Back),
@@ -139,12 +142,22 @@ fn the_active_button_and_exact_record_are_required() {
 fn no_label_or_invalid_snapshot_acknowledges_an_edit() {
     let mut editor = draft();
     for (request, shown, preview, writes) in [
-        (Action::Resize, "Bays", true, 0),
+        (
+            Action::Resize(crate::contract::view::Orientation::Portrait),
+            "Bays",
+            true,
+            0,
+        ),
         (Action::Event(Input::Activate(4)), "Bays", true, 0),
         (Action::Event(Input::Activate(4)), "Bay", true, 1),
         (Action::Event(Input::Activate(4)), "Bays", false, 1),
         (Action::Event(Input::Activate(4)), "Bays", true, 2),
-        (Action::Resume, "Bay", false, 0),
+        (
+            Action::Resume(crate::contract::view::Orientation::Portrait),
+            "Bay",
+            false,
+            0,
+        ),
         (
             Action::Event(Input::Replace(3, Text::new("Bay").unwrap())),
             "Bays",

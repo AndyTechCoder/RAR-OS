@@ -123,7 +123,10 @@ fn activity_end_to_end_on_both_routes_and_cpus() {
                 };
                 begin(p, s);
                 let old = p.command(Action::Event(Input::Next));
-                assert_eq!(p.act(Action::Resize), Ok(Delivery::Visible));
+                assert_eq!(
+                    p.act(Action::Resize(crate::contract::view::Orientation::Portrait)),
+                    Ok(Delivery::Visible)
+                );
                 assert_eq!(p.deliver(old), Err(Error::Stale));
                 assert_eq!(activate(p), Ok(Delivery::Visible));
                 assert_eq!(p.picture().unwrap().controls.nodes()[2].text.as_str(), "1");
@@ -132,7 +135,10 @@ fn activity_end_to_end_on_both_routes_and_cpus() {
                 assert_eq!(p.act(Action::Pause), Ok(Delivery::Hidden(Phase::Paused)));
                 assert!(p.picture().is_err());
                 assert_eq!(p.act(Action::Stop), Ok(Delivery::Hidden(Phase::Stopped)));
-                assert_eq!(p.act(Action::Resume), Ok(Delivery::Visible));
+                assert_eq!(
+                    p.act(Action::Resume(crate::contract::view::Orientation::Portrait)),
+                    Ok(Delivery::Visible)
+                );
                 let rights = p.selected().unwrap().release.request;
                 let choice = Start {
                     item: Item::Update,
@@ -214,7 +220,8 @@ fn private_process_console_clone_and_framebuffer() {
                 p.act(Action::Keys(Text::new("Day 1\n").unwrap())).unwrap();
                 assert!(p.picture().unwrap().stdout().ends_with(b"Day 1\nSaved\n> "));
                 p.act(Action::Pause).unwrap();
-                p.act(Action::Resume).unwrap();
+                p.act(Action::Resume(crate::contract::view::Orientation::Portrait))
+                    .unwrap();
                 p.act(Action::Eof).unwrap();
                 assert_eq!(p.picture().unwrap().state(), Some(State::Exit(0)));
                 finish(p);
@@ -300,7 +307,7 @@ fn expiry_or_account_change_discards_a_suspended_peer() {
             preference: Preference::Automatic,
         };
         begin(p, s);
-        let old = p.command(Action::Resize);
+        let old = p.command(Action::Resize(crate::contract::view::Orientation::Portrait));
         assert_eq!(p.act(Action::Pause), Ok(Delivery::Hidden(Phase::Paused)));
         assert!(!p.tick(499).unwrap());
         assert!(p.tick(500).unwrap());
@@ -430,11 +437,14 @@ fn stale_command_never_advances_to_another_principal() {
         }
         fn receive(&mut self) -> Result<Message<'_>> {
             Ok(match self.sent {
-                0 => Message::Start(Start {
-                    item: Item::Pages,
-                    cpu: Cpu::X64,
-                    preference: Preference::Automatic,
-                }),
+                0 => Message::Start(
+                    crate::contract::view::Orientation::Portrait,
+                    Start {
+                        item: Item::Pages,
+                        cpu: Cpu::X64,
+                        preference: Preference::Automatic,
+                    },
+                ),
                 1 => Message::Lease(Opening {
                     invocation: 1,
                     revision: 1,
@@ -444,7 +454,7 @@ fn stale_command_never_advances_to_another_principal() {
                 254 => Message::Command(Command {
                     invocation: 1,
                     epoch: 2,
-                    action: Action::Resize,
+                    action: Action::Resize(crate::contract::view::Orientation::Portrait),
                 }),
                 _ => Message::Ok,
             })
