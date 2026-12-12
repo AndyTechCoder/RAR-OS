@@ -545,3 +545,6 @@ fn creation_is_durable_even_after_a_read_only_handle_closes() {
         Some(Error::Policy)
     );
 }
+
+#[path = "checksums.rs"]
+mod checksums;

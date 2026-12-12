@@ -10,6 +10,7 @@ import packages
 import axml
 import examples
 import programs
+import compiler
 
 
 def generate():
@@ -19,6 +20,7 @@ def generate():
     yield from axml.vectors()
     yield from examples.vectors(key)
     yield from programs.vectors(key)
+    yield from compiler.vectors(key)
 
 
 def main():

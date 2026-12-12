@@ -75,3 +75,42 @@ budget through a complete button action and compares both execution paths.
 The read-only creation sample tests persistence on close before an abort.
 A separately signed Linux statement asks for a notification scope outside
 the platform's current ABI. It must fail before it can open a session.
+
+### Compiler-generated Sum
+
+[Compiler ABI contract](../../docs/interfaces/compiler-abi-v0.md) and
+[build measurements](../../docs/evidence/adaptive/checksum-build.json).
+The two original source files checksum.rs and checksum.ld are project
+test data with the same rights as the rest of this repository. No new
+license grant or vendor application is included. Use the exact offline
+[build image](../../tools/rar-lab/adaptive/images.json), ID
+`sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b`,
+under the approved build isolation, limits, read-only base and tmpfs.
+The image supplies Rust 1.95.0 and rust-lld under the compiler licenses
+recorded in the lab guide. No host SDK or platform libraries go into
+the applications. Do not execute or install the outputs.
+
+Within that sandbox, `python3 -I -B tests/compat/compiler.py` compares both
+independent builds for every variant, checks the result against each
+hex file and prints the exact tool, source and output digests. The generator
+in fixtures.py uses this same pinned build environment. Add --listing to
+compiler.py to inspect the assembly. The triples are x86_64-unknown-none
+and aarch64-unknown-none, the linker script is checksum.ld, and only the
+second revision has --cfg version2. The compiler emits an object without
+startup files. The static executable uses the Linux process and syscall
+conventions for read, write and exit. Its machine code has no dependency
+on a kernel, C library, native RAR API or imported loader. A first build
+with an implicit counter overflow panic was rejected before signing.
+A checked byte counter handles that case explicitly.
+
+The application requests view only. It writes a prompt and a newline
+to stdout. It hashes up to 255 bytes before LF or EOF in 32-byte chunks,
+including NUL and CR. Bytes after LF in the last chunk are unused.
+The hexadecimal output has eight uppercase digits, two spaces, a
+three-digit decimal length, a space, `bytes` and LF. Empty input at EOF
+uses the initial value. The update uses a different initial value.
+The 256th non-LF byte is an error on stderr with exit status 65. Read or
+write failure exits with 74. An invalid process entry check exits with 70.
+The signed input is the unmodified stripped output, including the
+resident header table. The two linker sections for DATA and BSS share a
+single non-executable writable load.

@@ -109,7 +109,13 @@ impl<'a> Image<'a> {
             let table = region(bytes, sh, 64 * sections)?;
             require(table[..64] == [0; 64])?;
             for row in table.chunks_exact(64).skip(1) {
-                if u32le(row, 4)? != 8 {
+                let kind = u32le(row, 4)?;
+                // Static programs have no link editor or thread-local
+                // storage. Never treat outstanding relocations as applied.
+                if !shared && (matches!(kind, 4 | 6 | 9 | 11 | 19) || u64le(row, 8)? & 0x400 != 0) {
+                    return Err(Error::Unsupported);
+                }
+                if kind != 8 {
                     region(bytes, usize64(row, 24)?, usize64(row, 32)?)?;
                 }
             }

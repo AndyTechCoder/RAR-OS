@@ -74,7 +74,7 @@ if __name__=="__main__":
 
 
 def inspect_executables(work):
-    for label in ("journal","journal2","family","coast","readonly","inspect","spin","fault","stop"):
+    for label in ("journal","journal2","family","coast","readonly","inspect","spin","fault","stop","sum","sum2"):
         for suffix,machine in [("x",62),("a",183)]:
             name=label+suffix
             raw=item(name)
@@ -87,7 +87,12 @@ def inspect_executables(work):
             path.write_bytes(raw)
             info=check_output(["/usr/bin/readelf","-Whl",path])
             assert b"EXEC (Executable file)" in info and b"INTERP" not in info
-            assert b"0x400100" in info and info.count(b"LOAD")==3
+            assert info.count(b"LOAD")==3
+            if label in ("sum","sum2"):
+                assert b"PHDR" in info and b"GNU_STACK" in info and b"RWE" not in info
+                assert auth[10:12] == bytes((1,0)) and len(raw) <= 16384
+            else:
+                assert b"0x400100" in info
             (work/"public").write_bytes(item("spki"))
             (work/"sig").write_bytes(auth[128:])
             verified=check_output(["/usr/bin/openssl","dgst","-sha256","-keyform","DER",
@@ -108,7 +113,7 @@ def inspect_executables(work):
                         cursor+=8
                     assert len(surface)==40960
                     print(name,sample,sha256(surface).hexdigest())
-    print("18 standalone executables verified")
+    print("22 standalone executables verified")
 
 
 if __name__=="__main__":

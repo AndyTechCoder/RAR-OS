@@ -1,0 +1,71 @@
+{
+  "inputs": {
+    "rustc": "bff349e72704ff70bc08a234a3847338e797065bbedde5e556808bc87b7bf7c6",
+    "rust-lld": "60f305b55da767671e895b231e0c78e87f4ccbf790d7181842039c53bb60281c",
+    "readelf": "4a387d80a70e6e97ef940a666fab59d5c38e7cf19ff907192fa983cb8505a7de",
+    "checksum.rs": "1f0355f2240dbd9cb9005d0900e337f9cdcd161850f8ff5cbea38f61b725df3f",
+    "checksum.ld": "cb2ca78fa861cbc96453dc1e3c720e5561559a98dec7b4cfee5e90121a79757c",
+    "compiler.py": "d7791aecc7bfa0dc49c93061560bcf27d4b547709d621be1bc546083397e3a26"
+  },
+  "compiler": [
+    "--edition=2024",
+    "--crate-type=lib",
+    "--emit=obj,asm",
+    "-Dwarnings",
+    "-Copt-level=s",
+    "-Cpanic=abort",
+    "-Ccodegen-units=1",
+    "-Cno-redzone=yes",
+    "-Crelocation-model=static",
+    "-Cdebuginfo=0",
+    "-Coverflow-checks=yes"
+  ],
+  "linker": [
+    "-flavor",
+    "gnu",
+    "--threads=1",
+    "-static",
+    "--no-undefined",
+    "--gc-sections",
+    "--strip-all",
+    "--build-id=none",
+    "-z",
+    "max-page-size=4096",
+    "-z",
+    "noexecstack"
+  ],
+  "outputs": [
+    {
+      "isa": "x86_64",
+      "version": 1,
+      "builds": 2,
+      "size": 8616,
+      "sha256": "50fdbffd64cf75c88bd7ff88abe5fc10bc67ff1a0af4f1c7e1a4b9d266fab05b",
+      "assembly": "483606a45b50eb62c3e2f414133f5007f0de24238b941912ef0fe1b8b8ed1346"
+    },
+    {
+      "isa": "x86_64",
+      "version": 2,
+      "builds": 2,
+      "size": 8616,
+      "sha256": "0ab466444c84cfb7aa0e608ca869d34229233b42d8752f5ed5ce0fb6efe689c4",
+      "assembly": "020bf40b5ae9677b0e78cac2b8cd05ce0c4295caa1299b9d871c4d239148adf2"
+    },
+    {
+      "isa": "aarch64",
+      "version": 1,
+      "builds": 2,
+      "size": 8616,
+      "sha256": "fd2208f9bbc265aab1166d6dacaa3e5ea52032fe9f04e47a548ab72386c6cf90",
+      "assembly": "b853b5bed4aec6fdc5efbaa9806c8f5a1f07636731edf16c71293c521fea3889"
+    },
+    {
+      "isa": "aarch64",
+      "version": 2,
+      "builds": 2,
+      "size": 8616,
+      "sha256": "736771707bf35be98cd32a304f8f3e8564a531340d36bcd9e399f3f2a2740493",
+      "assembly": "0e8d3e15371037353cc71e8cc89940248710a1e2f43e435c1f1b995925667313"
+    }
+  ]
+}
