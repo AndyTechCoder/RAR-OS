@@ -401,11 +401,18 @@ fn floor<S: Store, C: Channel>(p: &mut Portal<S, C>, cpu: Cpu, item: Item, versi
     assert_eq!(p.catalog().invocation(), None);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Exercise {
+    Library,
+    Routes,
+    Postcards,
+    Detach,
+}
+
 struct Journey {
     cpu: Cpu,
     resume: bool,
-    detach: bool,
-    routes: bool,
+    exercise: Exercise,
 }
 
 #[inline(never)]
@@ -420,9 +427,9 @@ fn run<'a>(
     let Journey {
         cpu,
         resume,
-        detach,
-        routes,
+        exercise,
     } = journey;
+    let detach = exercise == Exercise::Detach;
     let mut editor = [0; 128 * 1024];
     let session = u64::from(token) + 1;
     let (mut workspace, private) = if resume {
@@ -465,7 +472,10 @@ fn run<'a>(
     fix(p.catalog());
     signal(format_args!("RAR-CPU:{}", cpu.machine()));
     interact(&mut Front::new(&mut workspace, &mut p, cpu));
-    if routes {
+    if exercise == Exercise::Postcards {
+        floor(&mut p, cpu, Item::Postcard, 2);
+        line(b"RAR-CHECK:POSTCARD-FLOOR");
+    } else if exercise == Exercise::Routes {
         floor(&mut p, cpu, Item::Waypoints, if resume { 3 } else { 2 });
         floor(&mut p, cpu, Item::Sum, 2);
         line(b"RAR-CHECK:BOTH-FLOORS");
@@ -488,10 +498,15 @@ fn run<'a>(
     line(b"RAR-APP:STORAGE-OK");
 }
 pub fn session(mode: u8, token: u32) {
-    let detach = mode.eq_ignore_ascii_case(&b'E');
-    let routes = matches!(mode.to_ascii_uppercase(), b'I' | b'K');
-    let cpu = if matches!(mode.to_ascii_uppercase(), b'G' | b'I')
-        || (detach && cfg!(target_arch = "x86_64"))
+    let exercise = match mode.to_ascii_uppercase() {
+        b'E' => Exercise::Detach,
+        b'I' | b'K' => Exercise::Routes,
+        b'F' | b'O' => Exercise::Postcards,
+        b'G' | b'X' => Exercise::Library,
+        _ => panic!(),
+    };
+    let cpu = if matches!(mode.to_ascii_uppercase(), b'G' | b'I' | b'F')
+        || (exercise == Exercise::Detach && cfg!(target_arch = "x86_64"))
     {
         Cpu::Arm64
     } else {
@@ -503,8 +518,7 @@ pub fn session(mode: u8, token: u32) {
             Journey {
                 cpu,
                 resume,
-                detach,
-                routes,
+                exercise,
             },
             token,
             docs,

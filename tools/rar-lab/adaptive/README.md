@@ -310,6 +310,35 @@ results. Keep different challenge pairs in separate records. Tests in
 tests.py independently constrain the launcher frames, capture budget,
 profile selection and Rust fixture.
 
+### Orientation and long sessions
+
+The cards_arm64 and cards_x64 profiles share the offline apps devices,
+limits and two-boot storage contract. Select F or O on the first boot,
+f or o on the second. The pinned postcards.py supplies 529 then 34
+bounded packets, 14 then 8 fixed captures including return to Notes.
+The only variable data in these packets is the public challenge. Require
+the first 96 prompts of each boot to be RAR-LAB:NEXT and later prompts
+to be exactly one greater-than sign. The receiver may consume only the
+next scripted event. The script cannot exceed 576 prompts per boot.
+No extra monitor command or disk can be selected.
+
+Three old events arrive during the first boot. A short keyboard packet
+at generation 257, a long pointer activation and a short keyboard packet
+at generation 513 must all fail to advance the sequence. Require the
+first 256 states plus a truncation marker in the serial preview. The
+model digest still covers every presentation, including selection,
+orientation-specific labels, layout sizing and confirmation results.
+Both boots must reject installation of the superseded Postcard release.
+
+Use the apps host replay procedure with RAR_POSTCARD_REPLAY and the exact
+test conversations::replay::replay_postcards. Keep the SOURCE and JOB
+lines followed by 22 RASTER, two MODEL and two DAMAGE lines in observed
+order. tests/compat/postcards.rs checks against independently specified
+text, selection endpoints, callbacks, version-specific indicators, grant
+state and save outcomes. The host recomputes every frame with full and
+retained rendering. tests.py bounds the capture bytes below 19 MiB,
+within the common 20 MiB total output ceiling.
+
 ### Independent sender and recipient decisions
 
 The reviewed paired profiles at 53c57d6444c3de913a9e0c2bc30f98ba68fef8a7

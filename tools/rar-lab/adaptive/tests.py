@@ -5,7 +5,7 @@ import unittest
 
 HERE = Path(__file__).parent
 scope = {"__name__": "data_only"}
-for name in ("guard", "build", "launch", "app_frames", "routes", "pair", "removal", "controller", "verify"):
+for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "pair", "removal", "controller", "verify"):
     path = HERE / (name + ".py")
     exec(compile(path.read_text(), str(path), "exec"), scope)
 
@@ -45,7 +45,7 @@ class Lab(unittest.TestCase):
         limits=scope["CAPTURES"]
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair",
                                       "recovery","apps_arm64","apps_x64","removal",
-                                      "routes_arm64","routes_x64","offline","decline",
+                                      "routes_arm64","routes_x64","cards_arm64","cards_x64","offline","decline",
                                       "silent","unpaired","lostreceipt","localtimeout","offertimeout"})
         for token in [b"12345678",b"deadbeef"]:
             frames=tuple(len(scope["app_frames"](token,n)[1])+1 for n in (1,2))
@@ -114,6 +114,58 @@ class Lab(unittest.TestCase):
             budget+=4*width*480+32
         self.assertLess(budget,19*1024*1024)
         for token, episode in [(b"00",1),("deadbeef",2),(b"1234\0def",1),(b"12345678",0),(b"12345678",3)]:
+            with self.assertRaises(ValueError):
+                make(token,episode)
+
+    def test_postcard_challenges_and_extended_generation(self):
+        self.assertEqual(scope["postcard_fixture"](),
+                         (HERE.parents[2] / "tests/compat/postcards.hex").read_text())
+        make=scope["postcard_frames"]
+        budget=0
+        for n,total,images,count in [(1,529,14,3),(2,34,8,4)]:
+            events, pics, pages, opens=make(b"feedc0de",n)
+            other, labels, view, stamps=make(b"badc1a55",n)
+            self.assertEqual((pics,pages,opens),(labels,view,stamps))
+            self.assertEqual((len(events),len(pics)+1,len(opens)),(total,images,count))
+            self.assertTrue(all(pages[i]==v[0] and v[1]&1 for i,v in opens.items()))
+            self.assertEqual(len(set(pics.values())),images-1)
+            self.assertTrue(all(0<=i<total and label.islower() and label.isalpha()
+                                for i,label in pics.items()))
+            for mode in ("cards_arm64","cards_x64"):
+                self.assertEqual(scope["CAPTURES"][mode][n-1],images)
+            width, stamp, changed=320,0,0
+            repeated={}
+            for i,(a,b) in enumerate(zip(events,other,strict=True)):
+                if i in pics:
+                    budget+=4*width*480+32
+                op=a[0]&127
+                size=5 if a[0]&128 else 2
+                self.assertTrue(size<=len(a)<=14 and op in b"BTGCSDKIU")
+                generation=int.from_bytes(a[1:size],"little")
+                self.assertEqual(generation>255,size==5)
+                self.assertGreater(generation,0)
+                if a!=b:
+                    changed+=1
+                    self.assertIn(op,b"IK")
+                    self.assertEqual(a[size:],b"\x08feedc0de")
+                    self.assertEqual(b,a[:size]+b"\x08badc1a55")
+                if generation<=stamp:
+                    repeated[i]=generation
+                    continue
+                stamp+=1
+                self.assertEqual(generation,stamp)
+                if op in b"DU":
+                    width=640 if op==ord("D") else 320
+            self.assertEqual((stamp,changed,width),(len(pages),4-n,320))
+            self.assertEqual(repeated,{256:1,513:257,514:1} if n==1 else {})
+            self.assertEqual(events[-1][0]&127,ord("S"))
+            if n==1:
+                self.assertEqual(events[257],b"\xcb\x01\x01\0\0\x08feedc0de")
+                self.assertEqual(events[513],b"\xc2\x01\x01\0\0A\x01\x19\x01")
+            budget+=4*320*480+32
+        self.assertLess(budget,19*1024*1024)
+        for token, episode in [(b"123",1),("deadbeef",2),(b"12345678",False),(b"deadbeef",3),
+                               (b"DEADBEEF",1),(b"1234\0def",2),(b"deadbeef",1.0)]:
             with self.assertRaises(ValueError):
                 make(token,episode)
 
@@ -525,6 +577,13 @@ class Lab(unittest.TestCase):
         self.assertIn("\njourney\nlaunch('arm64','routes_x64',",
                       audit["program"](test,scripts,record,0))
 
+        test=dict(r,scenario="cards_arm64")
+        scripts["postcards.py"]="letters"
+        self.assertEqual(audit["profile"](test,pin,source),("arm64","cards_arm64"))
+        self.assertIn("\nletters\nlaunch('arm64','cards_arm64',",
+                      audit["program"](test,scripts,record,0))
+        self.assertEqual(audit["program"](test,scripts,dict(record,phase="build-a"),0),
+                         "g\nmake\nguard({})\nbuild('arm64','pack',True)")
         scripts["pair.py"]="linked"
         for mode in scope["PAIRED_CASES"]:
             different=dict(r,scenario=mode,peer="x86_64",third="22222222",other_volume="3"*32,paired_review=1,

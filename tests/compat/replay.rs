@@ -70,7 +70,14 @@ impl Draws {
     }
 }
 
-fn sample(cpu: Cpu, token: &str, second: &str, routes: bool) {
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Trace {
+    Library,
+    Routes,
+    Postcards,
+}
+
+fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
     let a = token.to_owned();
     let b = second.to_owned();
     for value in [&a, &b] {
@@ -78,10 +85,10 @@ fn sample(cpu: Cpu, token: &str, second: &str, routes: bool) {
     }
     lab(move |p| {
         let mut home = Vec::new();
-        let mut lines = if routes {
-            include_str!("routes.hex")
-        } else {
-            include_str!("session.hex")
+        let mut lines = match trace {
+            Trace::Routes => include_str!("routes.hex"),
+            Trace::Postcards => include_str!("postcards.hex"),
+            Trace::Library => include_str!("session.hex"),
         }
         .lines();
         for (pass, nonce) in [(1, a.as_str()), (2, b.as_str())] {
@@ -99,7 +106,7 @@ fn sample(cpu: Cpu, token: &str, second: &str, routes: bool) {
                 let id = t.resolve(0, "Journal/Coast path").unwrap();
                 let mut w = Workspace::new(2, t, &mut edit, id, false).unwrap();
                 w.gallery = id;
-                assert_eq!(w.note.text().contains(&a), !routes);
+                assert_eq!(w.note.text().contains(&a), trace == Trace::Library);
                 w
             };
             let mut ui = Front::new(&mut workspace, p, cpu);
@@ -110,13 +117,19 @@ fn sample(cpu: Cpu, token: &str, second: &str, routes: bool) {
             let mut retained = Retained::new(&mut second_frame, &mut cache);
             let mut draws = Draws::default();
             let mut obs = Monitor::new();
-            let mut clock = if pass == 1 { 10 } else { 200 };
+            let mut clock = if pass == 1 {
+                10
+            } else if trace == Trace::Postcards {
+                900
+            } else {
+                200
+            };
             draws.check(&mut ui, &mut retained, &mut frame, &mut font);
             obs.observe(&mut ui).unwrap();
             let mut stale = 0;
             loop {
                 let (input, info) = lines.next().unwrap().split_once(' ').unwrap();
-                let (label, byte_index) = if routes {
+                let (label, byte_index) = if trace != Trace::Library {
                     (info, "-")
                 } else {
                     info.split_once(' ').unwrap()
@@ -194,7 +207,11 @@ fn sample(cpu: Cpu, token: &str, second: &str, routes: bool) {
                     "pass {pass}, step {step}, {frame_event:?}, {:?}",
                     ui.page()
                 );
-                if routes {
+                if trace == Trace::Postcards {
+                    postcards::check(&mut ui, pass, step, mark, &a, &b);
+                    continue;
+                }
+                if trace == Trace::Routes {
                     routes::check(&mut ui, pass, step, mark, &a, &b);
                     continue;
                 }
@@ -340,12 +357,30 @@ fn sample(cpu: Cpu, token: &str, second: &str, routes: bool) {
                     }
                 }
             }
-            assert_eq!(stale, usize::from(pass == 1));
-            assert_eq!(obs.notifications, usize::from(!routes && pass == 1));
+            assert_eq!(
+                stale,
+                if trace == Trace::Postcards && pass == 1 {
+                    3
+                } else {
+                    usize::from(pass == 1)
+                }
+            );
+            assert_eq!(
+                obs.notifications,
+                usize::from(trace == Trace::Library && pass == 1)
+            );
             let (pages, model) = obs.result();
-            assert_eq!(pages, expected);
+            assert_eq!(ui.sequence() as usize, expected.len() + 1);
+            if expected.len() > 256 {
+                assert_eq!(pages, format!("{}+", &expected[..256]));
+            } else {
+                assert_eq!(pages, expected);
+            }
             assert_eq!(ui.page(), Page::Library);
-            assert_eq!(ui.workspace.note.text().contains(&a), !routes);
+            assert_eq!(
+                ui.workspace.note.text().contains(&a),
+                trace == Trace::Library
+            );
             println!("MODEL {pass} {}", hex(model));
             assert!(draws.partial > 0 && draws.pixels < draws.total);
             println!(
@@ -381,13 +416,17 @@ fn hex(v: [u8; 32]) -> String {
 
 #[test]
 fn replay_app_session() {
-    replay("RAR_TEST_REPLAY", false);
+    replay("RAR_TEST_REPLAY", Trace::Library);
 }
 #[test]
 fn replay_routes() {
-    replay("RAR_ROUTE_REPLAY", true);
+    replay("RAR_ROUTE_REPLAY", Trace::Routes);
 }
-fn replay(variable: &str, routes: bool) {
+#[test]
+fn replay_postcards() {
+    replay("RAR_POSTCARD_REPLAY", Trace::Postcards);
+}
+fn replay(variable: &str, trace: Trace) {
     if let Ok(list) = std::env::var(variable) {
         for job in list.split(' ') {
             let fields = job.split(',').collect::<Vec<_>>();
@@ -398,15 +437,17 @@ fn replay(variable: &str, routes: bool) {
                 _ => panic!(),
             };
             println!("JOB {job}");
-            sample(cpu, fields[1], fields[2], routes);
+            sample(cpu, fields[1], fields[2], trace);
         }
     } else {
         for cpu in CPUS {
-            sample(cpu, "feedc0de", "decafbad", routes);
+            sample(cpu, "feedc0de", "decafbad", trace);
         }
     }
 }
 
+#[path = "postcards.rs"]
+mod postcards;
 #[path = "removal.rs"]
 mod removal;
 #[path = "routes.rs"]

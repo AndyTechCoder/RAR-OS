@@ -18,7 +18,7 @@ def sha(data):
 
 def transcript(serial, arch, nonce):
     require(re.fullmatch(r"[a-f0-9]{8}", nonce), "nonce")
-    events = [line for line in serial.decode("ascii").splitlines() if line.startswith("RAR-")]
+    events = [line for line in serial.decode("ascii").splitlines() if line.startswith("RAR-") or line==">"]
     prefix = {
         "arm64": ["RAR-BOOT:AARCH64", "RAR-ADAPTIVE:ARM64"],
         "x86_64": ["RAR-BOOT:UEFI", "RAR-KERNEL:ENTRY", "RAR-MEMORY:READY", "RAR-ALLOCATOR:READY",
@@ -550,7 +550,12 @@ def optional(run,boot,events,episodes,reference,frames):
     arch = run["scenario"].split("_")[1]
     token = run["nonce"] if episode == 1 else run["second"]
     routes = run["scenario"] in ("routes_arm64", "routes_x64")
+    cards = run["scenario"] in ("cards_arm64", "cards_x64")
     actions,names,pages,opens = frames(token.encode(),episode)
+    if cards:
+        require((len(actions),len(pages),len(names)) == ((529,526,13),(34,34,7))[episode-1],
+                "postcard action count")
+    repeats = {256:1,513:257,514:1} if cards and episode==1 else {}
     sequence = iter(events[events.index("RAR-APP:IPC-OK")+1:-1])
     def expect(value):
         actual = next(sequence,None)
@@ -574,12 +579,19 @@ def optional(run,boot,events,episodes,reference,frames):
     logical_pixels = width * 480
     accepted = 0
     for step,packet in enumerate(actions):
-        expect("RAR-LAB:NEXT")
+        expect(">" if cards and step>=96 else "RAR-LAB:NEXT")
         if step in names:
             widths.append(width)
-        if packet[1] == accepted: # fixed repeated tap
+        extended = bool(packet[0]&128)
+        require(2<=len(packet)<=14 and (not extended or (cards and len(packet)>=5)),
+                "connector framing")
+        stamp = int.from_bytes(packet[1:5],"little") if extended else packet[1]
+        require((stamp>255)==extended and stamp>0, "connector header")
+        if step in repeats or (not cards and stamp==accepted):
+            require(not cards or stamp==repeats[step], "wrong replay")
             continue
-        require(packet[1]==accepted+1,"connector ordering")
+        require(stamp==accepted+1,"connector ordering")
+        packet=bytes([packet[0]&127,0])+packet[5 if extended else 2:]
         accepted += 1
         if packet[:1]==b"D":
             width = 640
@@ -601,7 +613,7 @@ def optional(run,boot,events,episodes,reference,frames):
             dispatch,paint,total,ops,native,calls,translated,peak,revision = map(int,values[3:])
             require(total >= dispatch+paint and total<6000 and ops > 0 and revision>0 and peak>0,
                     "launch metrics")
-            route = "adapted" if mark in "TUCFJSHWY" else "fallback" if mark in "RGZ" else "direct"
+            route = "adapted" if mark in "TUCFJSHWYM" else "fallback" if mark in "RGZQ" else "direct"
             require((translated>0)==(route=="adapted"), "wrong execution engine")
             launches.append(dict(step=accepted,code=mark,route=route,rights=rights,revision=revision,
                                  dispatch_ticks=dispatch,paint_ticks=paint,open_ticks=total,
@@ -609,7 +621,11 @@ def optional(run,boot,events,episodes,reference,frames):
                                  lowered_operations=translated,peak=peak))
     with_profiles = "profiles" in names.values() or "work" in names.values()
     require(width == 320, "missing undock")
-    if routes:
+    if cards:
+        expected_opens = [[("M",3),("m",3),("Q",3)],[("Q",3),("l",1),("l",3),("Q",3)]]
+        require([(row["code"],row["rights"]) for row in launches] == expected_opens[episode-1]
+                and pages.count("!") == (episode-1)*2, "incorrect postcard or grant")
+    elif routes:
         expected_opens = [[("S",1),("s",1),("W",3),("y",3),("S",1),("H",1)],
                           [("Y",3),("Z",3),("v",1),("v",3),("H",1),("h",1)]]
         require([(row["code"],row["rights"]) for row in launches] == expected_opens[episode-1]
@@ -620,7 +636,7 @@ def optional(run,boot,events,episodes,reference,frames):
         check_work = launches[-1]
         require(check_work["code"]==("T" if episode==1 else "t") and
                 check_work["rights"]==3 and pages.count("&")==2, "app profile scope")
-    expect("RAR-PAGES:"+pages)
+    expect("RAR-PAGES:"+(pages[:256]+"+" if len(pages)>256 else pages))
     expect("RAR-MODEL:"+reference["model"])
     extras = {}
     older = run["source"] in {
@@ -639,11 +655,12 @@ def optional(run,boot,events,episodes,reference,frames):
                                   max_partial_ticks=peak)
     count,replays,alerts,opening,event,resize,redraw,exchanges,scratch=map(int,
         read(r"RAR-COST:(\d+)"+r",(\d+)"*8))
-    require(count == accepted and count+replays == len(actions) and replays==int(episode==1)
-            and alerts==int(episode==1 and not routes)
+    require(count == accepted and count+replays == len(actions)
+            and replays==(len(repeats) if cards else int(episode==1))
+            and alerts==int(episode==1 and not routes and not cards)
             and opening==max(row["open_ticks"] for row in launches) and
             max(event,resize,redraw)<6000 and exchanges>20 and 640*480*4<=scratch<=2097152, "activity totals")
-    expect("RAR-CHECK:BOTH-FLOORS" if routes else "RAR-CHECK:ROLLBACK")
+    expect("RAR-CHECK:POSTCARD-FLOOR" if cards else "RAR-CHECK:BOTH-FLOORS" if routes else "RAR-CHECK:ROLLBACK")
     expect("RAR-ISOLATION:APP-STORAGE")
     shell,worker = map(int,read(r"RAR-SAMPLED:(\d+),(\d+)"))
     require(scratch <= shell < 3145728 and 0 < worker < 3145728, "stack samples")
@@ -808,7 +825,8 @@ def verify(directory, app_fixture=None, native_reference=None):
                 (not legacy and type(run.get("paired_review")) is int and run["paired_review"]==1),
                 "paired contract")
     routes = run["scenario"] in ("routes_arm64","routes_x64")
-    applications = routes or run["scenario"] in ("apps_arm64","apps_x64")
+    cards = run["scenario"] in ("cards_arm64","cards_x64")
+    applications = routes or cards or run["scenario"] in ("apps_arm64","apps_x64")
     removal = run["scenario"]=="removal"
     require(pair or applications or removal or run["scenario"] in ("session","boot","workspace","persistence","recovery"),
             "unknown scenario")
@@ -852,7 +870,7 @@ def verify(directory, app_fixture=None, native_reference=None):
         reference = host_measurements(native_reference,run)
         # Use the local fixed fixture, never a path from the result record.
         scope = {}
-        fixture = (Path(__file__).with_name("routes.py" if routes else "app_frames.py").read_bytes()
+        fixture = (Path(__file__).with_name("postcards.py" if cards else "routes.py" if routes else "app_frames.py").read_bytes()
                    if app_fixture is None else app_fixture)
         exec(compile(fixture, "app_frames", "exec"),scope)
     if pair:
@@ -901,7 +919,7 @@ def verify(directory, app_fixture=None, native_reference=None):
         extra = {}
         if applications:
             extra["applications"]=optional(run,boot,events,episodes,
-                                           reference[len(episodes)+1],scope["route_frames" if routes else "app_frames"])
+                                           reference[len(episodes)+1],scope["postcard_frames" if cards else "route_frames" if routes else "app_frames"])
         if pair:
             extra["connection"] = (paired(run,boot,events,episodes) if legacy else
                                    sharing(run,boot,events,episodes,reference))

@@ -128,9 +128,12 @@ def boot(arch, scenario, nonce, episode, volume):
     # A guest can only solicit the next fixed lab event, once and in order.
     # No host paths, filenames, guest commands or shell are accepted.
     routes = scenario in ("routes_arm64","routes_x64")
-    optional = routes or scenario in ("apps_arm64", "apps_x64")
+    cards = scenario in ("cards_arm64","cards_x64")
+    optional = routes or cards or scenario in ("apps_arm64", "apps_x64")
     detach = scenario == "removal"
     mode = {"removal": {1:b"E",2:b"N",3:b"e"}.get(episode),
+            "cards_arm64": b"F" if episode == 1 else b"f",
+            "cards_x64": b"O" if episode == 1 else b"o",
             "routes_arm64": b"I" if episode == 1 else b"i",
             "routes_x64": b"K" if episode == 1 else b"k",
             "apps_arm64": b"G" if episode == 1 else b"g",
@@ -165,8 +168,11 @@ def boot(arch, scenario, nonce, episode, volume):
         if episode != 2:
             exchanges.append((b"RAR-LAB:RETURN", b"Y"))
     if optional:
-        frames, snapshots, _, _ = (route_frames if routes else app_frames)(nonce, episode)
-        exchanges.extend((b"RAR-LAB:NEXT", payload) for payload in frames)
+        generate = postcard_frames if cards else route_frames if routes else app_frames
+        frames, snapshots, _, _ = generate(nonce, episode)
+        check(len(frames) <= (576 if cards else 96), "bounded input")
+        exchanges.extend((b"RAR-LAB:NEXT" if index < 96 else b">", payload)
+                         for index, payload in enumerate(frames))
         exchanges.append((b"RAR-LAB:RETURN", b"Y"))
     exchanges.append((b"RAR-LAB:COMPLETE", None))
     result = dict(episode=episode, argv=args, frames=[], elapsed_ms=[], complete=False)
@@ -192,7 +198,7 @@ def boot(arch, scenario, nonce, episode, volume):
                     position = newline + 1
                     if b"RAR-PANIC:" in line:
                         return result
-                    if not line.startswith(b"RAR-LAB:"):
+                    if not line.startswith(b"RAR-LAB:") and not (cards and line == b">"):
                         continue
                     trigger, reply = exchanges.pop(0)
                     check(line == trigger, "unexpected event")
@@ -212,7 +218,7 @@ def boot(arch, scenario, nonce, episode, volume):
                         if step in snapshots:
                             result["frames"].append(capture(len(result["frames"])))
                         step += 1
-                    if (optional or detach) and trigger == b"RAR-LAB:NEXT":
+                    if (optional or detach) and trigger in (b"RAR-LAB:NEXT", b">"):
                         if step in snapshots:
                             result["frames"].append(capture(episode*20 + len(result["frames"])))
                         step += 1
@@ -250,7 +256,7 @@ def launch(arch, scenario, expected, nonce, second, volume):
     resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024**2,) * 2)
     check(re.fullmatch("[0-9a-f]{8}", second) and second != nonce, "second challenge")
     check(scenario in ("boot", "workspace", "persistence", "session", "recovery", "apps_arm64", "apps_x64",
-                       "routes_arm64", "routes_x64"), "fixed scenario")
+                       "routes_arm64", "routes_x64", "cards_arm64", "cards_x64"), "fixed scenario")
     check(re.fullmatch("[0-9a-f]{8}", nonce), "nonce")
     blob = sys.stdin.buffer.read(16777217)
     artifact(arch, blob, expected)
@@ -260,6 +266,6 @@ def launch(arch, scenario, expected, nonce, second, volume):
         f.truncate(8388608)
     results = [boot(arch, scenario, nonce.encode(), 1, volume.encode())]
     if scenario in ("persistence","session","recovery","apps_arm64","apps_x64",
-                    "routes_arm64","routes_x64") and results[0]["complete"]:
+                    "routes_arm64","routes_x64","cards_arm64","cards_x64") and results[0]["complete"]:
         results.append(boot(arch, scenario, second.encode(), 2, volume.encode()))
     print(json.dumps(results))
