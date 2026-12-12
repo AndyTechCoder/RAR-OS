@@ -220,6 +220,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         }
         w.unsaved = self.unsaved();
         w.selection = self.entry.selection;
+        w.history = self.scroll;
         if self.keys.is_some() {
             w.editing()
         } else {
@@ -628,6 +629,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     }
     fn invoke(&mut self, action: Action) -> Result<()> {
         let result = self.portal.act(action)?;
+        if matches!(action, Action::Keys(_) | Action::Eof | Action::Drain) {
+            self.scroll = 0;
+        }
         self.complete(result)
     }
     fn press(&mut self, target: Hit, x: i32, y: i32) -> Result<()> {
@@ -910,8 +914,23 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     18 if self.portal.picture()?.state().is_none() => self.edit_key(key)?,
                     8 => self.press(Hit::Upgrade, 0, 0)?,
                     16 | 17 => {
+                        let window = self.window()?;
+                        let pic = self.portal.picture()?;
                         self.reveal = false;
-                        self.scroll = (self.scroll + if key == 16 { -48 } else { 48 }).max(0);
+                        let delta = if key == 16 { 48 } else { -48 };
+                        if let Some(state) = pic.state() {
+                            if pic.image().is_none() && pic.packing().is_none() {
+                                let max = appview::console_limit(
+                                    window,
+                                    state,
+                                    pic.stdout(),
+                                    pic.stderr(),
+                                );
+                                self.scroll = (self.scroll + delta).clamp(0, max);
+                            }
+                        } else {
+                            self.scroll = (self.scroll - delta).max(0);
+                        }
                     }
                     18 if self.draft.is_empty()
                         && self.portal.picture()?.state() == Some(State::Input) =>
@@ -1123,6 +1142,14 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             } else if let Some(image) = picture.image() {
                 appview::draw_on(w, Content::Bitmap(image), &mut canvas, damage)
             } else if let Some(state) = picture.state() {
+                if self.scroll > 0 {
+                    self.scroll = self.scroll.min(appview::console_limit(
+                        w,
+                        state,
+                        picture.stdout(),
+                        picture.stderr(),
+                    ));
+                }
                 appview::draw_on(
                     w,
                     Content::Console {

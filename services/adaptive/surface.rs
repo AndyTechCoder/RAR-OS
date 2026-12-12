@@ -51,6 +51,8 @@ pub struct Window {
     pub upgrade: bool,
     pub unsaved: bool,
     pub selection: Option<Selection>,
+    /// Distance from the end of this console response in logical pixels.
+    pub history: i32,
 }
 pub fn name(item: Item) -> &'static str {
     match item {
@@ -178,6 +180,7 @@ impl Window {
             upgrade: item.upgrade().is_some(),
             unsaved: false,
             selection: None,
+            history: 0,
         })
     }
     /// The trusted keyboard uses the bottom of the physical surface.

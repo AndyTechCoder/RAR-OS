@@ -364,6 +364,52 @@ mod tests {
         }
     }
     #[test]
+    fn scrolling_reveals_hidden_first_line_even_after_worst_case_output() {
+        let prefs = Preferences {
+            large_text: true,
+            ..Preferences::STANDARD
+        };
+        let mut w = Window::new(256, 384, prefs, Item::Packing, Route::Direct)
+            .unwrap()
+            .editing()
+            .unwrap();
+        let mut out = [b'\n'; 2048];
+        let err = [b'\n'; 1024];
+        out[0] = b'A';
+        let limit = super::appview::console_limit(w, State::Input, &out, &err);
+        assert!(limit >= 3000 * w.style.body.line());
+        let mut cache = Cache::new();
+        let mut show = |w: Window, bytes: &[u8]| {
+            let mut p = vec![0; 256 * 384];
+            let content = Content::Console {
+                state: State::Input,
+                stdout: bytes,
+                stderr: &err,
+                draft: "unchanged",
+            };
+            assert!(draw(w, content, &mut p, &mut cache, w.screen));
+            p
+        };
+        let bottom = show(w, &out);
+        w.history = i32::MIN;
+        out[0] = b'B';
+        assert!(bottom == show(w, &out));
+        w.history = i32::MAX;
+        let first = show(w, &out);
+        w.history = limit;
+        assert!(first == show(w, &out));
+        out[0] = b'A';
+        let other = show(w, &out);
+        assert!(first != other);
+        for (i, (a, b)) in first.iter().zip(other).enumerate() {
+            if a != &b {
+                assert!((i / 256) < w.field().y as usize);
+                assert!(w.content.contains((i % 256) as i32, (i / 256) as i32));
+            }
+        }
+    }
+
+    #[test]
     fn terminal_escape_bytes_are_inert_and_overflow_is_rejected() {
         let w = Window::new(
             640,
@@ -390,6 +436,11 @@ mod tests {
         ));
         let first = buffer.clone();
         assert!(draw(w, run(b"?[31m?"), &mut buffer, &mut cache, w.screen));
+        assert!(first == buffer);
+        let mut padded = b"\x1b[31m\xff".to_vec();
+        padded.extend([b' '; 256]);
+        padded.push(b'\n');
+        assert!(draw(w, run(&padded), &mut buffer, &mut cache, w.screen));
         assert!(first == buffer);
         assert!(!draw(w, run(&[0; 2049]), &mut buffer, &mut cache, w.screen));
         assert!(first == buffer);

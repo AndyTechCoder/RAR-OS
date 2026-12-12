@@ -260,7 +260,9 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
                         {
                             areas.add(screen, w.content);
                         }
-                        Body::Controls if old.scroll != now.scroll => areas.add(screen, w.viewport),
+                        Body::Controls | Body::Terminal(_) if old.scroll != now.scroll => {
+                            areas.add(screen, w.viewport)
+                        }
                         Body::Controls if self.reveal || self.edited || old.edit != now.edit => {
                             areas.add(screen, self.edit_damage(old, now)?)
                         }

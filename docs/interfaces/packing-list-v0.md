@@ -169,6 +169,13 @@ only an error appears. Both routes run the same signed command processor.
 * A direct terminal accepts a single line at a time. It shows separate
   standard output and error. At a completed prompt the last response
   replaces the preceding response. It never grows an unbounded history.
+  Drag down over output or press Page Up to read earlier lines of the
+  current response. Drag up or press Page Down to return to its end.
+  A thumb appears only if more lines are available. Resizing clamps the
+  distance from the end. Submitting a line, draining output or sending
+  EOF follows new output. Scrolling cannot edit, invoke or send a line.
+  Ignore right padding when wrapping. Preserve embedded spaces and line
+  breaks. This affects only paint, never the program bytes or transcript.
 
 The replaceable painter in services/adaptive/checklist.rs receives three
 validated values, focus, a draft and a save-enabled flag. Geometry drives

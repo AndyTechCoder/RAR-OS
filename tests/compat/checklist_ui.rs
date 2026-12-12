@@ -255,3 +255,82 @@ fn denied_or_revoked_document_never_inherits_checklist_controls_or_text() {
         });
     }
 }
+
+#[test]
+fn compact_direct_response_scrolls_without_input_and_follows_the_next_prompt() {
+    use crate::services::display::{Phase as Motion, Point};
+    for cpu in CPUS {
+        interact(cpu, move |d| {
+            d.client.workspace.preferences.large_text = true;
+            d.step(Event::Scale(125));
+            d.step(Event::Change(Device::Inputs(TOUCH | KEYBOARD)));
+            d.pick(Target::Browse);
+            d.begin(Item::Packing, true);
+            let rev = d.pack_read(BASE, 0, true);
+            let calls = d.client.portal.exchanges();
+            let w = d.client.window().unwrap();
+            assert_eq!((w.screen.w, w.screen.h), (256, 384));
+            let pic = d.client.portal.picture().unwrap();
+            let max = crate::appview::console_limit(w, State::Input, pic.stdout(), pic.stderr());
+            assert!(max > 0);
+            assert_eq!(d.client.scroll_offset(), 0);
+            let end = d.pixels.clone();
+            // Keyboard and drag reach the same upper clamp. Display::paint
+            // also checks every retained presentation, including no-ops.
+            for _ in 0..5 {
+                d.step(Event::Key(16));
+            }
+            assert_eq!(d.client.scroll_offset(), max);
+            let first = d.pixels.clone();
+            assert!(first != end);
+            for _ in 0..5 {
+                d.step(Event::Key(17));
+            }
+            assert_eq!(d.client.scroll_offset(), 0);
+            assert!(d.pixels == end);
+            let device = d.client.workspace.seat.active();
+            let contact = |phase, y| Event::Contact {
+                device: TOUCH,
+                slot: 0,
+                phase,
+                position: Point {
+                    x: 120,
+                    y: device.to_pixels(y),
+                },
+            };
+            for (phase, y) in [(Motion::Down, 110), (Motion::Move, 123), (Motion::Up, 335)] {
+                assert_eq!(d.step(contact(phase, y)), Change::View);
+                if phase == Motion::Move {
+                    assert_eq!(d.damage.regions(), &[w.viewport]);
+                    assert!(d.client.scroll_offset() > 0);
+                }
+            }
+            assert!(d.pixels == first);
+            assert_eq!(d.client.scroll_offset(), max);
+            assert_eq!(d.client.portal.exchanges(), calls);
+            assert_eq!(d.pack_read(BASE, 0, true), rev);
+            d.step(Event::Text(KEYBOARD, "show"));
+            assert_eq!(d.client.draft(), "show");
+            assert_eq!(d.client.portal.exchanges(), calls);
+            // Each display change sends the normal Resize command and
+            // receives its presentation. Check it separately from scroll.
+            d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+            assert_eq!(d.client.scroll_offset(), 0);
+            assert_eq!(d.client.portal.exchanges(), calls + 3);
+            d.step(Event::Change(Device::Undock(2, TOUCH | KEYBOARD)));
+            let calls = calls + 6;
+            assert_eq!(d.client.portal.exchanges(), calls);
+            d.open_entry();
+            d.step(Event::Key(16));
+            assert!(d.client.scroll_offset() > 0);
+            assert_eq!(d.client.draft(), "show");
+            assert_eq!(d.client.portal.exchanges(), calls);
+            d.type_key(Submit);
+            assert_eq!(d.client.scroll_offset(), 0);
+            assert!(d.client.draft().is_empty());
+            assert!(d.client.portal.exchanges() > calls);
+            assert_eq!(d.pack_read(BASE, 0, true), rev);
+            d.close();
+        })
+    }
+}

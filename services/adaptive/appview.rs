@@ -20,6 +20,9 @@ use super::{
 pub mod checklist;
 #[path = "postcard.rs"]
 mod postcard;
+#[path = "transcript.rs"]
+mod transcript;
+pub use transcript::limit as console_limit;
 
 pub enum Content<'a> {
     Controls(&'a Layout<'a>),
@@ -867,7 +870,6 @@ fn terminal(
     let body = w.content;
     c.rounded(body, st.item_corner, bg);
     let interior = body.inset(15, 13);
-    let row = st.body.line();
     let status = match state {
         State::Input => "Input",
         State::Output => "More output",
@@ -875,13 +877,8 @@ fn terminal(
         State::Exit(_) => "Stopped",
         State::Signal(_) => "Interrupted",
     };
-    let footer = if state == State::Input { 52 } else { 0 };
-    let heading = if interior.h >= 34 + row + footer {
-        34
-    } else {
-        0
-    };
-    if heading != 0 {
+    let flow = transcript::Flow::new(w, state, stdout, stderr);
+    if flow.heading != 0 {
         let head = Rect::new(interior.x, interior.y, interior.w, 22);
         c.label(
             head,
@@ -903,72 +900,7 @@ fn terminal(
             true,
         );
     }
-    let area = Rect::new(
-        interior.x,
-        interior.y + heading,
-        interior.w,
-        interior.h - heading - footer,
-    );
-    let size = (area.h / row).max(1);
-    let mut sequence = 0;
-    // Count visual lines before painting the suffix. Inert replacement of
-    // control bytes prevents terminal output from altering shell state.
-    let lines = |bytes: &[u8], color, skip: i32, c: &mut Canvas<'_>, seq: &mut i32| {
-        let mut pos = 0;
-        let mut x = 0;
-        let mut pen = |ch: char| {
-            if ch == '\n' || x + st.body.advance(ch) > area.w {
-                x = 0;
-                pos += 1;
-            }
-            if ch == '\n' {
-                return;
-            }
-            if *seq + pos >= skip {
-                let mut bytes = [0; 4];
-                let s = ch.encode_utf8(&mut bytes);
-                c.text(
-                    area.x + x,
-                    area.y + (*seq + pos - skip) * row,
-                    s,
-                    st.body,
-                    color,
-                );
-            }
-            x += st.body.advance(ch);
-        };
-        let mut remaining = bytes;
-        while !remaining.is_empty() {
-            let next = core::str::from_utf8(remaining);
-            let n = next.as_ref().map_or_else(|e| e.valid_up_to(), |s| s.len());
-            if let Ok(text) = core::str::from_utf8(&remaining[..n]) {
-                for ch in text.chars() {
-                    if ch == '\n'
-                        || !ch.is_control()
-                            && super::contract::view::legible(ch.encode_utf8(&mut [0; 4]))
-                    {
-                        pen(ch);
-                    } else {
-                        pen('?');
-                    }
-                }
-            }
-            remaining = &remaining[n..];
-            if !remaining.is_empty() {
-                pen('?');
-                remaining = &remaining[1..];
-            }
-        }
-        *seq += pos + i32::from(x > 0);
-    };
-    c.clip(area, |c| {
-        lines(stdout, ink, i32::MAX, c, &mut sequence);
-        lines(stderr, alert, i32::MAX, c, &mut sequence);
-        let skip = (sequence - size).max(0);
-        sequence = 0;
-        lines(stdout, ink, skip, c, &mut sequence);
-        lines(stderr, alert, skip, c, &mut sequence);
-    });
+    flow.paint(c, w.history, (stdout, ink), (stderr, alert), accent);
     if state == State::Input {
         let field = w.field();
         outline(c, field, 8, accent, bg, 1);

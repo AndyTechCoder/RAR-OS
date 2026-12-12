@@ -9,8 +9,16 @@ use super::{
 
 #[derive(Clone, Copy)]
 enum Mode {
-    Select { field: u32, anchor: usize },
-    Scroll { y: i32, from: i32, max: i32 },
+    Select {
+        field: u32,
+        anchor: usize,
+    },
+    Scroll {
+        y: i32,
+        from: i32,
+        max: i32,
+        tail: bool,
+    },
 }
 #[derive(Clone, Copy)]
 struct Capture {
@@ -249,6 +257,21 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
                     y,
                     from: layout.scroll,
                     max: layout.max_scroll,
+                    tail: false,
+                }))
+            }
+            Some(state)
+                if picture.image().is_none()
+                    && picture.packing().is_none()
+                    && (state != State::Input || y < w.field().y) =>
+            {
+                let max =
+                    super::appview::console_limit(w, state, picture.stdout(), picture.stderr());
+                Ok((max > 0).then_some(Mode::Scroll {
+                    y,
+                    from: self.scroll.min(max),
+                    max,
+                    tail: true,
                 }))
             }
             _ => Ok(None),
@@ -326,9 +349,11 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
                 y: start,
                 from,
                 max,
+                tail,
             } => {
                 self.reveal = false;
-                self.scroll = (from + start - y).clamp(0, max);
+                let delta = if tail { y - start } else { start - y };
+                self.scroll = (from + delta).clamp(0, max);
             }
         }
         self.workspace.cursor = (device == display::POINTER).then_some(point);
