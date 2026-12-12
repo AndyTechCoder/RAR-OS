@@ -7,6 +7,36 @@ Status: Gate 0 approved on 2026-07-16
 - [M6–M9 acceptance journeys](tasks/adaptive-m6-m9.md)
 - [Proposed ADR 0042 • Portable services and compatibility](proposals/0042-adaptive.md)
 
+- [Adaptive evidence](evidence/adaptive/README.md), [connected devices](evidence/adaptive/connected.md), [application comparisons](evidence/adaptive/applications.md)
+- [Cloud lab procedure](../tools/rar-lab/adaptive/README.md)
+
+### Native applications and devices
+
+- [Runtime and boot contract](interfaces/adaptive-runtime-v0.md)
+- [Documents, settings and recovery](interfaces/adaptive-documents-v0.md)
+- [Presentation, displays and input](interfaces/adaptive-presentation-v0.md)
+- [Virtual keyboards and pointers](interfaces/virtual-input-v0.md) · [proposal 0045](proposals/0045-virtual-input.md)
+- [Independent native clients](interfaces/native-client-v0.md) · [proposal 0044](proposals/0044-native-clients.md)
+
+### Connections and mobile services
+
+- [Local profiles and grants](interfaces/mobile-v0.md)
+- [Transport, authentication and encryption](interfaces/connected-v0.md)
+- [Approval on both devices](interfaces/paired-review-v0.md)
+- [Send a saved copy from Notes](interfaces/notes-nearby-v0.md)
+
+### Optional application engines
+
+- [Isolation and service calls](interfaces/runtime-isolation-v0.md) · [proposal 0043](proposals/0043-optional-runtime.md)
+- [APK, DEX, ELF and instruction coverage](interfaces/universal-formats-v0.md)
+- [Freestanding compiler and console ABI](interfaces/compiler-abi-v0.md)
+- [Route selection, updates and UI](interfaces/adaptation-v0.md)
+- [Activity navigation and results](interfaces/activity-result-v0.md)
+- [Compiled resources and orientation](interfaces/compiled-resources-v0.md)
+- [Text sharing](interfaces/text-share-v0.md)
+- [Location prompts and callbacks](interfaces/permission-result-v0.md)
+- [Independent application fixtures](../tests/compat/README.md)
+
 ## Foundation
 
 - [Constitution](constitution.md)

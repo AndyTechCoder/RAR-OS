@@ -2,27 +2,44 @@
 
 RAR OS is a from-scratch, privacy-first, adaptable operating system intended to scale from tiny ecosystem devices to personal computers, robots, vehicles, servers, and future hardware categories.
 
-Gate 0 was approved on 2026-07-16. That historical approval remains recorded;
-ADR 0032 now governs the Fast-Track Alpha milestones.
+## Development branch
 
-RAR OS now has a real experimental x86_64 UEFI Platform: isolated user-mode
-processes, timer-preemptive scheduling, capability IPC, volatile storage,
-keyboard input and framebuffer drawing. Reproducible cloud builds, adversarial
-fault/client tests and actual captured pixels are recorded in the Platform
-evidence. Foundation normal/panic/exception boots remain regression-tested.
-The release record binds final merge and exact-main validation.
+The [M6–M9 work](docs/tasks/adaptive-m6-m9.md) on
+`codex/rar-os-development` runs on two virtual machines, ARM64 virt-7.2
+and x86-64 q35. These are experimental profiles with disposable data.
+Published releases and their recovery paths are separate.
 
-Platform is released as [v0.2.0-platform-alpha](https://github.com/AndyTechCoder/RAR-OS/releases/tag/v0.2.0-platform-alpha).
-The owner-directed [Milestone 3 graphical alpha](docs/tasks/fast-track-alpha-milestone-3.md)
-has a Desktop-v0 implementation: keyboard launcher, protected compositor,
-Files, Settings and Terminal with a shared temporary workspace. The
-[v0.3.0-usable-alpha release](https://github.com/AndyTechCoder/RAR-OS/releases/tag/v0.3.0-usable-alpha)
-is its completion record **only once published**, with exact-main cloud proof;
-before that it remains a candidate. See [desktop guide](docs/desktop-implementation.md).
-Networking, persistent storage, signed-layer updates and additional hardware
-remain later work.
-Never build or execute RAR OS on the owner's Mac or SSD. Only the documented
-isolated cloud profile is authorized for this milestone.
+| Milestone | What the lab exercises | Results |
+| --- | --- | --- |
+| M6 · Adaptive Foundation | Keep a Notes draft and selection when switching between touch and desktop input. Manage the same files through Files and Terminal. Run Calculator as a separate native program. | [Boot, input, storage and performance](docs/evidence/adaptive/README.md) |
+| M7 · Connected OS | Pair isolated RAR devices, authenticate a transfer, approve it on both screens and verify the document after reboot. Exercise expiry, cancellation, loss and revoked service grants. | [Protocols and mobile services](docs/evidence/adaptive/connected.md) |
+| M8 · Universal Application Runtime | Run independent signed APK and Linux ABI ELF examples for either application CPU on either board. Remove the optional runtime and keep using native apps. | [Program coverage and limits](docs/evidence/adaptive/applications.md) |
+| M9 · Application Adaptation | Translate supported application operations into RAR controls and services. Compare the same signed inputs with direct interpretation, including upgrades, private state and permission prompts. | [Application evidence](docs/evidence/adaptive/applications.md) |
+
+Native applications come first. The optional engines implement a documented
+subset of public formats and behavior from scratch. They include no Linux,
+Android, AOSP or ART implementation code. An unsupported transformation can
+use the original program inside the same RAR restrictions. A failed signature
+or a refusal ends the request. See [application selection](docs/interfaces/adaptation-v0.md)
+and the [implementation and interface index](docs/README.md#development-branch).
+
+The project uses an [independently reviewed cloud lab](tools/rar-lab/adaptive/README.md).
+Its synthetic devices, controlled peers and test identities limit what these
+results establish. Physical hardware, public network services and general
+application compatibility still need their own evidence. Never build or
+execute RAR OS on the owner's Mac or SSD.
+
+## Earlier milestones
+
+Gate 0 was approved on 2026-07-16. [ADR 0032](docs/adr/0032-fast-track-alpha.md)
+governs the Fast-Track Alpha milestones.
+
+- [M5 Expansion progress and evidence](docs/evidence/m5-progress.md)
+- [M4 Modern runtime](docs/evidence/m4-runtime-progress.md) · [v0.4.0-modern-alpha](https://github.com/AndyTechCoder/RAR-OS/releases/tag/v0.4.0-modern-alpha)
+- [M3 Desktop guide](docs/desktop-implementation.md) · [v0.3.0-usable-alpha](https://github.com/AndyTechCoder/RAR-OS/releases/tag/v0.3.0-usable-alpha)
+- [M2 Platform](docs/evidence/platform-milestone-2.md) · [v0.2.0-platform-alpha](https://github.com/AndyTechCoder/RAR-OS/releases/tag/v0.2.0-platform-alpha)
+
+## Platform and Foundation references
 
 - [Platform evidence](docs/evidence/platform-milestone-2.md)
 - [Platform implementation](nucleus/platform/README.md)
@@ -34,6 +51,8 @@ isolated cloud profile is authorized for this milestone.
 - [Foundation implementation](nucleus/foundation/README.md)
 - [Foundation milestone](docs/tasks/fast-track-alpha-milestone-1.md)
 - [Foundation cloud lab](tools/rar-lab/foundation/README.md)
+
+## Project documents
 
 - [Specification index](docs/README.md)
 - [Backlog](BACKLOG.md)
