@@ -9,6 +9,7 @@ import publisher
 import packages
 import axml
 import examples
+import programs
 
 
 def generate():
@@ -17,6 +18,7 @@ def generate():
     yield from packages.vectors(key)
     yield from axml.vectors()
     yield from examples.vectors(key)
+    yield from programs.vectors(key)
 
 
 def main():

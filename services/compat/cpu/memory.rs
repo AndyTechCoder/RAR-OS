@@ -200,3 +200,21 @@ impl Space<'_> {
         self.data[..data.len()].copy_from_slice(data);
     }
 }
+
+impl Space<'_> {
+    pub(crate) fn replicate(&mut self, parent: &Self) -> Result<()> {
+        if self.data.len() != parent.data.len() {
+            return Err(Error::Memory);
+        }
+        self.data.copy_from_slice(parent.data);
+        self.spans = parent.spans;
+        self.heap = parent.heap;
+        self.code = parent.code;
+        Ok(())
+    }
+    pub(crate) fn clear(&mut self) {
+        self.data.fill(0);
+        self.spans.fill(Span::default());
+        self.code = None;
+    }
+}

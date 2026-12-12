@@ -238,7 +238,7 @@ impl<'a> Image<'a> {
     pub fn program_headers(&self) -> Option<(u64, u16)> {
         self.phdr
     }
-    fn file_range(&self, addr: u64, n: usize, code: bool) -> Result<&'a [u8]> {
+    pub(super) fn file_range(&self, addr: u64, n: usize, code: bool) -> Result<&'a [u8]> {
         for s in self.segments() {
             if s.range().contains(&addr) && (!code || s.execute) && !s.write {
                 return region(s.file, (addr - s.start) as usize, n);

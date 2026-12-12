@@ -47,3 +47,18 @@ pub mod dex_hash;
 mod identity;
 pub mod inflate;
 pub mod manifest;
+
+pub mod linux;
+#[cfg(test)]
+#[path = "../../tests/compat/process.rs"]
+mod process;
+
+#[path = "../../sdk/compat/bridge.rs"]
+pub mod bridge;
+pub mod session;
+#[path = "../../sdk/compat/storage.rs"]
+pub mod storage;
+
+#[cfg(test)]
+#[path = "../../tests/compat/host.rs"]
+mod host;

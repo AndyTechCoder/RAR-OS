@@ -68,3 +68,32 @@ packages, changed signatures and version rollback. Record screen captures,
 source digest, execution route, architecture and measured costs at compact
 and wide sizes. Track absolute guest tick resolution separately from
 host reference performance.
+
+## Private storage and calls
+
+Tag a release with origin, SHA-256 of the signer certificate, normalized
+package ID, version, exact input digest, CPU, signed rights request and
+selected execution route. Derive its service principal using the M7
+application identity domain. Select a new invocation counter on every
+activation. Exchange only this temporary counter with the service worker.
+Never give it an account identifier or an authentication secret.
+
+One app has up to four flat files of at most 4096 bytes each. Names are
+one to 48 ASCII alphanumerics, dots, underscores or hyphens. No leading
+dots. Their canonical transfer record is LE16 count followed in slot
+order by a byte name length, LE16 content length, name and payload.
+Names must be unique. Empty files are distinct from absent files. Reject
+trailing or incomplete bytes. Include the whole validated snapshot in a
+commit request with its exact preceding revision. Publishing a new version
+does not commit a later file edit. Require the next revision in the receipt.
+A lost or malformed receipt invalidates further writes for that launch.
+Keep owner and publisher binding, version floor, revision and digest in
+the trusted encrypted store. No access to another app's filenames.
+
+The shell opens scoped data only for a currently authorized release.
+The interpreter can request a permission check, a storage commit, an
+approximate or precise fix, or a notification with a nonzero ID. Each
+request uses its invocation counter. Denial returns to the application
+according to its originating API. Losing the current principal, storage
+uncertainty or expiry of the invocation terminates further dispatch.
+A grant check does not replace using the service ticket at the broker.

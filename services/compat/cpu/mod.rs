@@ -4,6 +4,7 @@
 use super::{Cpu, Error, Result};
 mod arm;
 pub mod elf;
+pub mod lower;
 pub mod memory;
 mod x64;
 
@@ -99,6 +100,30 @@ impl Registers {
     }
     pub fn result(&mut self, v: i64) {
         self.g[0] = v as u64;
+    }
+    fn syscall(&mut self, next: u64) -> Call {
+        let g = &mut self.g;
+        match self.isa {
+            Cpu::Arm64 => Call {
+                number: g[8],
+                args: g[..6].try_into().unwrap(),
+            },
+            Cpu::X64 => {
+                let f = self.flags;
+                g[1] = next;
+                g[11] = 0x202
+                    | u64::from(f.c)
+                    | (u64::from(f.p) << 2)
+                    | (u64::from(f.aux) << 4)
+                    | (u64::from(f.z) << 6)
+                    | (u64::from(f.n) << 7)
+                    | (u64::from(f.v) << 11);
+                Call {
+                    number: g[0],
+                    args: [g[7], g[6], g[2], g[10], g[8], g[9]],
+                }
+            }
+        }
     }
     pub fn step(&mut self, space: &mut Space<'_>, fuel: &mut u64) -> Result<Option<Call>> {
         *fuel = fuel.checked_sub(1).ok_or(Error::Budget)?;

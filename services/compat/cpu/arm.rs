@@ -94,10 +94,7 @@ pub(super) fn step(r: &mut Registers, mem: &mut Space<'_>) -> Result<Option<Call
     let mut next = r.pc.wrapping_add(4);
     let mut trap = None;
     if w == 0xd4000001 {
-        trap = Some(Call {
-            number: r.g[8],
-            args: r.g[..6].try_into().unwrap(),
-        });
+        trap = Some(r.syscall(next));
     } else if matches!(w, 0xd503201f | 0xd503245f) {
         // NOP and BTI c on the interpreter's non-speculative control flow.
     } else if matches!(w & 0xfffffc1f, 0xd65f0000 | 0xd61f0000 | 0xd63f0000) {

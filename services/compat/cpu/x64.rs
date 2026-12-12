@@ -164,22 +164,7 @@ impl Decoder<'_, '_> {
         let op = self.take(1)? as u8;
         let n = self.n;
         match op {
-            0x05 => {
-                let f = self.r.flags;
-                let g = &mut self.r.g;
-                g[1] = self.next;
-                g[11] = 0x202
-                    | u64::from(f.c)
-                    | (u64::from(f.p) << 2)
-                    | (u64::from(f.aux) << 4)
-                    | (u64::from(f.z) << 6)
-                    | (u64::from(f.n) << 7)
-                    | (u64::from(f.v) << 11);
-                return Ok(Some(Call {
-                    number: g[0],
-                    args: [g[7], g[6], g[2], g[10], g[8], g[9]],
-                }));
-            }
+            0x05 => return Ok(Some(self.r.syscall(self.next))),
             0x80..=0x8f => {
                 let off = self.displacement(4)?;
                 if self.condition(op) {

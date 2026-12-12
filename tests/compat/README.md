@@ -39,3 +39,25 @@ indicator. These are small independently authored compatibility examples,
 not ports of existing applications. They are never invoked on the host.
 The structure.py oracle uses Python's ZIP reader, host binutils readelf
 and OpenSSL to examine the exact signed bytes.
+
+The Linux encoders in programs.py generate standalone little-endian static
+ELF programs for AMD64 and AArch64 (suffix x or a). Each companion _sig
+file is a detached statement. The initial process ABI uses no C library.
+The programs cover the following behaviors.
+
+| Application | Observable operation |
+| --- | --- |
+| journal and journal2 | Display prior entries, accept a line, append, sync, echo and wait again, with changed wording in the update |
+| family | Clone, copy private memory, inherit a shared file position, wait, verify exit status and display ABC |
+| coast | Query a virtual 128 by 80 XRGB display, decompress original artwork in application code, repaint on input |
+| inspect | Probe private files, dup, stat, seek, short reads, EOF, break and refused operations |
+| spin and fault | Exhaust an instruction quota or write to an immutable mapping |
+| stop | Observe no completed child, cancel it, collect signal status |
+
+The independent check in structure.py uses readelf and OpenSSL and
+reconstructs the expected SHA-256 for each pixel buffer from run data.
+process.rs compares machine state and the externally visible effects.
+The slow consumer test filled the output buffer and initially caught a
+short-write assumption in the journal. The original program now loops
+over a write's unconsumed suffix and rejects failed writes. All tests run
+on synthetic data. Only RAR's software CPU sees the foreign instructions.

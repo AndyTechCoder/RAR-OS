@@ -71,3 +71,46 @@ if __name__=="__main__":
     with tempfile.TemporaryDirectory() as path:
         for sample in ("trail","trail2","trail3","pages"):
             inspect_apk(Path(path),sample)
+
+
+def inspect_executables(work):
+    for label in ("journal","journal2","family","coast","inspect","spin","fault","stop"):
+        for suffix,machine in [("x",62),("a",183)]:
+            name=label+suffix
+            raw=item(name)
+            auth=item(name+"_sig")
+            assert len(auth)==384 and auth[:8]==b"RARELF00"
+            assert auth[16:48]==sha256(raw).digest()
+            assert get("<H",auth,8)[0]==get("<H",raw,18)[0]==machine
+            assert auth[48:80]==item("pinned")
+            path=work/"static.elf"
+            path.write_bytes(raw)
+            info=check_output(["/usr/bin/readelf","-Whl",path])
+            assert b"EXEC (Executable file)" in info and b"INTERP" not in info
+            assert b"0x400100" in info and info.count(b"LOAD")==3
+            (work/"public").write_bytes(item("spki"))
+            (work/"sig").write_bytes(auth[128:])
+            verified=check_output(["/usr/bin/openssl","dgst","-sha256","-keyform","DER",
+                     "-verify",work/"public","-signature",work/"sig"],input=b"RAR-LINUX-EXEC-0\0"+auth[:128])
+            assert verified.strip()==b"Verified OK"
+            if label=="coast":
+                start=get("<Q",raw,64+56+8)[0]
+                cursor=(raw.index(b"\0",start)+8)&~7
+                for sample in ("sunset","moon"):
+                    surface=bytearray()
+                    while True:
+                        count=get("<I",raw,cursor)[0]
+                        if count==0:
+                            cursor+=8
+                            break
+                        assert len(surface)+4*count<=40960
+                        surface+=raw[cursor+4:cursor+8]*count
+                        cursor+=8
+                    assert len(surface)==40960
+                    print(name,sample,sha256(surface).hexdigest())
+    print("16 standalone executables verified")
+
+
+if __name__=="__main__":
+    with tempfile.TemporaryDirectory() as path:
+        inspect_executables(Path(path))

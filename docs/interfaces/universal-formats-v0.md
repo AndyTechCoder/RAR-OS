@@ -191,3 +191,41 @@ and valid program-header entries when mapped. Do not synthesize randomness
 or an inherited file or environment value. Execution is bounded by call
 and per-session instruction quotas. The CPU backend is replaceable if
 it produces the same register effects, faults, system calls and outcomes.
+
+### Static process profile
+
+The initial automatic translation profile accepts a reachable, bounded
+graph of integer moves, loads, stores, arithmetic, comparisons, direct
+branches and constant-number system calls. Validate instruction starts,
+both sides of branches and complete immediates. Refuse overlapping
+instructions, branches into system-call pairs and invalid fall-through.
+Lower register and memory operations into checked RAR operations. Map
+each syscall site to a specific service operation. The interpreter can
+execute a verified graph directly from immutable ELF bytes. A verified
+device-control site uses direct execution in revision zero. It still has
+only a private, virtual display. Unknown code, unsupported features or
+budget exhaustion stop admission. No kernel or host syscall forwarding.
+
+A session owns one initial process and at most one child at a time,
+each with independent memory, descriptors and register state. Implement
+clone with signal 17, zero stack override and no sharing flags. Return 0
+to the child and its positive ID to the parent. Share open descriptions
+and file positions, copy descriptor slots, and wake a blocked parent on
+child exit. Support wait4 for the child or any child, optional WNOHANG,
+optional status pointer and no rusage. Allow kill signal 0 or 9 for these
+processes only. Exit closes descriptors and consumes the session when
+the initial process leaves. No host PIDs, inherited buffers, processes,
+signals, namespaces, shared host memory or scheduling authority.
+
+The scoped terminal accepts bounded owner input, EOF and backpressure.
+Private regular files have single-component names under the app's root.
+Reject traversal, aliases, other directories and forbidden flags. Check
+open mode and current authority at every operation. Make writes visible
+to shared descriptions, enforce partial writes at capacity, zero-fill gaps
+and flush at explicit sync, close or orderly termination. No executable
+mappings. The sole optional graphics path is the synthetic /dev/fb0.
+The FBIOGET_VSCREENINFO query reports 128 by 80 pixels of little-endian
+XRGB8888. Writes modify a private surface. Never expose the native display
+address or any other device. Linux negative errno is distinct from
+interpreter faults and uncertain storage completion. All paths use the
+same grant, output, execution and persistence limits.
