@@ -52,6 +52,9 @@ fn lab(work: impl FnOnce(&mut Shell<'_>) + Send + 'static) {
     lab_with(Memory::default(), work);
 }
 fn lab_with(store: Memory, work: impl FnOnce(&mut Shell<'_>) + Send + 'static) {
+    lab_link(store, false, work)
+}
+fn lab_link(store: Memory, lose_worker: bool, work: impl FnOnce(&mut Shell<'_>) + Send + 'static) {
     let (sx, wr) = sync_channel(1);
     let (wx, sr) = sync_channel(1);
     let worker = thread::Builder::new()
@@ -65,6 +68,7 @@ fn lab_with(store: Memory, work: impl FnOnce(&mut Shell<'_>) + Send + 'static) {
                     Ok(Step::Complete) => (),
                     Ok(Step::Isolation) => break false,
                     Ok(Step::Shutdown) => break true,
+                    Err(Error::Closed) if lose_worker => break false,
                     other => panic!("worker failure: {other:?}"),
                 }
             }
@@ -77,7 +81,11 @@ fn lab_with(store: Memory, work: impl FnOnce(&mut Shell<'_>) + Send + 'static) {
             let link = Link::new(Endpoint { rx: sr, tx: sx }, &mut page, true);
             let mut portal = Portal::new(Catalog::new(store, broker(), 10), link);
             work(&mut portal);
-            assert!(!portal.failed());
+            assert_eq!(portal.failed(), lose_worker);
+            if lose_worker {
+                assert!(!PEER_LIVE.get() && portal.session().is_none());
+                return false;
+            }
             assert!(portal.exchanges() > 0);
             if portal.retired() {
                 true
@@ -497,6 +505,9 @@ fn visibility_expiry_between_computation_and_the_frame_is_recoverable() {
         rev: u64,
     }
     impl Channel for Sim {
+        fn peer_alive(&self) -> bool {
+            true
+        }
         fn send(&mut self, m: &Message<'_>) -> Result<()> {
             match m {
                 Message::Lease(lease) => {

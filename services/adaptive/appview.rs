@@ -22,7 +22,7 @@ pub mod checklist;
 mod postcard;
 #[path = "transcript.rs"]
 mod transcript;
-pub use transcript::limit as console_limit;
+pub use transcript::{limit as console_limit, page as console_page};
 
 pub enum Content<'a> {
     Controls(&'a Layout<'a>),

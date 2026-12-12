@@ -1,6 +1,6 @@
 //! Native frames through the same picker, portal, byte channel, broker,
 //! actual models, native compositor and hit tests used at the board.
-use super::{CPUS, Endpoint, Link, Memory, lab};
+use super::{CPUS, Endpoint, Link, Memory};
 use crate::{
     contract::{
         Cpu, Error, Rights,
@@ -31,7 +31,14 @@ struct Display<'a, 'b, 'c> {
     clock: u64,
 }
 fn interact(cpu: Cpu, work: impl FnOnce(&mut Display<'_, '_, '_>) + Send + 'static) {
-    lab(move |p| {
+    interaction(cpu, false, work)
+}
+fn interaction(
+    cpu: Cpu,
+    lose_worker: bool,
+    work: impl FnOnce(&mut Display<'_, '_, '_>) + Send + 'static,
+) {
+    super::lab_link(Memory::default(), lose_worker, move |p| {
         let mut storage = vec![0; 32768];
         let mut input = vec![0; 16384];
         let mut system = Workspace::sample(1, &mut storage, &mut input).unwrap();

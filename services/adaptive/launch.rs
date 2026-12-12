@@ -115,6 +115,8 @@ pub struct Front<'a, 'b, S, C> {
     owner: Option<(usize, u64)>,
     painted: Option<Stamp>,
     sequence: u64,
+    #[cfg(rar_seat)]
+    seat_claimed: bool,
     native_damage: Option<[Rect; 4]>,
     edited: bool,
     entry: Entry,
@@ -142,6 +144,8 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             page: Page::Library,
             painted: None,
             sequence: 1,
+            #[cfg(rar_seat)]
+            seat_claimed: false,
             native_damage: None,
             edited: false,
             entry: Entry::EMPTY,
@@ -288,6 +292,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             .bind(self.profile(), panel)
     }
     fn validate(&mut self) -> Result<()> {
+        self.portal.check_worker()?;
         if self.page == Page::Send {
             self.validate_offer()?;
         }
@@ -917,6 +922,12 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     5 => self.text(None)?,
                     10 | 11 | 14 | 15 | 21 | 22 | 25..=30 => self.edit_key(key)?,
                     18 if self.portal.picture()?.state().is_none() => self.edit_key(key)?,
+                    #[cfg(rar_seat)]
+                    attached::DELETE_FORWARD
+                        if !self.draft.is_empty() && self.portal.waiting_for_line() =>
+                    {
+                        self.edit_key(18)?
+                    }
                     8 => self.press(Hit::Upgrade, 0, 0)?,
                     16 | 17 => {
                         let window = self.window()?;
@@ -925,13 +936,13 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                         let delta = if key == 16 { 48 } else { -48 };
                         if let Some(state) = pic.state() {
                             if pic.image().is_none() && pic.packing().is_none() {
-                                let max = appview::console_limit(
+                                self.scroll = appview::console_page(
                                     window,
                                     state,
                                     pic.stdout(),
                                     pic.stderr(),
+                                    key == 16,
                                 );
-                                self.scroll = (self.scroll + delta).clamp(0, max);
                             }
                         } else {
                             self.scroll = (self.scroll - delta).max(0);

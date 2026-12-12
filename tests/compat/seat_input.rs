@@ -125,6 +125,7 @@ fn checklist_capture_cannot_migrate_or_operate_an_upgrade() {
             d.button_press(&mut seat, true);
             seat.retire(&mut d.client);
             assert_eq!(seat.cancellations(), 4);
+            assert!(AppSeat::bind(&mut d.client, d.clock).is_err());
             d.step(Event::Change(Device::Undock(2, TOUCH)));
             assert_eq!(
                 seat.submit(&mut d.client, motion(0, 0, false), d.clock),
@@ -202,6 +203,20 @@ fn console_delete_does_not_send_eof_and_a_completed_process_cannot_accept_input(
         for key in [DELETE, ESC] {
             assert!(!d.type_code(&mut seat, key));
         }
+        for key in b"togxgle" {
+            d.type_code(&mut seat, *key);
+        }
+        for _ in 0..4 {
+            d.type_code(&mut seat, LEFT);
+        }
+        d.type_code(&mut seat, DELETE);
+        assert_eq!(d.client.draft(), "toggle");
+        d.hardware_key(&mut seat, CTRL, true);
+        d.type_code(&mut seat, b'a');
+        d.hardware_key(&mut seat, CTRL, false);
+        d.type_code(&mut seat, DELETE);
+        assert!(d.client.draft().is_empty());
+        assert!(!d.type_code(&mut seat, DELETE));
         for key in b"toggle 2" {
             assert!(d.type_code(&mut seat, *key));
         }
@@ -351,6 +366,59 @@ fn the_device_profile_is_closed_to_mobile_requests() {
             assert!(AppSeat::bind(&mut d.client, d.clock).is_err());
             d.step(Event::Key(2));
             d.close();
+        });
+    }
+}
+
+#[test]
+fn lost_worker_hides_pending_draft_and_cancels_capture_without_sending() {
+    for case in 0..3 {
+        interaction(Cpu::X64, true, move |d| {
+            d.pick(Target::Browse);
+            d.begin(Item::Packing, true);
+            d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+            let mut seat = if case == 0 {
+                None
+            } else {
+                let mut seat = AppSeat::bind(&mut d.client, d.clock).unwrap();
+                for c in b"toggle 1" {
+                    d.type_code(&mut seat, *c);
+                }
+                let send = d.client.window().unwrap().send();
+                d.move_to(&mut seat, send, false);
+                d.button_press(&mut seat, true);
+                assert_eq!(d.client.draft(), "toggle 1");
+                Some(seat)
+            };
+            let calls = d.client.portal.exchanges();
+            let before = d.pixels.clone();
+            super::super::PEER_LIVE.set(false);
+            assert_eq!(d.client.portal.picture().err(), Some(Error::Closed));
+            if case == 0 {
+                assert_eq!(d.client.refresh(&mut d.buffer).err(), Some(Error::Closed));
+            }
+            // A failed paint disarms input. The presentation owner always
+            // polls its authorization even after a device has retired.
+            match seat.as_mut() {
+                None => assert!(AppSeat::bind(&mut d.client, d.clock).is_err()),
+                Some(s) => {
+                    let result = if case == 1 {
+                        s.tick(&mut d.client, d.clock)
+                    } else {
+                        s.submit(&mut d.client, motion(0, 0, false), d.clock)
+                            .map(|_| ())
+                    };
+                    assert_eq!(result, Err(Error::Stale));
+                    assert_eq!(s.cancellations(), 1);
+                }
+            }
+            d.client.tick(d.clock).unwrap();
+            d.paint();
+            assert!(before != d.pixels);
+            assert!(d.client.draft().is_empty());
+            assert_eq!(d.client.page(), Page::Library);
+            assert_eq!(d.client.portal.exchanges(), calls);
+            assert!(d.client.portal.failed());
         });
     }
 }

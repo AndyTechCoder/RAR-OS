@@ -41,7 +41,12 @@ characters for text, Backspace and Delete for editing, arrows for navigation
 and Shift with a horizontal arrow for selection. Control with A, C, X or
 V operates on the invocation-local field and private clipboard. Vertical
 arrows in the original console scroll the current response. Delete in an
-empty terminal must not submit end of file.
+empty terminal must not submit end of file. Map physical terminal Delete
+to the shell's local forward-delete action. Keep serial code 18 reserved
+for terminal EOF with an empty draft. The internal key cannot arrive from
+the serial parser. On the authenticated v1 Pocket Card saved preview
+alone, Escape returns to editing through the application's Back callback.
+No other keyboard action is available there.
 
 A focus change blocks held keys until genuine break, including both Shift
 and Control pairs. Suppress chords while a modifier is blocked. Pointer

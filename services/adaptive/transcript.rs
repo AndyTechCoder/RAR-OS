@@ -126,3 +126,22 @@ pub fn limit(w: Window, state: State, stdout: &[u8], stderr: &[u8]) -> i32 {
     }
     Flow::new(w, state, stdout, stderr).max
 }
+
+/// Page along complete rows. The keyboard can leave just one line of
+/// output. After a drag, align in the requested direction before moving
+/// through any wholly visible rows.
+pub fn page(w: Window, state: State, stdout: &[u8], stderr: &[u8], earlier: bool) -> i32 {
+    if stdout.len() > 2048 || stderr.len() > 1024 {
+        return 0;
+    }
+    let flow = Flow::new(w, state, stdout, stderr);
+    let row = flow.face.line();
+    let step = (flow.area.h / row).max(1) * row;
+    let from = w.history.clamp(0, flow.max);
+    let aligned = if earlier {
+        (from / row) * row + step
+    } else {
+        ((from + row - 1) / row) * row - step
+    };
+    aligned.clamp(0, flow.max)
+}

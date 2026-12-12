@@ -305,7 +305,18 @@ impl<S: Store, C: Channel> Portal<S, C> {
     pub(crate) fn detail(&self) -> bool {
         matches!(&self.checkpoint, Some(Checkpoint::Trip(e)) if e.pending())
     }
+    /// Cached pixels and retained local drafts cease to be a presentation
+    /// as soon as the owning worker is gone, even between two idle polls.
+    pub(crate) fn check_worker(&self) -> Result<()> {
+        if self.phase == Phase::Foreground
+            && (self.failed || self.retired || !self.channel.peer_alive())
+        {
+            return Err(Error::Closed);
+        }
+        Ok(())
+    }
     pub fn picture(&mut self) -> Result<&Picture> {
+        self.check_worker()?;
         if self.phase != Phase::Foreground {
             return Err(Error::State);
         }
@@ -316,6 +327,13 @@ impl<S: Store, C: Channel> Portal<S, C> {
     /// An expired actor is disconnected without asking it to run cleanup.
     pub fn tick(&mut self, now: u64) -> Result<bool> {
         let state = self.gate.time(now);
+        if let Err(error) = self.check_worker() {
+            // No quiesce or application callback to a lost peer. Close
+            // the lease, clear every stale picture and poison the link.
+            self.channel.forget();
+            self.fail();
+            return Err(error);
+        }
         let retired = self.id != 0 && self.gate.invocation() != Some(self.id);
         if retired {
             self.discard()?;
@@ -538,6 +556,11 @@ impl<S: Store, C: Channel> Portal<S, C> {
         self.decision = None;
         self.picture.clear();
     }
+    fn fail(&mut self) {
+        self.failed = true;
+        self.clear(false);
+        self.gate.lock();
+    }
     fn drive(&mut self, request: Message<'_>, expected: Expect) -> Result<Delivery> {
         self.picture.clear();
         let outcome = self.exchange(&request, expected);
@@ -545,11 +568,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
         match outcome {
             Ok(Delivery::Finished) => self.clear(expected == Expect::Quiesce),
             Ok(Delivery::Refused(_)) => self.clear(false),
-            Err(_) => {
-                self.failed = true;
-                self.clear(false);
-                self.gate.lock();
-            }
+            Err(_) => self.fail(),
             _ => (),
         }
         outcome

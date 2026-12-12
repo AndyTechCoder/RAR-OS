@@ -364,6 +364,58 @@ mod tests {
         }
     }
     #[test]
+    fn every_large_line_is_visible_with_touch_keys_and_fractional_drag() {
+        let prefs = Preferences {
+            large_text: true,
+            ..Preferences::STANDARD
+        };
+        let mut w = Window::new(256, 384, prefs, Item::Packing, Route::Direct)
+            .unwrap()
+            .editing()
+            .unwrap();
+        let row = w.style.body.line();
+        let area = w.content.inset(15, 13);
+        assert!((row..row * 2).contains(&(area.h - 52)));
+        let mut cache = Cache::new();
+        let mut line = |w: Window, output: &[u8]| {
+            let mut frame = vec![0; 256 * 384];
+            let content = Content::Console {
+                state: State::Input,
+                stdout: output,
+                stderr: b"",
+                draft: "",
+            };
+            assert!(draw(w, content, &mut frame, &mut cache, w.screen));
+            let mut first = Vec::new();
+            for y in area.y..area.y + row {
+                let at = (y * 256 + area.x) as usize;
+                first.extend_from_slice(&frame[at..at + area.w as usize]);
+            }
+            first
+        };
+        let lines = (0..30).map(|i| format!("Row {i:02}\n")).collect::<Vec<_>>();
+        let all = lines.concat();
+        let page = |w: Window, earlier| {
+            super::appview::console_page(w, State::Input, all.as_bytes(), b"", earlier)
+        };
+        for item in lines.iter().rev() {
+            assert!(line(w, all.as_bytes()) == line(w, item.as_bytes()));
+            w.history = page(w, true);
+        }
+        assert_eq!(w.history, 29 * row);
+        for item in &lines {
+            assert!(line(w, all.as_bytes()) == line(w, item.as_bytes()));
+            w.history = page(w, false);
+        }
+        assert_eq!(w.history, 0);
+        for i in 1..row {
+            w.history = 7 * row + i;
+            assert_eq!(page(w, true), 8 * row);
+            assert_eq!(page(w, false), 7 * row);
+        }
+    }
+
+    #[test]
     fn scrolling_reveals_hidden_first_line_even_after_worst_case_output() {
         let prefs = Preferences {
             large_text: true,

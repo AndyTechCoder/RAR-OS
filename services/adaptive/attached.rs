@@ -21,6 +21,7 @@ enum Field {
     Checklist(Focus),
     Console,
     Completed,
+    Preview,
     Activity(u32),
 }
 
@@ -36,6 +37,10 @@ struct Held {
     target: Target,
     until: u64,
 }
+
+// Internal semantic action only. Connector code 18 in a terminal retains
+// its EOF meaning, including its required no-op with a pending draft.
+pub(super) const DELETE_FORWARD: u8 = 36;
 
 pub struct AppSeat {
     session: u64,
@@ -82,6 +87,15 @@ impl AppSeat {
             {
                 Ok(Field::Completed)
             }
+            // The checkpoint validator admits exactly four non-interactive
+            // nodes and focus zero on the signed v1 saved-card preview.
+            Item::Card
+                if picture.state().is_none()
+                    && picture.controls.focus == 0
+                    && picture.controls.nodes().len() == 4 =>
+            {
+                Ok(Field::Preview)
+            }
             Item::Card if picture.state().is_none() => Ok(Field::Activity(picture.controls.focus)),
             _ => Err(Error::Denied),
         }
@@ -90,6 +104,7 @@ impl AppSeat {
     pub fn bind<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>, now: u64) -> Result<Self> {
         let display = ui.workspace.seat.active();
         if ui.tick(now)?
+            || ui.seat_claimed
             || ui.painted != Some(ui.stamp())
             || ui.workspace.seat.inputs() != (KEYBOARD | POINTER)
             || display.id == PANEL.id
@@ -102,6 +117,7 @@ impl AppSeat {
         if field == Field::Completed {
             return Err(Error::Closed);
         }
+        ui.seat_claimed = true;
         Ok(Self {
             session: ui.workspace.continuity().session,
             stamp: ui.stamp(),
@@ -194,7 +210,7 @@ impl AppSeat {
             Field::Checklist(focus) => focus.hit(w, x, y).map(Target::Checklist),
             Field::Console if w.send().contains(x, y) => Some(Target::Send),
             Field::Console if w.field().contains(x, y) => Some(Target::Entry),
-            Field::Console | Field::Completed => None,
+            Field::Console | Field::Completed | Field::Preview => None,
             Field::Activity(_) => {
                 let picture = ui.portal.picture()?;
                 let controls = Layout::new(w, &picture.controls, ui.scroll, false)?;
@@ -256,7 +272,8 @@ impl AppSeat {
             ENTER => Some(1),
             TAB => Some(if shift { 4 } else { 3 }),
             BACKSPACE => Some(5),
-            DELETE if self.field != Field::Console || !empty => Some(18),
+            DELETE if self.field != Field::Console => Some(18),
+            DELETE if !empty => Some(DELETE_FORWARD),
             LEFT => Some(if shift { 21 } else { 10 }),
             RIGHT => Some(if shift { 22 } else { 11 }),
             UP => Some(if self.field == Field::Console { 16 } else { 12 }),
@@ -284,7 +301,13 @@ impl AppSeat {
                 let Some((shift, ctrl)) = self.keys.press(code, down) else {
                     return Ok(None);
                 };
-                if let Some(k) = self.key(code, shift, ctrl, ui.draft.is_empty()) {
+                if self.field == Field::Preview {
+                    if code != ESC || ctrl || shift {
+                        return Ok(None);
+                    }
+                    // Back is only the app callback on this saved preview.
+                    Event::Key(2)
+                } else if let Some(k) = self.key(code, shift, ctrl, ui.draft.is_empty()) {
                     Event::Key(k)
                 } else if !ctrl && (32..=126).contains(&code) {
                     text = [if shift { shifted(code) } else { code }];

@@ -150,8 +150,8 @@ pub enum Message<'a> {
 }
 
 pub trait Channel {
-    /// Only a transport with independent process liveness can authorize
-    /// a pending handoff while the foreground activity is stopped.
+    /// Independent process liveness is required for foreground pictures,
+    /// pending permissions and handoffs while the activity is stopped.
     fn peer_alive(&self) -> bool {
         false
     }
