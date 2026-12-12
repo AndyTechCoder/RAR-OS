@@ -5,7 +5,7 @@ import unittest
 
 HERE = Path(__file__).parent
 scope = {"__name__": "data_only"}
-for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "sends", "look", "seat", "pair", "forward", "removal", "controller", "verify"):
+for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "sends", "look", "packing", "seat", "pair", "forward", "removal", "controller", "verify"):
     path = HERE / (name + ".py")
     exec(compile(path.read_text(), str(path), "exec"), scope)
 
@@ -75,7 +75,8 @@ class Lab(unittest.TestCase):
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair","seat",
                                       "recovery","apps_arm64","apps_x64","removal","clients",
                                       "routes_arm64","routes_x64","cards_arm64","cards_x64","send_arm64","send_x64",
-                                      "look_arm64","look_x64","offline","decline","forward","refuse","withdraw",
+                                      "pack_arm64","pack_x64","look_arm64","look_x64",
+                                      "offline","decline","forward","refuse","withdraw",
                                       "silent","unpaired","lostreceipt","localtimeout","offertimeout"})
         for token in [b"12345678",b"deadbeef"]:
             frames=tuple(len(scope["app_frames"](token,n)[1])+1 for n in (1,2))
@@ -177,6 +178,48 @@ class Lab(unittest.TestCase):
         for token, episode in [(b"00",1),("deadbeef",2),(b"1234\0def",1),(b"12345678",0),(b"12345678",3)]:
             with self.assertRaises(ValueError):
                 make(token,episode)
+
+    def test_checklist_challenge_epoch_document_and_floor(self):
+        self.assertEqual(scope["pack_fixture"](),
+                         (HERE.parents[2] / "tests/compat/packtrace.hex").read_text())
+        make = scope["pack_frames"]
+        for token,n in [(b"1234",1), ("abcdef01",1), (b"1234567g",2), (b"abcd0123",True),
+                        (b"abcd0123",3), (b"DEADBEEF",0), (bytearray(b"12345678"),1)]:
+            with self.assertRaises(ValueError):
+                make(token,n)
+        for n,total,count,revs in [(1,37,13,[1,1,4,5]),(2,34,9,[5,5,7,8])]:
+            events,names,pages,opens = make(b"feedc0de",n)
+            other = make(b"badc1a55",n)
+            self.assertEqual((names,pages,opens),other[1:])
+            self.assertEqual(len(events),total)
+            self.assertEqual(len(names)+1,count)
+            for mode in ("pack_arm64","pack_x64"):
+                self.assertEqual(scope["CAPTURES"][mode][n-1],count)
+            launch = [dict(step=i,code=mark,rights=rights,revision=rev)
+                      for (i,(mark,rights)),rev in zip(opens.items(),revs,strict=True)]
+            scope["pack_states"](n,pages,launch)
+            for attack in [pages.replace("o","O",1),pages.replace("?","."),pages[:-1]]:
+                with self.assertRaisesRegex(ValueError, "checklist decision"):
+                    scope["pack_states"](n,attack,launch)
+            for field,value in [("step",0),("code","L"),("rights",3),("revision",1)]:
+                with self.assertRaisesRegex(ValueError, "checklist launch"):
+                    scope["pack_states"](n,pages,[{**row,field:value} for row in launch])
+            mark = stale = challenges = 0
+            for event,changed in zip(events,other[0],strict=True):
+                self.assertTrue(2 <= len(event) <= 11 and event[0] in b"BTIKCSZDU")
+                if changed != event:
+                    challenges += 1
+                    self.assertEqual(event[:3],changed[:3])
+                    self.assertEqual((event[0],event[2]),(ord("I" if n==1 else "K"),8))
+                    self.assertEqual((event[3:],changed[3:]),(b"feedc0de",b"badc1a55"))
+                if event[1] == mark:
+                    stale += 1
+                    self.assertEqual((n,mark,event),(1,8,events[7]))
+                else:
+                    mark += 1
+                    self.assertEqual(mark,event[1])
+            self.assertEqual((stale,challenges),(int(n==1),1))
+            self.assertEqual(events[-1],bytes([83,mark]))
 
     def test_location_uses_fixed_input_and_a_separate_confirmation(self):
         self.assertEqual(scope["look_fixture"](),
@@ -959,6 +1002,11 @@ class Lab(unittest.TestCase):
         scripts["look.py"]="consent"
         self.assertEqual(audit["profile"](test,pin,source),("arm64","look_arm64"))
         self.assertIn("\nconsent\nlaunch('arm64','look_arm64',",
+                      audit["program"](test,scripts,record,0))
+        test=dict(r,scenario="pack_x64")
+        scripts["packing.py"]="checklist"
+        self.assertEqual(audit["profile"](test,pin,source),("arm64","pack_x64"))
+        self.assertIn("\nchecklist\nlaunch('arm64','pack_x64',",
                       audit["program"](test,scripts,record,0))
         scripts["pair.py"]="linked"
         scripts["forward.py"]="combined"

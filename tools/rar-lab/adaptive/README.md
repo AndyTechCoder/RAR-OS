@@ -522,3 +522,33 @@ entries above, MODEL and DAMAGE for boot one. No additional action
 can be supplied on the command line. Save this combined record in
 reference.txt before running the offline audit. All references together
 fit within 4096 bytes. Only the first guest is given the writer token.
+
+### A compiled checklist with two presentations
+
+Use pack_arm64 and pack_x64 on each board. These are two-boot offline
+application profiles on the same bounded devices as look_arm64. The
+controller supplies ASCII 1 then 2 for ARM64 application code, 3 then 4
+for x86-64 code. Both use an independent challenge for each boot. The
+gesture generator is packing.py. Check pack_fixture() against
+tests/compat/packtrace.hex. Keep the 37 then 34 packets in order. One
+stale check on the first boot must not reach the program.
+
+The first guest denies storage and then opens the approved v1. It
+checks a row and renames a second row while changing display, scale and
+focus. It cancels a discard, saves through the keyboard, cancels another
+edit, upgrades, checks the second row and switches to the terminal.
+The second guest denies storage again, then opens the original terminal.
+It checks an invalid command, updates two rows, quits, reopens the
+adapted view and toggles a row by keyboard. The last terminal shows the
+same contents. Both boots require the version 2 floor and an explicit
+downgrade refusal before the isolation check.
+
+Use the apps host replay method with RAR_PACK_REPLAY and
+conversations::replay::replay_packing. Record SOURCE, JOB, 13 then 9
+RASTER lines, two MODEL and two DAMAGE lines, 28 lines total. The
+[step checks](../../../tests/compat/packing_trace.rs) build the expected
+labels, markers, diagnostic, selection and private revisions independently.
+The host replays both boots on the same store after changing the session.
+The VM must reopen an actual disk in a new process. The audit additionally
+checks grant bits, original or lowered execution, exact installed
+revisions, presentation counts and every screen digest.

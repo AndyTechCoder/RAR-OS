@@ -22,9 +22,10 @@ LAB = "tools/rar-lab/adaptive/"
 MIB = 1024 * 1024
 ROUTES = ("routes_arm64", "routes_x64")
 CARDS = ("cards_arm64", "cards_x64")
+PACK = ("pack_arm64", "pack_x64")
 LOOK = ("look_arm64", "look_x64")
 SENDS = ("send_arm64", "send_x64")
-APPS = ("apps_arm64", "apps_x64", *ROUTES, *CARDS, *SENDS, *LOOK)
+APPS = ("apps_arm64", "apps_x64", *ROUTES, *CARDS, *SENDS, *LOOK, *PACK)
 FORWARD = ("forward","refuse","withdraw")
 PAIRS = (*FORWARD, "pair", "offline", "decline", "unpaired", "silent", "lostreceipt", "localtimeout", "offertimeout")
 FIRST_REVIEW = "b0875443ff91acb2f63eb7a5b016ff72189c9119"
@@ -196,7 +197,7 @@ def program(r, scripts, record, primary_length):
     if mode == "seat":
         header += scripts["seat.py"] + "\n"
     if mode in APPS:
-        header += scripts["look.py" if mode in LOOK else "sends.py" if mode in SENDS else "postcards.py" if mode in CARDS else "routes.py" if mode in ROUTES else "app_frames.py"] + "\n"
+        header += scripts["packing.py" if mode in PACK else "look.py" if mode in LOOK else "sends.py" if mode in SENDS else "postcards.py" if mode in CARDS else "routes.py" if mode in ROUTES else "app_frames.py"] + "\n"
     return header + "launch(" + ",".join(map(repr, args)) + ")"
 
 
@@ -229,6 +230,8 @@ class Audit:
             script = git("cat-file","blob",self.pin+":"+LAB+"seat.py")
             self.scripts["seat.py"] = script.decode()
             audit["gestures_sha256"] = digest(script)
+        if scenario in PACK:
+            self.scripts["packing.py"] = git("cat-file","blob",self.pin+":"+LAB+"packing.py").decode()
         if scenario in LOOK:
             self.scripts["look.py"] = git("cat-file","blob",self.pin+":"+LAB+"look.py").decode()
         if scenario in FORWARD:
@@ -266,7 +269,7 @@ class Audit:
                                       "elapsed_seconds": rec["elapsed"]}
         fixture = None
         if scenario in APPS or scenario in FORWARD:
-            name = "look.py" if scenario in LOOK else "sends.py" if scenario in SENDS or scenario in FORWARD else "postcards.py" if scenario in CARDS else "routes.py" if scenario in ROUTES else "app_frames.py"
+            name = "packing.py" if scenario in PACK else "look.py" if scenario in LOOK else "sends.py" if scenario in SENDS or scenario in FORWARD else "postcards.py" if scenario in CARDS else "routes.py" if scenario in ROUTES else "app_frames.py"
             fixture = self.scripts[name].encode()
             # The previous gesture stream is reviewed and separately pinned.
             # Never execute arbitrary code from a source under evaluation.

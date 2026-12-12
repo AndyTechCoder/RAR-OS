@@ -133,9 +133,10 @@ def boot(arch, scenario, nonce, episode, volume, writer=False):
     # No host paths, filenames, guest commands or shell are accepted.
     routes = scenario in ("routes_arm64","routes_x64")
     cards = scenario in ("cards_arm64","cards_x64")
+    pack = scenario in ("pack_arm64","pack_x64")
     look = scenario in ("look_arm64","look_x64")
     sends = scenario in ("send_arm64","send_x64")
-    optional = routes or cards or sends or look or scenario in ("apps_arm64", "apps_x64")
+    optional = pack or routes or cards or sends or look or scenario in ("apps_arm64", "apps_x64")
     check(type(writer) is bool and (not writer or (sends and episode==1 and
           scenario==("send_x64" if arch=="arm64" else "send_arm64"))), "offline writer")
     capture_base = 80 if writer else episode*20
@@ -144,6 +145,8 @@ def boot(arch, scenario, nonce, episode, volume, writer=False):
     mode = {"removal": {1:b"E",2:b"N",3:b"e"}.get(episode),
             "clients": {1:b"E",2:b"N",3:b"e"}.get(episode),
             "seat": b"M" if episode == 1 else b"m",
+            "pack_arm64": b"1" if episode == 1 else b"2",
+            "pack_x64": b"3" if episode == 1 else b"4",
             "look_arm64": b"C" if episode == 1 else b"c",
             "look_x64": b"S" if episode == 1 else b"s",
             "send_arm64": b"Q" if episode == 1 else b"q",
@@ -203,7 +206,7 @@ def boot(arch, scenario, nonce, episode, volume, writer=False):
         if clients or episode != 2:
             exchanges.append((b"RAR-LAB:RETURN", b"Y"))
     if optional:
-        generate = look_frames if look else send_frames if sends else postcard_frames if cards else route_frames if routes else app_frames
+        generate = pack_frames if pack else look_frames if look else send_frames if sends else postcard_frames if cards else route_frames if routes else app_frames
         frames, snapshots, _, _ = generate(nonce, episode)
         if writer:
             snapshots = {n:s for n,s in snapshots.items() if s in ("draft","decision","receipt","firstnote")}
@@ -308,7 +311,7 @@ def launch(arch, scenario, expected, nonce, second, volume):
     check(re.fullmatch("[0-9a-f]{8}", second) and second != nonce, "second challenge")
     check(scenario in ("boot", "workspace", "persistence", "session", "recovery", "seat", "apps_arm64", "apps_x64",
                        "routes_arm64", "routes_x64", "cards_arm64", "cards_x64",
-                       "send_arm64", "send_x64", "look_arm64", "look_x64"), "fixed scenario")
+                       "send_arm64", "send_x64", "look_arm64", "look_x64", "pack_arm64", "pack_x64"), "fixed scenario")
     check(re.fullmatch("[0-9a-f]{8}", nonce), "nonce")
     blob = sys.stdin.buffer.read(16777217)
     artifact(arch, blob, expected)
@@ -319,6 +322,6 @@ def launch(arch, scenario, expected, nonce, second, volume):
     results = [boot(arch, scenario, nonce.encode(), 1, volume.encode())]
     if scenario in ("persistence","session","recovery","seat","apps_arm64","apps_x64",
                     "routes_arm64","routes_x64","cards_arm64","cards_x64",
-                    "send_arm64","send_x64","look_arm64","look_x64") and results[0]["complete"]:
+                    "send_arm64","send_x64","look_arm64","look_x64","pack_arm64","pack_x64") and results[0]["complete"]:
         results.append(boot(arch, scenario, second.encode(), 2, volume.encode()))
     print(json.dumps(results))

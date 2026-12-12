@@ -77,6 +77,7 @@ enum Trace {
     Postcards,
     Sends,
     Look,
+    Packing,
 }
 
 fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
@@ -90,6 +91,7 @@ fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
         let mut lines = match trace {
             Trace::Routes => include_str!("routes.hex"),
             Trace::Look => include_str!("look.hex"),
+            Trace::Packing => include_str!("packtrace.hex"),
             Trace::Sends => include_str!("sends.hex"),
             Trace::Postcards => include_str!("postcards.hex"),
             Trace::Library => include_str!("session.hex"),
@@ -222,6 +224,10 @@ fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
                     "pass {pass}, step {step}, {frame_event:?}, {:?}",
                     ui.page()
                 );
+                if trace == Trace::Packing {
+                    packing::check(&mut ui, pass, step, mark, &a, &b);
+                    continue;
+                }
                 if trace == Trace::Look {
                     look::check(&mut ui, pass, step, mark, accuracy);
                     continue;
@@ -457,8 +463,14 @@ fn replay_sends() {
 fn replay_look() {
     replay("RAR_LOOK_REPLAY", Trace::Look);
 }
+#[test]
+fn replay_packing() {
+    replay("RAR_PACK_REPLAY", Trace::Packing);
+}
 #[path = "look.rs"]
 mod look;
+#[path = "packing_trace.rs"]
+mod packing;
 #[path = "sends.rs"]
 mod sends;
 

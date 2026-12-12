@@ -413,6 +413,7 @@ enum Exercise {
     Postcards,
     Sends,
     Lookout,
+    Packing,
     Detach,
 }
 
@@ -505,6 +506,11 @@ fn run<'a>(
         assert_eq!(workspace.docs().count(), 5);
         assert!(!workspace.dirty());
         line(b"RAR-CHECK:LOCATION");
+    } else if exercise == Exercise::Packing {
+        floor(&mut p, cpu, Item::Packing, 2);
+        assert_eq!(workspace.docs().count(), 5);
+        assert!(!workspace.dirty());
+        line(b"RAR-CHECK:PACKING-FLOOR");
     } else if exercise == Exercise::Sends {
         // Read the delivered documents from the workspace. The shell
         // cannot use the application's private state as a substitute.
@@ -562,17 +568,20 @@ pub fn session(mode: u8, token: u32) {
         b'F' | b'O' => Exercise::Postcards,
         b'Q' | b'Z' => Exercise::Sends,
         b'C' | b'S' => Exercise::Lookout,
+        b'1'..=b'4' => Exercise::Packing,
         b'G' | b'X' => Exercise::Library,
         _ => panic!(),
     };
-    let cpu = if matches!(mode.to_ascii_uppercase(), b'G' | b'I' | b'F' | b'Q' | b'C')
-        || (exercise == Exercise::Detach && cfg!(target_arch = "x86_64"))
+    let cpu = if matches!(
+        mode.to_ascii_uppercase(),
+        b'G' | b'I' | b'F' | b'Q' | b'C' | b'1' | b'2'
+    ) || (exercise == Exercise::Detach && cfg!(target_arch = "x86_64"))
     {
         Cpu::Arm64
     } else {
         Cpu::X64
     };
-    let resume = mode.is_ascii_lowercase();
+    let resume = mode.is_ascii_lowercase() || matches!(mode, b'2' | b'4');
     storage::volumes(resume, |docs, size, apps, n| {
         run(
             Journey {
