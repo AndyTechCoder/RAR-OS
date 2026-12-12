@@ -42,7 +42,7 @@ struct Grant{ticket:Ticket,expires:u64,uses:u32}
 #[derive(Clone,Copy)]
 struct Pending{hash:Hash,ticket:Ticket,deadline:u64}
 #[derive(Clone,Copy)]
-struct Login{ticket:Ticket,subject:Subject,expires:u64}
+struct Login{ticket:Ticket,subject:Subject,expires:u64,hash:Hash}
 #[derive(Clone,Copy)]
 struct Process{
     actor:Actor,package:Package,version:u64,grants:[Option<Grant>;5],
@@ -337,7 +337,7 @@ impl Broker{
         let pending=self.process_mut(actor)?.pending.take().ok_or(Error::Stale)?;
         if pending.ticket!=ticket||pending.deadline<=now{return Err(Error::Expired);}
         let subject=self.provider(service)?.verify(&pending.hash,reply)?;
-        self.process_mut(actor)?.login=Some(Login{subject,ticket,
+        self.process_mut(actor)?.login=Some(Login{subject,ticket,hash:pending.hash,
             expires:grant.expires.min(now.saturating_add(SIGN_IN_LIFETIME))});
         Ok(())
     }
@@ -346,17 +346,23 @@ impl Broker{
         self.provider(service)?;
         if self.endpoint!=Some(dest){return Err(Error::Denied);}
         let grant=self.use_once(actor,Scope::Paired,ticket,true)?;
-        Ok(Transfer{actor,ticket,service,dest,expires:grant.expires,live:true,focus_epoch:self.focus_epoch})
+        Ok(Transfer{actor,ticket,service,dest,expires:grant.expires,live:true,focus_epoch:self.focus_epoch,binding:None})
     }
 }
 
 /// A single authorized operation. The transport must revalidate before
 /// releasing every queued frame or result. No ability to duplicate a grant.
 pub struct Transfer{
-    actor:Actor,ticket:Ticket,service:Service,dest:Endpoint,expires:u64,live:bool,focus_epoch:u64,
+    actor:Actor,ticket:Ticket,service:Service,dest:Endpoint,expires:u64,live:bool,focus_epoch:u64,binding:Option<(Ticket,Hash)>,
 }
 impl Transfer{
+    pub(super) fn bind(&mut self,actor:Actor,ticket:Ticket,service:Service,hash:Hash)->Result<()>{
+        if self.actor!=actor||self.service!=service||self.binding.is_some(){return Err(Error::Denied);}
+        self.binding=Some((ticket,hash));
+        Ok(())
+    }
     pub fn endpoint(&self)->Endpoint{self.dest}
+    pub fn service(&self)->Service{self.service}
     pub fn deadline(&self)->u64{self.expires}
     pub fn cancel(&mut self){self.live=false;}
     pub fn validate(&mut self,broker:&mut Broker,now:u64)->Result<()>{
@@ -366,6 +372,13 @@ impl Transfer{
         broker.check(self.actor,Scope::Paired,self.ticket,true)?;
         broker.provider(self.service)?;
         if broker.endpoint!=Some(self.dest)||broker.focus_epoch!=self.focus_epoch{return Err(Error::Denied);}
+        if let Some((ticket,hash))=self.binding{
+            broker.check(self.actor,Scope::SignIn,ticket,true)?;
+            let app=broker.process(self.actor)?;
+            let pending=app.pending.is_some_and(|p|p.ticket==ticket&&p.hash==hash&&now<p.deadline);
+            let accepted=app.login.is_some_and(|p|p.ticket==ticket&&p.hash==hash&&now<p.expires);
+            if !(pending||accepted){return Err(Error::Stale);}
+        }
         self.live=true;
         Ok(())
     }

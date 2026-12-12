@@ -43,3 +43,30 @@ The test oracle is independent of the target. It is not a specialist audit,
 timing or erasure analysis, public trust service or proof for arbitrary
 Internet servers. Further guardrails include an independent production
 entropy source and rollback-resistant pairing storage.
+
+## Integrated model
+
+The 50-case suite included a deterministic two-way 512 KiB per direction
+transfer across repeated ring wraps, lost segments and ACKs, duplicates,
+out-of-order packets, sequence wrap, a full receive window, a lost window
+update, half close and a repeated final FIN. Correctness requires exact
+lengths, all bytes, acknowledgement counters and closure. An initial DHCP
+negative test accepted a nonzero boot-server field because the client
+ignored it. The private profile now rejects it and unused boot fields.
+All 56 cases including renew, rebind, lease loss, compressed name handling,
+resolver identity and redirection passed.
+
+The 66-case suite adds foreground and account races, notification
+replacement and quota, approximate and precise fixes, stale users, signer
+and origin separation, upgrade attenuation, and mutation of every signed
+request and reply byte. At integration, both sign-in and transfer permissions
+must remain live through delivery. The pending login only becomes available
+to its caller after the matching authenticated close and receipt.
+
+The 69-case run tested two full RAR stacks over a deterministic in-memory
+Ethernet queue. Seven payload sizes from 1 through 16384 bytes arrived with
+one acceptor call each. A separate 12288-byte transfer recovered from loss,
+reordering and duplication. Wrong PSK, modified and replayed TLS records
+with correct lower checksums, revoked sign-in, failed acceptance, lost
+receipt, cancellation, timeout and ingress-budget exhaustion all failed
+closed. The tests do not supply a virtual device or a physical network.

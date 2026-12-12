@@ -1,0 +1,170 @@
+//! Two full application stacks over a deterministic in-memory wire.
+use super::{broker::{Actor,Broker,Origin,Package},dhcp::Pool,dns::Zone,identity::Provider,
+    link::{Allowance,Error,Link,Profile,Role,Stage},mobile::{self,Mobile,Scope,Ticket},
+    stream,tcp::Segment,tls,transfer::{Receive,Send},wire::{Datagram,Frame,Host}};
+const SERVICE:[u8;16]=*b"Device01Service2";
+const POOL:Pool=Pool{
+    server:Host{mac:[2,0,0,0,0,1],ip:[192,0,2,1]},
+    client:Host{mac:[2,0,0,0,0,2],ip:[192,0,2,2]},
+};
+struct Device{b:Broker,a:Actor,t:Ticket,l:Link}
+fn device(role:Role,psk:u8,limit:Allowance)->Device{
+    let config=Profile::new(POOL,Zone::new("_rar._tcp.lab.test","peer.lab.test",POOL.server.ip,9443).unwrap(),51012).unwrap();
+    let (_,peer)=config.endpoints(role);
+    let s=if role==Role::Service{18}else{17};
+    let mut b=Broker::new([s;32],0).unwrap();
+    let account=b.enroll(0,[s;16]).unwrap();
+    b.activate(0,account).unwrap();
+    let a=b.launch(0,Package::new(Origin::Native,&[2;32],"rar.drop").unwrap(),1).unwrap();
+    b.focus(0,Some(a)).unwrap();
+    b.pair(0,Provider::new(SERVICE,[73;32]).unwrap(),peer).unwrap();
+    let ticket=b.consent(0,a,Scope::Paired,7000,1).unwrap();
+    let t=b.consent(0,a,Scope::SignIn,7000,1).unwrap();
+    let permit=b.transfer(0,a,ticket,SERVICE,peer).unwrap();
+    let l=Link::new(&mut b,permit,config,role,0,[psk;32],[s+1;32],Allowance::LAB,limit).unwrap();
+    Device{b,a,t,l}
+}
+fn pair()->[Device;2]{
+    [device(Role::Client,48,Allowance::LAB),device(Role::Service,48,Allowance::LAB)]
+}
+
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+enum Fault{None,Disorder,WrongKey,LostAck,Revoke,Tamper,Replay,Consumer}
+fn trial(fault:Fault,size:usize)->Result<(),Error>{
+    let mut peers=pair();
+    if fault==Fault::WrongKey{peers[1]=device(Role::Service,47,Allowance::LAB);}
+    let bytes:Vec<_>=(0..size).map(|i|(i.wrapping_mul(47)^(i>>2))as u8).collect();
+    let Device{b,a,t,l}=&mut peers[0];
+    let mut upload=Send::new(l,b,0,*a,*t,SERVICE,&bytes)?;
+    let mut download=Receive::new([91;16])?;
+    let mut service=Provider::new(SERVICE,[73;32]).unwrap();
+    let mut received=Vec::new();
+    let mut calls=0;
+    let mut changed=false;
+    let mut queue:Vec<(u64,usize,Vec<u8>)>=Vec::new();
+    let mut logged=false;
+    let mut done=[false;2];
+    let mut previous:Option<Vec<u8>>=None;
+    let mut end=0;
+    for now in 0..=6001{
+        let mut i=0;
+        while i<queue.len(){
+            if queue[i].0>now{i+=1;continue;}
+            let (_,to,msg)=queue.remove(i);
+            let d=&mut peers[to];
+            let got=d.l.receive(&mut d.b,now,&msg);
+            if let Err(e)=got{
+                assert!(received.is_empty()||fault==Fault::LostAck);
+                return Err(e);
+            }
+        }
+        let Device{b,a,t,l}=&mut peers[0];
+        if fault==Fault::Revoke&&l.authenticated()&&!changed{
+            b.revoke(now,*a,Scope::SignIn).unwrap();
+            changed=true;
+        }
+        done[0]=upload.poll(l,b,now)?;
+        if done[0]{
+            assert!(b.view(now,*a).unwrap().subject(*t,SERVICE).is_ok());
+            logged=true;
+        }else{
+            assert!(b.view(now,*a).unwrap().subject(*t,SERVICE).is_err());
+        }
+        let Device{b,l,..}=&mut peers[1];
+        done[1]=download.poll(l,b,now,&mut service,|data|{
+            calls+=1;
+            if fault==Fault::Consumer{return Err(Error::Device);}
+            received.extend_from_slice(data);
+            Ok(())
+        })?;
+        for (src,d) in peers.iter_mut().enumerate(){
+            for _ in 0..8{
+                let mut out:Frame=[0;1514];
+                let Some(n)=d.l.emit(&mut d.b,now,&mut out)? else{break;};
+                let mut due=now+1;
+                if let Some(tcp)=Datagram::parse(&out[..n]).ok().and_then(|ip|Segment::parse(ip).ok()){
+                    if fault==Fault::LostAck&&src==1&&download.accepted()&&!tcp.payload.is_empty(){
+                        assert_eq!(calls,1);
+                        assert!(upload.uncertain());
+                        continue;
+                    }
+                    if src==0&&d.l.authenticated()&&!tcp.payload.is_empty(){
+                        let len=tcp.payload.len();
+                        let is_cipher=tcp.payload.first()==Some(&23);
+                        if !changed&&fault==Fault::Disorder&&len>=900{
+                            changed=true;
+                            continue;
+                        }
+                        if changed&&fault==Fault::Disorder&&len>=900&&tcp.seq&1==0{due+=2;}
+                        if fault==Fault::Tamper&&!changed&&is_cipher{
+                            let mut corrupt=tcp.payload.to_vec();
+                            let at=corrupt.len()-1;
+                            corrupt[at]^=1;
+                            Segment{payload:&corrupt,..tcp}.encode(1,&mut out).unwrap();
+                            changed=true;
+                        }else if fault==Fault::Replay&&is_cipher&&!changed{
+                            if let Some(old)=previous.take(){
+                                let m=Segment{payload:&old,..tcp}.encode(1,&mut out).unwrap();
+                                queue.push((due,1,out[..m].to_vec()));
+                                changed=true;
+                                continue;
+                            }
+                            previous=Some(tcp.payload.to_vec());
+                        }
+                    }
+                }
+                if fault==Fault::Disorder&&now%3==0{queue.push((due+3,1-src,out[..n].to_vec()));}
+                queue.push((due,1-src,out[..n].to_vec()));
+            }
+        }
+        if done==[true,true]&&queue.is_empty(){
+            end=now;break;
+        }
+    }
+    assert!(end>0&&logged,"stalled {fault:?}");
+    assert_eq!(upload.reference(),Some([91;16]));
+    assert_eq!(calls,1);
+    assert!(download.accepted()&&received==bytes);
+    assert_eq!(download.digest(),Some(super::keys::digest(&[&bytes])));
+    for (i,d) in peers.into_iter().enumerate(){
+        let Device{mut b,l,..}=d;
+        let s=l.finish(&mut b,end)?;
+        assert!(s.lease&&s.neighbour&&s.echo&&s.srv&&s.address&&s.records>=4);
+        assert!(s.rx>0&&s.tx>0&&s.dropped<64);
+        if fault==Fault::Disorder{
+            assert!(changed);
+            if i==0{assert!(s.tcp.retries>0);}
+            else{assert!(s.tcp.out_of_order>0);}
+        }
+    }
+    Ok(())
+}
+#[test]
+fn application_receipt_rotation_window_seams_and_disorder(){
+    for size in [1,512,1024,4095,4096,8192,16384]{trial(Fault::None,size).unwrap();}
+    trial(Fault::Disorder,12288).unwrap();
+}
+#[test]
+fn no_retry_on_authentication_or_policy_failure(){
+    assert_eq!(trial(Fault::WrongKey,2000),Err(Error::Secure(stream::Error::Protocol(tls::Error::Authentication))));
+    assert_eq!(trial(Fault::Tamper,2000),Err(Error::Secure(stream::Error::Protocol(tls::Error::Authentication))));
+    assert_eq!(trial(Fault::Replay,2000),Err(Error::Secure(stream::Error::Protocol(tls::Error::Authentication))));
+    assert_eq!(trial(Fault::Revoke,2000),Err(Error::Policy(mobile::Error::Denied)));
+    assert_eq!(trial(Fault::Consumer,2000),Err(Error::Device));
+    assert!(matches!(trial(Fault::LostAck,2000),Err(Error::Policy(mobile::Error::Stale)|Error::Timeout)));
+}
+#[test]
+fn dropped_packets_charge_before_decode_and_cancellation_is_final(){
+    let mut d=device(Role::Client,48,Allowance{frames:2,bytes:121});
+    assert_eq!(d.l.receive(&mut d.b,0,&[0;61]),Ok(false));
+    assert_eq!(d.l.receive(&mut d.b,0,&[0;60]),Ok(false));
+    assert_eq!(d.l.receive(&mut d.b,0,&[0;1]),Err(Error::Budget));
+    assert_eq!(d.l.stage(),Stage::Failed);
+    assert_eq!(d.l.emit(&mut d.b,1,&mut[0;1514]),Err(Error::Budget));
+    assert_eq!((d.l.counters().dropped,d.l.counters().rx_bytes),(2,121));
+    let mut d=device(Role::Client,48,Allowance::LAB);
+    d.l.cancel();
+    assert_eq!(d.l.emit(&mut d.b,1,&mut[0;1514]),Err(Error::Cancelled));
+    let mut d=device(Role::Client,48,Allowance::LAB);
+    assert_eq!(d.l.receive(&mut d.b,6000,&[0;60]),Err(Error::Timeout));
+}

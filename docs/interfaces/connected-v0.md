@@ -162,3 +162,31 @@ delivered data. No congestion negotiation, SACK, scaling, arbitrary IP
 options, TCP Fast Open, keepalive or TCP listener pool. A 200-tick final
 quiet interval applies to this closed virtual wire. Connections have a
 separate absolute authorization deadline. No automatic reconnect on expiry.
+
+## One paired transfer
+
+The lab application uses a client-initiated stream after both parties
+authenticate. No owner files, third-party accounts or live credentials.
+Each direction is separately limited to 2048 frames and 2 MiB of Ethernet
+data. Check the process ticket before every admission or delivery. Count
+discarded ingress. Limit a connection to 6000 ticks or the remaining lease
+and grant, whichever expires first. Idle progress is nonblocking.
+
+The RARDROP0 header consists of an 8-byte magic, a big-endian u32 length,
+a 16-byte request ID, a 32-byte SHA-256 body digest and the 112-byte
+mobile-service challenge. The request ID is the first 16 bytes of the
+challenge digest. Send exactly 1 through 16384 data bytes. A controlled
+service verifies the complete body and the challenge before allowing a
+single bounded consumer call. No path, command or address is on this wire.
+
+A RARGOT00 receipt echoes the exact length, ID and digest, adds the service
+instance's 16-byte receipt reference and the 88-byte mobile response. The
+sender checks these fields, the pending challenge, provider authority and
+return of the authenticated close. Neither side automatically repeats a
+transfer on incomplete shutdown. The acceptance callback may already have
+completed if a receipt is lost. No cross-reboot deduplication is promised.
+
+Both services use the [mobile policy](mobile-v0.md). Derive independent
+identity-authority and TLS pairing keys with disjoint domains, and generate
+unrelated endpoint seeds. A client cannot present an acceptor role, spend
+the other side's grant or supply a network endpoint through the SDK.

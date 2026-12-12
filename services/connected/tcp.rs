@@ -316,6 +316,8 @@ impl Connection{
     pub fn connected(&self)->bool{matches!(self.phase,Phase::Established|Phase::Closing)}
     pub fn eof(&self)->bool{self.rx.finished&&self.rx.ready==0}
     pub fn buffered(&self)->usize{self.rx.ready}
+    pub fn writable(&self)->usize{if self.connected()&&!self.tx.closing{WINDOW-self.tx.used}else{0}}
+    pub fn drained(&self)->bool{matches!(self.phase,Phase::TimeWait|Phase::Closed)&&!self.ack_due}
     pub fn unsent_or_unacknowledged(&self)->usize{self.tx.used}
     pub fn counters(&self)->Counters{self.counters}
     fn discard(&mut self){
