@@ -31,10 +31,10 @@ LOCATION="Landroid/location/Location;"
 LOCATOR="Landroid/location/LocationManager;"
 
 
-def activity(package, progress, step):
+def activity(package, progress, step,case=""):
     cls="L"+package.replace(".","/")+"/Home;"
-    d=Dex(cls,ACT,[CLICK])
-    value=d.field("count","I")
+    d=Dex(cls,ACT,[TEXT if case=="badface" else CLICK])
+    value=d.field("count","Z" if case=="narrow" else "I")
     display=d.field("reading",TEXT)
     if progress:
         bar=d.field("meter",METER)
@@ -45,6 +45,10 @@ def activity(package, progress, step):
         d.define(native,0x10a)
 
     def call(owner,name,params,args,ret="V",reg=None,mode="virtual"):
+        if case=="badkind" and name=="setText":
+            mode="interface"
+        if case=="badsig" and name=="setText":
+            params=[STRING]
         out=invoke(mode,d.method(owner,name,ret,params),*args)
         if reg is not None:
             assert ret!="V"
@@ -65,9 +69,9 @@ def activity(package, progress, step):
 
     # p0 is v7 and p1 is v8. Use a normal invoke-super for every overridden
     # Android lifecycle method. All application logic stays in the DEX.
-    create=call(ACT,"onCreate",[BUNDLE],[7,8],mode="super")
+    create=[] if case=="nosuper" else call(ACT,"onCreate",[BUNDLE],[7,8],mode="super")
     if not progress:
-        create+=d.text(0,"trail")
+        create+=d.text(0,"alternate" if case=="badload" else "trail")
         create+=call("Ljava/lang/System;","loadLibrary",[STRING],[0],mode="static")
     create+=preferences(0)+d.text(1,"total")+constant(2,0)
     create+=call(PREF,"getInt",[STRING,"I"],[0,1,2],"I",3,"interface")
@@ -109,6 +113,12 @@ def activity(package, progress, step):
         click+=[0x00d8,0x0500]
     else:
         click+=constant(1,step)+invoke("static",native,0,1)+result(0)
+    if case=="divide":
+        click+=[0x00db,0]
+    if case=="exhaust":
+        helper=d.method(cls,"repeat")
+        d.define(helper,0x0a,1,invoke("static",helper)+[0x0e])
+        click+=invoke("static",helper)
     click+=field("iput",0,7,value)+field("iget-object",1,7,display)
     click+=call(INTEGER,"toString",["I"],[0],STRING,2,"static")+call(TEXT,"setText",[CHARS],[1,2])
     if progress:
@@ -137,16 +147,16 @@ def activity(package, progress, step):
     return d.encode()
 
 
-def application(key,progress=False,step=1,version=1,delta=0):
+def application(key,progress=False,step=1,version=1,delta=0,case=""):
     package="org.example.pages" if progress else "org.example.trail"
     label="Reading list" if progress else "Trail log"
     permissions=() if progress else ("ACCESS_COARSE_LOCATION","POST_NOTIFICATIONS")
     xml=axml.manifest(package,label,version,".Home",permissions,not progress,minimum=26)
-    dex=activity(package,progress,step)
+    dex=activity(package,progress,step,case)
     entries=[("AndroidManifest.xml",xml,True),("classes.dex",dex,True)]
     if not progress:
         for abi,cpu in (("x86_64",62),("arm64-v8a",183)):
-            lib=shared(cpu,"Java_org_example_trail_Home_advance",delta)
+            lib=shared(cpu,"Java_org_example_trail_Home_"+("altered" if case=="nosymbol" else "advance"),delta)
             entries.append(("lib/"+abi+"/libtrail.so",lib,True))
     return signed_zip(key,entries)
 
@@ -156,3 +166,84 @@ def vectors(key):
     yield "trail2",application(key,step=2,version=2)
     yield "trail3",application(key,version=3,delta=2)
     yield "pages",application(key,progress=True)
+    yield "pocket",pocket(key)
+    for case in ("badface","badkind","badsig","narrow","nosuper","divide","exhaust","nosymbol","badload"):
+        yield case,application(key,progress=case not in ("nosymbol","badload"),case=case)
+
+
+
+def pocket(key):
+    # An editable card with two actual content views, a save callback and
+    # an application-defined back stack. No native code or mobile rights.
+    name="org.example.card"
+    cls="Lorg/example/card/Home;"
+    edit="Landroid/widget/EditText;"
+    editable="Landroid/text/Editable;"
+    d=Dex(cls,ACT,[CLICK])
+    first=d.field("first",COLUMN)
+    box=d.field("box",edit)
+    second=d.field("second",COLUMN)
+    display=d.field("display",TEXT)
+    status=d.field("status",TEXT)
+    active=d.field("page","I")
+
+    def method(owner,label,params,regs,out="V",reg=None,kind="virtual"):
+        body=invoke(kind,d.method(owner,label,out,params),*regs)
+        if reg is not None:
+            body+=result(reg,out.startswith("L"))
+        return body
+
+    def widget(kind,reg):
+        return d.new(reg,kind)+method(kind,"<init>",[CONTEXT],[reg,7],kind="direct")
+
+    def column(destination):
+        return (widget(COLUMN,0)+constant(1,1)+method(COLUMN,"setOrientation",["I"],[0,1])+
+                field("iput-object",0,7,destination))
+
+    def append():
+        return method(COLUMN,"addView",[VIEW],[0,1])
+
+    def text(value):
+        return d.text(2,value)+method(TEXT,"setText",[CHARS],[1,2])
+
+    def content():
+        return method(ACT,"setContentView",[VIEW],[7,0])
+
+    def prefs():
+        return constant(4,0)+method(ACT,"getPreferences",["I"],[7,4],PREF,3)
+
+    init=invoke("direct",d.method(ACT,"<init>"),0)+[0x0e]
+    d.define(d.method(cls,"<init>"),0x10001,1,init)
+
+    create=method(ACT,"onCreate",[BUNDLE],[7,8],kind="super")+column(first)
+    create+=widget(TEXT,1)+text("One thing to remember")+append()
+    create+=widget(edit,1)+field("iput-object",1,7,box)
+    create+=d.text(2,"Write your card")+method(TEXT,"setHint",[CHARS],[1,2])
+    create+=prefs()+d.text(4,"card")+d.text(5,"")
+    create+=method(PREF,"getString",[STRING,STRING],[3,4,5],STRING,2,"interface")
+    create+=method(TEXT,"setText",[CHARS],[1,2])+append()
+    create+=widget(BUTTON,1)+text("Save card")+method(VIEW,"setOnClickListener",[CLICK],[1,7])+append()
+    create+=widget(TEXT,1)+field("iput-object",1,7,status)+text("Private to this app")+append()
+    create+=content()+column(second)
+    create+=widget(TEXT,1)+text("Saved card")+append()
+    create+=widget(TEXT,1)+field("iput-object",1,7,display)+append()
+    create+=widget(TEXT,1)+text("Back to edit")+append()+[0x0e]
+    d.define(d.method(cls,"onCreate","V",[BUNDLE]),4,9,create)
+
+    click=field("iget-object",1,7,box)
+    click+=method(edit,"getText",[],[1],editable,2)+method(OBJECT,"toString",[],[2],STRING,2)
+    click+=prefs()+method(PREF,"edit",[],[3],EDITOR,3,"interface")+d.text(4,"card")
+    click+=method(EDITOR,"putString",[STRING,STRING],[3,4,2],EDITOR,3,"interface")
+    click+=method(EDITOR,"commit",[],[3],"Z",3,"interface")+[0x0338,("jump","denied")]
+    click+=field("iget-object",1,7,display)+method(TEXT,"setText",[CHARS],[1,2])
+    click+=constant(4,1)+field("iput",4,7,active)+field("iget-object",0,7,second)+content()+[0x0e]
+    click+=[("label","denied")]+field("iget-object",1,7,status)+text("Storage is off")+[0x0e]
+    d.define(d.method(cls,"onClick","V",[VIEW]),1,9,click)
+
+    back=field("iget",0,7,active)+[0x0038,("jump","end")]
+    back+=constant(0,0)+field("iput",0,7,active)+field("iget-object",0,7,first)+content()+[0x0e]
+    back+=[("label","end")]+method(ACT,"finish",[],[7])+[0x0e]
+    d.define(d.method(cls,"onBackPressed"),1,8,back)
+
+    xml=axml.manifest(name,"Pocket card",1,".Home",minimum=26)
+    return signed_zip(key,[("AndroidManifest.xml",xml,True),("classes.dex",d.encode(),True)])

@@ -46,7 +46,9 @@ pub fn assignable(file: &File<'_>, from: u16, to: u16) -> Result<bool> {
             "Landroid/widget/TextView;" => {
                 matches!(src, "Landroid/widget/Button;" | "Landroid/widget/EditText;")
             }
-            "Ljava/lang/CharSequence;" => src == "Ljava/lang/String;",
+            "Ljava/lang/CharSequence;" => {
+                matches!(src, "Ljava/lang/String;" | "Landroid/text/Editable;")
+            }
             _ => false,
         });
     }

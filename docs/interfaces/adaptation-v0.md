@@ -97,3 +97,32 @@ request uses its invocation counter. Denial returns to the application
 according to its originating API. Losing the current principal, storage
 uncertainty or expiry of the invocation terminates further dispatch.
 A grant check does not replace using the service ticket at the broker.
+
+## Activity plan and input
+
+The current lowering pass emits up to 2048 checked operations per launch.
+Fuse a method call and its immediate result, pre-resolve the exact platform
+operation, and map branch targets to instruction indices. Direct execution
+decodes the original words at each step. Budget the same number of original
+instructions before any effect, including a fused result and the software
+CPU cost of a JNI invocation. Use at most 16 frames, 80 live objects,
+32768 instructions per dispatch, 8192 events and 2 million instructions
+per launch. No plan or grant cache survives an installation change.
+
+A view tree contains at most twelve nodes in parent-before-child order.
+A column, row, label, button, text editor or progress indicator has a
+stable control ID independent of its object reference. Present visible
+text, hint, scale, state and action semantics. Do not consume a keystroke
+or pointer action for a hidden, disabled or detached control. Check the
+foreground phase, invocation and epoch for each input. Resize, user
+navigation, loss of focus and content-view replacement advance the epoch.
+The progress widget needs original rendering in this transform version.
+
+Activity preferences use an opaque filename derived from the activity
+descriptor inside the app's private scope. A RARPREF0 record starts with
+that eight-byte ASCII marker and a u8 pair count (maximum sixteen).
+For each pair in strictly ascending UTF-8 key order, store key length u8,
+key up to 64 bytes, a tag byte and value. Tag 1 is a little-endian i32.
+Tag 2 is a little-endian u16 byte length and up to 384 bytes of UTF-8.
+Require exact length and well-formed text. An application branch may
+observe a refused commit as false. An ambiguous commit ends execution.

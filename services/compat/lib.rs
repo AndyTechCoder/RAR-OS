@@ -62,3 +62,11 @@ pub mod storage;
 #[cfg(test)]
 #[path = "../../tests/compat/host.rs"]
 mod host;
+
+#[path = "../../sdk/compat/view.rs"]
+pub mod view;
+
+#[cfg(test)]
+#[path = "../../tests/compat/activities.rs"]
+mod activities;
+pub mod android;

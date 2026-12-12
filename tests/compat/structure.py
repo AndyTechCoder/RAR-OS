@@ -69,7 +69,7 @@ def inspect_apk(work,name):
 
 if __name__=="__main__":
     with tempfile.TemporaryDirectory() as path:
-        for sample in ("trail","trail2","trail3","pages"):
+        for sample in ("trail","trail2","trail3","pages","pocket"):
             inspect_apk(Path(path),sample)
 
 

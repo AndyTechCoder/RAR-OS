@@ -61,3 +61,17 @@ The slow consumer test filled the output buffer and initially caught a
 short-write assumption in the journal. The original program now loops
 over a write's unconsumed suffix and rejects failed writes. All tests run
 on synthetic data. Only RAR's software CPU sees the foreign instructions.
+
+A third signed Android application, Pocket card, uses EditText, two
+content views, a private string preference, its own Back callback and
+a denied-storage branch. Malformed publication cases keep a valid DEX
+checksum and APK signature while changing a method kind, descriptor,
+declared interface, required superclass call, field type or JNI export.
+Separate applications request a different runtime library name, divide by
+zero or recurse on a button press. The host checks that each failure stays
+with the original invocation. The activity test sweeps every instruction
+budget through a complete button action and compares both execution paths.
+
+The read-only creation sample tests persistence on close before an abort.
+A separately signed Linux statement asks for a notification scope outside
+the platform's current ABI. It must fail before it can open a session.
