@@ -277,16 +277,24 @@ FIRST_RENDERER = "e30ef37923f07b77a07c2f9b6aeef41963c5c1641060f1874f5cdf03f743dc
 REVIEW_RENDERER = "7a1e895dd91ed20bfac998481cc73ecd7838a38ec0ea96f381d98859952b4b81"
 
 
+FORWARD_RENDERER="95837a716a8e23fb5254a1fafd9368f0d56a30b91d7b63cfabe0ecc0ce279940"
+FORWARDS={"forward":"pair","refuse":"decline","withdraw":"offline"}
+
+
 def paired_reference(run, raw, renderer):
     """Bind each role to its own explicit scene, order, width and content."""
     require(len(raw)<4096 and raw.endswith(b"\n") and b"\r" not in raw,"paired reference framing")
-    mode=run["scenario"]
+    scenario=run["scenario"]
+    mode=FORWARDS.get(scenario,scenario)
+    challenge=run["writer"] if scenario in FORWARDS else run["nonce"]
     rows=iter(raw[:-1].decode("ascii").split("\n"))
-    for expected in ("SOURCE "+run["source"],"RENDERER "+renderer,"JOB "+mode+" "+run["nonce"]):
+    for expected in ("SOURCE "+run["source"],"RENDERER "+renderer,"JOB "+scenario+" "+challenge):
         require(next(rows,None)==expected,"wrong paired reference")
     offer=mode in ("pair","decline","lostreceipt")
     end="notice" if mode=="pair" else "outcome"
     sequence=[[("send",320),(end,320)],[("listen",320)]]
+    if scenario in FORWARDS:
+        sequence[0][0:int(mode=="offline")]=[("choose",320)]
     if mode!="localtimeout":
         sequence[1].append(("default",640))
     if mode not in ("offline","localtimeout"):
@@ -308,7 +316,21 @@ def paired_reference(run, raw, renderer):
     return result
 
 
-def link_summary(mode,trace):
+def transfer_lengths(mode, trace):
+    """Outer record sizes in the locally controlled short-note exchange."""
+    before,after = trace["before"],trace["after"]
+    if mode=="offline":
+        require(before is None and after==[], "offline authorization")
+        return
+    require(mode in ("pair","decline") and type(before) is list and type(after) is list
+            and all(type(n) is int for n in before+after)
+            and len(before)==3 and 100<=before[0]<=517 and before[1:]==[58,66],
+            "preapproval schedule")
+    suffix=[194,27,36,24] if mode=="pair" else [24]
+    require(after==before+suffix and sum(after)<trace["octets"][0], "postapproval schedule")
+
+
+def link_summary(mode,trace,forwarding=False):
     """Check both independent budgets and the fixed fault schedule."""
     fields=("arp","dhcp","echo","dns","tcp")
     for field in ("packets","frames","octets","withheld"):
@@ -348,7 +370,10 @@ def link_summary(mode,trace):
         require(trace["withheld"][0]==0 and trace["withheld"][1]>=2,"receipt and retry lost")
     elif mode!="silent":
         require(trace["withheld"]==[0,0],"unexpected wire outage")
-    if committed:
+    if forwarding:
+        transfer_lengths(mode,trace)
+        require(not any(counters[:5]) and trace["octets"][0]<11880, "unexpected bulk transfer")
+    elif committed:
         require(trace["large"]>=3 and trace["lost"]==trace["duplicate"]==1
                 and trace["later"]>=1 and trace["recovered"]>=1 and
                 trace["octets"][0]>11880,"missing retransmission")
@@ -373,15 +398,17 @@ def validate_stages(mode,i,stages):
     require(stages in valid,"discovery or authenticated progress")
 
 def sharing(run,boot,events,episodes,reference):
-    mode=run["scenario"]
+    scenario=run["scenario"]
+    forwarding=scenario in FORWARDS
+    mode=FORWARDS.get(scenario,scenario)
     i=len(episodes)
-    contents=paired_note(run)
-    require(len(contents)==11880,"unexpected sample")
+    contents=("Café "+run["writer"]).encode() if forwarding else paired_note(run)
+    require(len(contents)==(14 if forwarding else 11880),"unexpected sample")
     proof=f"RAR-LINK:FILE={len(contents)},{sha(contents)}"
     committed=mode in ("pair","lostreceipt")
     offered=committed or mode in ("decline","offertimeout")
     body=events[events.index("RAR-APP:IPC-OK")+1:-1]
-    require(boot["episode"]==i+1 and boot["disk"]!=sha(bytes(8388608)) and
+    require(boot["episode"]==i+1+int(forwarding) and boot["disk"]!=sha(bytes(8388608)) and
             re.fullmatch("[0-9a-f]{64}",boot["disk"]),"paired disk")
     require(body[:4]==[f"RAR-LAB:VOLUME-{k}" for k in range(4)],"paired volume challenge")
     if i==2:
@@ -397,7 +424,7 @@ def sharing(run,boot,events,episodes,reference):
                 captures=[],widths=[],authorized=mode not in ("offline","localtimeout"),committed=bool(i and committed))
     if i==0:
         require(0<boot["resident_kib"]<1700*1024,"resident memory cap")
-        link_summary(mode,boot["wire"])
+        link_summary(mode,boot["wire"],forwarding)
         if run["controller"]!=FIRST_REVIEW:
             require(boot["wire"].get("quiescent") is True,"missing stopped relay observation")
         report.update(peak_kib=boot["resident_kib"],wire=boot["wire"])
@@ -414,8 +441,18 @@ def sharing(run,boot,events,episodes,reference):
     def expect(event):
         require(next(seq,None)==event,"missing or misordered "+event)
     local="RAR-LAB:DECISION"
-    expect("RAR-LINK:PREPARED")
-    expect("RAR-LAB:LOCAL")
+    withdrew=forwarding and i==0 and mode=="offline"
+    if forwarding and i==0:
+        expect("RAR-LINK:STORAGE-CLOSED")
+        expect("RAR-LAB:CHOOSE")
+        if not withdrew:
+            expect("RAR-LINK:FROM-NOTES")
+    if not withdrew:
+        expect("RAR-LINK:PREPARED")
+        expect("RAR-LAB:LOCAL")
+    if forwarding and i==0 and not withdrew:
+        expect("RAR-LINK:STALE")
+        expect(local)
     if i and mode!="localtimeout":
         expect(local)
         expect("RAR-LINK:STALE")
@@ -425,7 +462,8 @@ def sharing(run,boot,events,episodes,reference):
     stages=[]
     if mode in ("offline","localtimeout"):
         expect("RAR-LINK:RETIRED")
-        expect("RAR-LINK:OFFLINE" if mode=="offline" else "RAR-LINK:INTERRUPTED")
+        expect("RAR-LINK:NOT-SELECTED" if withdrew else
+               "RAR-LINK:OFFLINE" if mode=="offline" else "RAR-LINK:INTERRUPTED")
     else:
         expect("RAR-LINK:ALLOWED")
         for _ in range(16):
@@ -459,7 +497,7 @@ def sharing(run,boot,events,episodes,reference):
             trace=episodes[0]["connection"]["wire"] if i else boot["wire"]
             require(0<elapsed<2900 and 0<tx==trace["frames"][i] and
                     0<rx<=trace["frames"][1-i] and dropped<=rx and dropped<64 and records>=4 and
-                    (disorder>0 if i else retries>0),"paired counters")
+                    (forwarding or (disorder>0 if i else retries>0)),"paired counters")
             report.update(elapsed_ticks=elapsed,tx=tx,rx=rx,discarded=dropped,records=records,
                           retries=retries,out_of_order=disorder,duplicates=dups,document_sha256=sha(contents))
             expect(proof)
@@ -586,7 +624,7 @@ def postcard_states(episode, pages, launches):
     require(discard == ([],[14,17,18])[episode-1], "discard decisions")
 
 
-def optional(run,boot,events,episodes,reference,frames):
+def optional(run,boot,events,episodes,reference,frames,writer=False):
     episode = len(episodes)+1
     arch = run["scenario"].split("_")[1]
     token = run["nonce"] if episode == 1 else run["second"]
@@ -601,6 +639,10 @@ def optional(run,boot,events,episodes,reference,frames):
     if sends:
         require((len(actions),len(pages),len(names)) == ((32,31,12),(23,23,8))[episode-1],
                 "handoff action count")
+    if writer:
+        require(sends and episode==1,"unexpected writer")
+        names={k:v for k,v in names.items() if v in ("draft","decision","receipt","firstnote")}
+        require(list(names.values())==["draft","decision","receipt","firstnote"],"writer captures")
     if cards:
         require((len(actions),len(pages),len(names)) == ((529,526,13),(34,34,7))[episode-1],
                 "postcard action count")
@@ -973,7 +1015,8 @@ def verify(directory, app_fixture=None, native_reference=None):
     require(run["passed"] is True, "failed run")
     require(run["images"] == json.loads(Path(__file__).with_name("images.json").read_bytes()), "images")
     records = run["records"]
-    pair = run["scenario"] in ("pair","offline","decline","unpaired","silent","lostreceipt","localtimeout","offertimeout")
+    forwarding = run["scenario"] in FORWARDS
+    pair = forwarding or run["scenario"] in ("pair","offline","decline","unpaired","silent","lostreceipt","localtimeout","offertimeout")
     legacy = run["controller"] == "ac9976855ed8bc80baa035647b091af668b1229c"
     if pair:
         require((legacy and run["scenario"]=="pair" and "paired_review" not in run) or
@@ -993,6 +1036,8 @@ def verify(directory, app_fixture=None, native_reference=None):
             all(re.fullmatch("[0-9a-f]{40}",run[k]) for k in ("source","controller")),"profile")
     require(run["nonce"]!=run["second"], "challenge collision")
     other = ["peer-a","peer-b"] if pair else ["native-a","native-b"] if removal else []
+    if forwarding:
+        other.extend(("writer-a","writer-b"))
     phases = ["build-a", "build-b", *other, "launch"]
     require([r["phase"] for r in records] == phases, "phases")
     require(len(set(record["id"] for record in records)) == len(records), "reused container")
@@ -1011,19 +1056,21 @@ def verify(directory, app_fixture=None, native_reference=None):
     builds = [("build",run["arch"])]
     if pair:
         builds.append(("peer",run["peer"]))
+    if forwarding:
+        builds.append(("writer",run["arch"]))
     if removal:
         builds.append(("native",run["arch"]))
     for label,arch in builds:
         measured=image_report(directory,label+"-a",arch)
         require(measured == image_report(directory,label+"-b",arch), "image measurements")
         if measured:
-            expected={"application.elf","runtime.elf"} if applications or (removal and label=="build") else {"application.elf"}
+            expected={"application.elf","runtime.elf"} if applications or label=="writer" or (removal and label=="build") else {"application.elf"}
             if clients:
                 expected.add("calculator.elf")
             require(set(measured)==expected, "wrong user programs")
             summary[label+"_images"]=measured
         else:
-            require(not applications and not removal, "no optional image measurements")
+            require(not applications and not removal and not forwarding, "no optional image measurements")
     if clients:
         require(summary["native_images"]["calculator.elf"]==summary["build_images"]["calculator.elf"],
                 "different native client")
@@ -1043,7 +1090,26 @@ def verify(directory, app_fixture=None, native_reference=None):
                 and c["program"] != a["program"] and c["output"] == d["output"], "peer reproduction")
         require({run["arch"],run["peer"]}=={"arm64","x86_64"} and run["volume"]!=run["other_volume"]
                 and len({run["nonce"],run["second"],run["third"]})==3, "separation")
-        payload = (directory/"build-a.out").read_bytes() + (directory/"peer-a.out").read_bytes()
+        primary=(directory/"build-a.out").read_bytes()
+        peer=(directory/"peer-a.out").read_bytes()
+        payload=primary+peer
+        if forwarding:
+            x,y=records[4:6]
+            require(x["input"]==y["input"]==a["input"] and x["program"]==y["program"]
+                    and x["program"] not in (a["program"],c["program"])
+                    and x["output"]==y["output"]!=a["output"], "offline writer reproduction")
+            require(len({run[k] for k in ("nonce","second","third","writer")})==4,
+                    "writer challenge reused")
+            blobs=(primary,peer,(directory/"writer-a.out").read_bytes())
+            packed=[]
+            for blob,isa in zip(blobs,(run["arch"],run["peer"],run["arch"]),strict=True):
+                require(len(blob)==16777216 if isa=="x86_64" else 1024<=len(blob)<=4194304,
+                        "forward artifact bounds")
+                packed.append(blob.rstrip(b"\0") if isa=="x86_64" else blob)
+            payload=b"".join(packed)
+            require(run["packed"]==list(map(len,packed)) and len(payload)<=20*1024*1024,
+                    "forward packing")
+            summary.update(writer_build_sha256=x["output"],writer_build_count=2)
         require(launch["input"] == sha(payload), "paired launch input")
         summary.update(peer_build_sha256=c["output"],peer_build_count=2,peer=run["peer"])
         if not legacy:
@@ -1051,6 +1117,19 @@ def verify(directory, app_fixture=None, native_reference=None):
                 with (directory/"reference.txt").open("rb") as src:
                     native_reference=src.read(4097)
             renderer=FIRST_RENDERER if run["controller"]==FIRST_REVIEW else REVIEW_RENDERER
+            if forwarding:
+                renderer=FORWARD_RENDERER
+                first,sep,rest=native_reference.partition(b"\nSOURCE ")
+                require(sep and len(native_reference)<=4096,"compound reference")
+                native_reference=first+b"\n"
+                writer=dict(run,nonce=run["writer"],
+                            scenario="send_x64" if run["arch"]=="arm64" else "send_arm64")
+                results=host_measurements(b"SOURCE "+rest,writer)
+                require(not results[2],"unexpected second writer boot")
+                initial=results[1]
+                scope={}
+                fixture=Path(__file__).with_name("sends.py").read_bytes() if app_fixture is None else app_fixture
+                exec(compile(fixture,"sends","exec"),scope)
             summary["renderer_sha256"]=renderer
             reference=paired_reference(run,native_reference,renderer)
     elif removal:
@@ -1069,7 +1148,7 @@ def verify(directory, app_fixture=None, native_reference=None):
     else:
         require(a["output"] == launch["input"], "launch input")
     boots = json.loads(out)
-    tokens = [run["nonce"]]
+    tokens = [run["writer"],run["nonce"]] if forwarding else [run["nonce"]]
     if seat:
         if native_reference is None:
             with (directory/"reference.txt").open("rb") as src:
@@ -1085,18 +1164,24 @@ def verify(directory, app_fixture=None, native_reference=None):
     for boot, token in zip(boots,tokens,strict=True):
         boot_identity(boot, len(episodes)+1)
         serial = base64.b64decode(boot["serial"], validate=True)
-        events = transcript(serial, run["peer"] if pair and episodes else run["arch"], token)
-        board_inventory(run["peer"] if pair and episodes else run["arch"],boot["argv"],seat,
-                        len(episodes) if pair and len(episodes)<2 else None)
+        role=len(episodes)-int(forwarding)
+        isa=run["peer"] if pair and role>0 else run["arch"]
+        events = transcript(serial,isa,token)
+        board_inventory(isa,boot["argv"],seat,role if pair and 0<=role<2 else None)
         extra = {}
         if seat:
             extra["devices"]=seat_evidence(boot,events,episodes,reference)
         if applications:
             extra["applications"]=optional(run,boot,events,episodes,
                                            reference[len(episodes)+1],scope["look_frames" if look else "send_frames" if sends else "postcard_frames" if cards else "route_frames" if routes else "app_frames"])
-        if pair:
+        if forwarding and role==-1:
+            require("-netdev" not in boot["argv"], "offline writer adapter")
+            extra["applications"]=optional(writer,boot,events,[],initial,scope["send_frames"],writer=True)
+        elif pair:
+            if forwarding and role==0:
+                require(boot["disk"]==episodes[0]["disk"],"forwarded disk changed")
             extra["connection"] = (paired(run,boot,events,episodes) if legacy else
-                                   sharing(run,boot,events,episodes,reference))
+                                   sharing(run,boot,events,episodes[int(forwarding):],reference))
         if removal:
             extra["removal"] = removal_proof(run,boot,events,episodes,reference)
         if run["scenario"] == "recovery":

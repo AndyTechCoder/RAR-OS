@@ -5,7 +5,7 @@ import unittest
 
 HERE = Path(__file__).parent
 scope = {"__name__": "data_only"}
-for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "sends", "look", "seat", "pair", "removal", "controller", "verify"):
+for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "sends", "look", "seat", "pair", "forward", "removal", "controller", "verify"):
     path = HERE / (name + ".py")
     exec(compile(path.read_text(), str(path), "exec"), scope)
 
@@ -63,7 +63,7 @@ class Lab(unittest.TestCase):
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair","seat",
                                       "recovery","apps_arm64","apps_x64","removal","clients",
                                       "routes_arm64","routes_x64","cards_arm64","cards_x64","send_arm64","send_x64",
-                                      "look_arm64","look_x64","offline","decline",
+                                      "look_arm64","look_x64","offline","decline","forward","refuse","withdraw",
                                       "silent","unpaired","lostreceipt","localtimeout","offertimeout"})
         for token in [b"12345678",b"deadbeef"]:
             frames=tuple(len(scope["app_frames"](token,n)[1])+1 for n in (1,2))
@@ -660,6 +660,81 @@ class Lab(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check("lostreceipt",dict(trace,octets=sizes))
 
+    def test_forwarded_note_never_selects_commands_or_images(self):
+        self.assertEqual(scope["FORWARDS"],{"forward":"pair","refuse":"decline","withdraw":"offline"})
+        values=("12345678","1"*32,b"T"*32,b"S"*32)
+        for case,scenario in scope["FORWARDS"].items():
+            a,b=(scope["exchanges"](i,scenario,*values,True) for i in (0,1))
+            self.assertEqual((5,sum(row[2] for row in a),sum(row[2] for row in b),0),
+                             scope["CAPTURES"][case])
+            self.assertEqual(a[0][1],b"12345678\nU")
+            self.assertEqual(b[0][1],b"12345678\nH")
+            self.assertEqual(a[5][0],b"RAR-LAB:CHOOSE")
+            self.assertEqual(sum(row[0]==b"RAR-LAB:SEED" for row in a+b),
+                             0 if case=="withdraw" else 32)
+            self.assertEqual(sum(row[0]==b"RAR-LAB:FENCE" for row in a+b),int(case=="forward"))
+            if case=="withdraw":
+                self.assertEqual(a[5][1],bytes([84,1,12,0,70,0]))
+                self.assertFalse(any(row[0]==b"RAR-LAB:LOCAL" for row in a))
+            else:
+                self.assertEqual(a[5][1],bytes([84,1,10,1,70,0]))
+                self.assertEqual(a[6][1],bytes([84,1,230,0,137,1]))
+                self.assertEqual(a[7][1],bytes([84,2,230,0,137,1]))
+        for bad in ("lostreceipt","offertimeout","unknown"):
+            with self.assertRaises(ValueError):
+                scope["exchanges"](1,bad,*values,True)
+        check=scope["unpack_forward"]
+        a=b"\x7fELF\x02\x01\x01"+bytes(9)+b"\x02\x00\xb7\x00"+bytes(1004)
+        b=b"\xeb\x3c\x90"+bytes(507)+b"\x55\xaa"+bytes(511)+b"x"
+        c=a+b"writer"
+        raw=b"".join([a,b,c])
+        sizes=(len(a),len(b),len(c))
+        hashes=tuple(scope["digest"](v) for v in (a,b.ljust(16777216,b"\0"),c))
+        isas,blobs=check("arm64",sizes,hashes,raw)
+        self.assertEqual(isas,["arm64","x86_64"])
+        self.assertEqual([len(v) for v in blobs],[1024,16777216,1030])
+        for lens,pins,data in [(sizes,hashes,raw+b"\0"),(sizes,hashes,raw[:-1]+b"!"),
+                               (sizes,hashes[::-1],raw),((True,2047,len(c)),hashes,raw),
+                               ((1024,1025,len(c)),hashes,a+b+b"\0"+c),
+                               ((1024,1024,1024),hashes[:2]+hashes[:1],a+b+a)]:
+            with self.assertRaises(ValueError):
+                check("arm64",lens,pins,data)
+
+    def test_forward_records_stop_at_the_decision(self):
+        def record(n,t=23):
+            return bytes([t,3,3])+(n-5).to_bytes(2,"big")+bytes(n-5)
+        relay=scope["ForwardRelay"]
+        lengths=scope["transfer_lengths"]
+        start=record(203,22)+record(58)+record(66)
+        reply=bytes([84,7,230,0,137,1])
+        for mode,ending in [("pair",[194,27,36,24]),("decline",[24])]:
+            sim=relay(mode)
+            sim.authorize()
+            seq=2**32-150
+            sim.observe(seq,start[:220])
+            sim.observe(seq,start[:220])
+            sim.observe(70,start[220:])
+            with self.assertRaises(ValueError):
+                sim.observe(seq,b"\x01")
+            decision=reply if mode=="pair" else bytes([84,7,84,0,137,1])
+            sim.decide(decision)
+            with self.assertRaises(ValueError):
+                sim.decide(decision)
+            sim.observe(len(start)-150,b"".join(record(n) for n in ending))
+            info=dict(sim.report(),octets=[1500,1500])
+            lengths(mode,info)
+            for bad in (dict(info,before=info["after"]),dict(info,before=None),
+                        dict(info,after=info["after"][:-1]),dict(info,after=info["after"]+[36])):
+                with self.assertRaises(ValueError):
+                    lengths(mode,bad)
+        lengths("offline",relay("offline").report())
+        for data in (start+record(36),start+b"\0",start[:-1],start[203:],start[1:],bytes(4097),b"Caf\xc3\xa9 "):
+            sim=relay("pair")
+            sim.authorize()
+            with self.assertRaises(ValueError):
+                sim.observe(0,data)
+                sim.decide(reply)
+
     def test_only_fixed_local_decisions(self):
         cases={"pair","offline","decline","silent","unpaired","lostreceipt","localtimeout","offertimeout"}
         self.assertEqual(set(scope["PAIRED_CASES"]),cases)
@@ -874,6 +949,23 @@ class Lab(unittest.TestCase):
         self.assertIn("\nconsent\nlaunch('arm64','look_arm64',",
                       audit["program"](test,scripts,record,0))
         scripts["pair.py"]="linked"
+        scripts["forward.py"]="combined"
+        for mode in scope["FORWARDS"]:
+            different=dict(r,scenario=mode,peer="x86_64",third="22222222",other_volume="3"*32,paired_review=1,
+                           writer="abcd5678",packed=[1024,2048,4096],
+                           records=[dict(phase=k,output="0"*64) for k in
+                                    ("build-a","build-b","peer-a","peer-b","writer-a","writer-b","launch")])
+            self.assertEqual(audit["profile"](different,pin,source),("arm64",mode))
+            plan=audit["program"](different,scripts,record,1024)
+            self.assertIn("\nnotes\nlinked\ncombined\nforward('arm64', (1024, 2048, 4096),",plan)
+            self.assertTrue(plan.endswith(", "+repr(mode)+")"))
+            for phase,flag in [("build-a","False"),("writer-b","True")]:
+                job=audit["program"](different,scripts,dict(record,phase=phase),0)
+                self.assertTrue(job.endswith("build('arm64','pack',"+flag+")"))
+            for update in (dict(writer=different["nonce"]),dict(packed=[2048,1,1024]),dict(packed=[1024]),
+                           dict(records=different["records"][:5]),dict(verification=False,paired_review=True)):
+                with self.assertRaises(ValueError):
+                    audit["profile"](dict(different,**update),pin,source)
         for mode in scope["PAIRED_CASES"]:
             different=dict(r,scenario=mode,peer="x86_64",third="22222222",other_volume="3"*32,paired_review=1,
                            records=[dict(phase=k,output="0"*64) for k in

@@ -100,6 +100,11 @@ class Relay:
         check(self.scenario not in ("offline","localtimeout") and not self.released, "invalid link release")
         self.released = True
 
+    def decide(self, reply):
+        check(self.released and not self.saved and self.scenario in ("pair","lostreceipt","decline")
+              and reply==bytes([84,7,84 if self.scenario=="decline" else 230,0,137,1]),
+              "invalid copy decision")
+
     def fence(self, index):
         check(index == 1 and self.scenario in ("pair", "lostreceipt") and
               self.released and not self.saved, "commit fence")
@@ -146,7 +151,7 @@ class Relay:
 
 
 
-def exchanges(index, scenario, token, volume, pairing, local):
+def exchanges(index, scenario, token, volume, pairing, local, from_notes=False):
     """The caller supplies only independently generated lab challenges."""
     check(scenario in PAIRED_CASES and type(index) is int and index in (0,1), "case")
     check(re.fullmatch("[0-9a-f]{8}",token) and re.fullmatch("[0-9a-f]{32}",volume), "fixture")
@@ -160,11 +165,20 @@ def exchanges(index, scenario, token, volume, pairing, local):
     def point(op, seq, x, y):
         return op + bytes([seq]) + x.to_bytes(2,"little") + y.to_bytes(2,"little")
 
-    step(b"READY", token.encode()+b"\n"+(b"L" if index==0 else b"H"),join=True)
+    check(type(from_notes) is bool and (not from_notes or scenario in ("pair","decline","offline")),
+          "native note case")
+    mode = (b"U" if from_notes else b"L") if index==0 else b"H"
+    step(b"READY", token.encode()+b"\n"+mode,join=True)
     for i in range(4):
         step(f"VOLUME-{i}".encode(),volume[8*i:8*i+8].encode()+b"\n")
     offline = scenario in ("offline","localtimeout")
-    if scenario == "localtimeout":
+    if from_notes and index==0:
+        step(b"CHOOSE",point(b"T",1,12 if offline else 266,70),True)
+        if not offline:
+            # An old tap sent to the real positive button must be refused.
+            step(b"LOCAL",point(b"T",1,230,393),True)
+            step(b"DECISION",point(b"T",2,230,393))
+    elif scenario == "localtimeout":
         step(b"LOCAL",None,True)
     elif index==0:
         step(b"LOCAL",point(b"T",1,84 if offline else 230,393),True)
@@ -194,20 +208,27 @@ def exchanges(index, scenario, token, volume, pairing, local):
 
 
 class Endpoint:
-    def __init__(self, arch, index, blob, token, volume, pairing, local, scenario):
+    def __init__(self, arch, index, blob, token, volume, pairing, local, scenario, source=None):
         self.arch = arch
         self.index = index
         self.home = Path(f"/tmp/peer{index}")
         self.home.mkdir(mode=0o700)
         self.control = str(self.home / "control.sock")
         with (self.home / "data.bin").open("xb") as f:
-            f.truncate(8388608)
+            if index==0 and source is not None:
+                # Snapshot only after the offline writer process has exited.
+                with Path("/tmp/data.bin").open("rb") as old:
+                    original = old.read(8388609)
+                check(len(original)==8388608 and digest(original)==source, "sender disk")
+                f.write(original)
+            else:
+                f.truncate(8388608)
         if arch == "x86_64":
             (self.home / "boot.bin").write_bytes(blob)
             shutil.copyfile("/usr/share/OVMF/OVMF_VARS.fd", self.home / "vars.fd")
         else:
             (self.home / "input.bin").write_bytes(blob)
-        self.events = exchanges(index, scenario, token, volume, pairing, local)
+        self.events = exchanges(index, scenario, token, volume, pairing, local, source is not None)
         self.report = dict(episode=index+1, elapsed_ms=[], frames=[], complete=False)
         self.serial = bytearray()
         self.position = 0
@@ -300,6 +321,8 @@ class Endpoint:
             elif join:
                 self.held = (trigger, reply)
             else:
+                if self.index==1 and trigger==b"RAR-LAB:DECISION" and reply.startswith(b"T\x07"):
+                    relay.decide(reply)
                 if trigger == b"RAR-LAB:FENCE":
                     relay.fence(self.index)
                 self.write(reply)
@@ -385,15 +408,19 @@ def pair(arch, split, expected, tokens, volumes, scenario):
     blobs = [data[:split], data[split:]]
     for args in zip(isas, blobs, expected, strict=True):
         artifact(*args)
+    results = paired_guests(isas,blobs,tokens,volumes,scenario,Relay(scenario))
+    print(json.dumps(results))
+
+
+def paired_guests(isas, blobs, tokens, volumes, scenario, relay, source=None):
     seeds = [os.urandom(32) for _ in range(4)]
     check(len(set(seeds+[bytes(32)])) == 5, "fresh secrets")
-    relay = Relay(scenario)
     peers = []
     passed = False
     try:
         for i in range(2):
             pairing = seeds[3] if i==1 and scenario=="unpaired" else seeds[0]
-            peers.append(Endpoint(isas[i],i,blobs[i],tokens[i],volumes[i],pairing,seeds[i+1],scenario))
+            peers.append(Endpoint(isas[i],i,blobs[i],tokens[i],volumes[i],pairing,seeds[i+1],scenario,source))
         closed_link(peers, relay)
         passed = True
     except Exception as exc:
@@ -418,4 +445,4 @@ def pair(arch, split, expected, tokens, volumes, scenario):
     output = json.dumps(results)
     check(all(s.hex() not in output and all(s.hex().encode() not in vm.serial for vm in peers)
               for s in seeds), "pair seed disclosed")
-    print(output)
+    return results

@@ -30,6 +30,7 @@ CAPTURES = {
     "localtimeout": (2, 2, 0), "offertimeout": (2, 5, 0),
     "pair": (2, 7, 0), "offline": (2, 3, 0), "decline": (2, 7, 0),
     "silent": (2, 4, 0), "unpaired": (2, 4, 0), "lostreceipt": (2, 7, 0),
+    "forward": (5, 3, 7, 0), "refuse": (5, 3, 7, 0), "withdraw": (5, 2, 3, 0),
     "look_arm64": (13, 9), "look_x64": (13, 9),
     "send_arm64": (13, 9), "send_x64": (13, 9),
     "cards_arm64": (14, 8), "cards_x64": (14, 8),
@@ -250,7 +251,8 @@ def main(controller, source, arch, scenario):
         elif optional:
             name = "look.py" if look else "sends.py" if sends else "postcards.py" if cards else "routes.py" if routes else "app_frames.py"
             call = trusted(pin, name) + "\n" + call
-        if scenario in ("pair", "offline", "decline", "silent", "unpaired", "lostreceipt",
+        forwarding = scenario in ("forward","refuse","withdraw")
+        if forwarding or scenario in ("pair", "offline", "decline", "silent", "unpaired", "lostreceipt",
                         "localtimeout", "offertimeout"):
             peer = "arm64" if arch == "x86_64" else "x86_64"
             third, other_volume = secrets.token_hex(4), secrets.token_hex(16)
@@ -265,7 +267,27 @@ def main(controller, source, arch, scenario):
             call = trusted(pin, "pair.py") + "\n" + (
                 f"pair({arch!r}, {len(blob)}, {(sha(blob),sha(other))!r}, "
                 f"{tokens!r}, {(volume,other_volume)!r}, {scenario!r})")
-            blob += other
+            if forwarding:
+                writer = secrets.token_hex(4)
+                tokens = [writer,*tokens]
+                require(len(set(tokens))==4, "writer collision")
+                both = [execute(pin, images, "build", f"build({arch!r},{packer!r},True)", src,
+                                directory, "writer-"+suffix, records) for suffix in ("a","b")]
+                require(both[0]==both[1] and 1024<=len(both[0])<=16*MIB and both[0]!=blob,
+                        "writer reproduction")
+                originals = (blob,other,both[0])
+                compact = [b.rstrip(b"\0") if isa=="x86_64" else b
+                           for b,isa in zip(originals,(arch,peer,arch),strict=True)]
+                sizes = tuple(map(len,compact))
+                blob = b"".join(compact)
+                require(min(sizes)>=1024 and len(blob)<=20*MIB, "forward input")
+                summary.update(writer=writer,packed=sizes)
+                stamps = tuple(map(sha,originals))
+                call = "\n".join(trusted(pin, n) for n in ("sends.py","pair.py","forward.py")) + (
+                    f"\nforward({arch!r}, {sizes!r}, {stamps!r}, {tokens!r}, "
+                    f"{(volume,other_volume)!r}, {scenario!r})")
+            else:
+                blob += other
         result = execute(pin, images, "launch", call, blob, directory, "launch", records)
         boots = json.loads(result)
         require(len(boots) == len(tokens) == len(CAPTURES[scenario]), "boot count")

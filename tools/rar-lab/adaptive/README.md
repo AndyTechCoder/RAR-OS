@@ -478,3 +478,43 @@ with RAR_LOOK_REPLAY and conversations::replay::replay_look. Keep the
 SOURCE and JOB, 13 and nine RASTER entries, and a MODEL and DAMAGE per
 boot. The reference checks each permission choice, display result and
 retired access before submitting 28 lines to the independent verifier.
+
+### Notes to a paired device after removing the app runtime
+
+See the [four-boot contract](../../../docs/interfaces/notes-nearby-v0.md).
+Run forward, refuse and withdraw once per source board. Each uses three
+different images built twice on the same source commit. The two native
+boards have opposite ISAs. The offline writer adds the optional app task
+and selects the package CPU opposite to its board. A controller may omit
+only trailing zeros of the 16 MiB x86 test ESP in transit. Restore the
+exact size and verify all three complete hashes before any VM start.
+The aggregate launcher input remains below 20 MiB. This path never
+ships a compressed filesystem, disk key or file selected by the guest.
+
+1. Run the existing first outgoing-text episode without an adapter.
+   Compare the draft, decision, receipt, first opened note and native
+   return, plus the complete state and damage summaries.
+2. Wait for the writer process to exit. Reuse only its authenticated
+   synthetic disk on the sender. The sender reads the note on a native
+   boot and verifies that storage has retired. On withdraw, tap elsewhere.
+   Otherwise start Share, reject a stale approval, then confirm. The
+   counterpart reviews whether to connect and then whether to save.
+   Use the existing private pair relay. Check source-to-recipient TLS
+   record boundaries before the final decision and after shutdown.
+3. Start a cold reader without a NIC on the receiving volume. Verify
+   generation 3 and the exact 14 bytes on forward or generation 2 and
+   no entry on the other paths. Both the sender disk across native use
+   and the receiver disk across readback must remain byte identical.
+
+The host reference uses the matched source and the reviewed forward.rs
+from the launcher. Compile it in the isolated build phase just as for
+nearby.rs. Its job is the scenario and the writer challenge separated
+by a comma. Preserve SOURCE, RENDERER, JOB and all IMAGE lines. Append
+a second SOURCE and the first-boot comparison from replay_sends using
+RAR_SEND_REPLAY. The job is the opposite package CPU (arm64 or x64), the
+writer token and the receiver token. The latter is only a placeholder
+for the unused second-boot replay. Preserve JOB, the five named RASTER
+entries above, MODEL and DAMAGE for boot one. No additional action
+can be supplied on the command line. Save this combined record in
+reference.txt before running the offline audit. All references together
+fit within 4096 bytes. Only the first guest is given the writer token.

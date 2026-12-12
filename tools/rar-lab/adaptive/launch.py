@@ -120,7 +120,7 @@ def session_frames(nonce):
     return steps,captures
 
 
-def boot(arch, scenario, nonce, episode, volume):
+def boot(arch, scenario, nonce, episode, volume, writer=False):
     if arch == "x86_64":
         shutil.copyfile("/tmp/input.bin", "/tmp/boot.bin")
         shutil.copyfile("/usr/share/OVMF/OVMF_VARS.fd", "/tmp/vars.fd")
@@ -136,6 +136,9 @@ def boot(arch, scenario, nonce, episode, volume):
     look = scenario in ("look_arm64","look_x64")
     sends = scenario in ("send_arm64","send_x64")
     optional = routes or cards or sends or look or scenario in ("apps_arm64", "apps_x64")
+    check(type(writer) is bool and (not writer or (sends and episode==1 and
+          scenario==("send_x64" if arch=="arm64" else "send_arm64"))), "offline writer")
+    capture_base = 80 if writer else episode*20
     clients = scenario == "clients"
     detach = clients or scenario == "removal"
     mode = {"removal": {1:b"E",2:b"N",3:b"e"}.get(episode),
@@ -202,6 +205,9 @@ def boot(arch, scenario, nonce, episode, volume):
     if optional:
         generate = look_frames if look else send_frames if sends else postcard_frames if cards else route_frames if routes else app_frames
         frames, snapshots, _, _ = generate(nonce, episode)
+        if writer:
+            snapshots = {n:s for n,s in snapshots.items() if s in ("draft","decision","receipt","firstnote")}
+            check(len(frames)==32 and len(snapshots)==4, "writer proof")
         check(len(frames) <= (576 if cards else 96), "bounded input")
         exchanges.extend((b"RAR-LAB:NEXT" if index < 96 else b">", payload)
                          for index, payload in enumerate(frames))
@@ -265,10 +271,10 @@ def boot(arch, scenario, nonce, episode, volume):
                         step += 1
                     if (optional or detach) and trigger in (b"RAR-LAB:NEXT", b">"):
                         if step in snapshots:
-                            result["frames"].append(capture(episode*20 + len(result["frames"])))
+                            result["frames"].append(capture(capture_base + len(result["frames"])))
                         step += 1
                     if (optional or detach) and trigger == b"RAR-LAB:RETURN":
-                        result["frames"].append(capture(episode*20 + len(result["frames"])))
+                        result["frames"].append(capture(capture_base + len(result["frames"])))
                     proc.stdin.write(reply)
                     proc.stdin.flush()
             return result

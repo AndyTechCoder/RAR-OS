@@ -25,7 +25,8 @@ CARDS = ("cards_arm64", "cards_x64")
 LOOK = ("look_arm64", "look_x64")
 SENDS = ("send_arm64", "send_x64")
 APPS = ("apps_arm64", "apps_x64", *ROUTES, *CARDS, *SENDS, *LOOK)
-PAIRS = ("pair", "offline", "decline", "unpaired", "silent", "lostreceipt", "localtimeout", "offertimeout")
+FORWARD = ("forward","refuse","withdraw")
+PAIRS = (*FORWARD, "pair", "offline", "decline", "unpaired", "silent", "lostreceipt", "localtimeout", "offertimeout")
 FIRST_REVIEW = "b0875443ff91acb2f63eb7a5b016ff72189c9119"
 FIRST_RENDERER = "e30ef37923f07b77a07c2f9b6aeef41963c5c1641060f1874f5cdf03f743dc81"
 LEGACY_PAIR = "ac9976855ed8bc80baa035647b091af668b1229c"
@@ -133,12 +134,20 @@ def profile(r, pin, rev):
         check(arch != r["peer"] and r["peer"] in ("arm64", "x86_64"), "peer identity")
         challenges.append(r["third"])
         volumes.append(r["other_volume"])
+        if scenario in FORWARD:
+            challenges.append(r["writer"])
+            sizes=r["packed"]
+            check(type(sizes) is list and len(sizes)==3 and
+                  all(type(n) is int and 1024<=n<=16*MIB for n in sizes)
+                  and sum(sizes)<=20*MIB, "bounded packed images")
     elif scenario in ("removal","clients"):
         challenges.append(r["third"])
     for cells, size in [(challenges, 8), (volumes, 32)]:
         check(all(hex_value(v, size) for v in cells) and len(set(cells)) == len(cells),
               "test fixture identities")
     other = ["peer-a","peer-b"] if pair else ["native-a","native-b"] if scenario in ("removal","clients") else []
+    if scenario in FORWARD:
+        other.extend(("writer-a","writer-b"))
     phases = ["build-a", "build-b", *other, "launch"]
     check([a["phase"] for a in r["records"]] == phases, "phases")
     return arch, scenario
@@ -156,7 +165,8 @@ def program(r, scripts, record, primary_length):
     if kind == "build":
         args = [r["peer"] if peer else arch, scripts["packer"]]
         if not peer:
-            args.append(mode in APPS or mode in ("removal","clients") and not phase.startswith("native-"))
+            args.append(mode in APPS or (mode in FORWARD and phase.startswith("writer-"))
+                        or mode in ("removal","clients") and not phase.startswith("native-"))
             if mode == "recovery":
                 args.append(True)
             if mode == "clients":
@@ -170,6 +180,12 @@ def program(r, scripts, record, primary_length):
         if mode == "clients":
             args.append(True)
         return header + scripts["removal.py"] + "\nremoval(" + ", ".join(map(repr,args)) + ")"
+    if mode in FORWARD:
+        args=[arch,tuple(r["packed"]),tuple(r["records"][n]["output"] for n in (0,2,4)),
+              [r["writer"],r["nonce"],r["second"],r["third"]],
+              (r["volume"],r["other_volume"]),mode]
+        return (header+scripts["sends.py"]+"\n"+scripts["pair.py"]+"\n"+scripts["forward.py"]
+                +"\nforward("+", ".join(map(repr,args))+")")
     if mode in PAIRS:
         hashes = tuple(r["records"][n]["output"] for n in (0, 2))
         args = [arch, primary_length, hashes, [r["nonce"], r["second"], r["third"]],
@@ -215,7 +231,9 @@ class Audit:
             audit["gestures_sha256"] = digest(script)
         if scenario in LOOK:
             self.scripts["look.py"] = git("cat-file","blob",self.pin+":"+LAB+"look.py").decode()
-        if scenario in SENDS:
+        if scenario in FORWARD:
+            self.scripts["forward.py"]=git("cat-file","blob",self.pin+":"+LAB+"forward.py").decode()
+        if scenario in SENDS or scenario in FORWARD:
             self.scripts["sends.py"] = git("cat-file","blob",self.pin+":"+LAB+"sends.py").decode()
         if scenario in CARDS:
             self.scripts["postcards.py"] = git("cat-file","blob",self.pin+":"+LAB+"postcards.py").decode()
@@ -247,8 +265,8 @@ class Audit:
             audit["phases"][phase] = {"program_sha256": rec["program"], "log_sha256": digest(log),
                                       "elapsed_seconds": rec["elapsed"]}
         fixture = None
-        if scenario in APPS:
-            name = "look.py" if scenario in LOOK else "sends.py" if scenario in SENDS else "postcards.py" if scenario in CARDS else "routes.py" if scenario in ROUTES else "app_frames.py"
+        if scenario in APPS or scenario in FORWARD:
+            name = "look.py" if scenario in LOOK else "sends.py" if scenario in SENDS or scenario in FORWARD else "postcards.py" if scenario in CARDS else "routes.py" if scenario in ROUTES else "app_frames.py"
             fixture = self.scripts[name].encode()
             # The previous gesture stream is reviewed and separately pinned.
             # Never execute arbitrary code from a source under evaluation.
@@ -267,7 +285,8 @@ class Audit:
         reviewed_pair = scenario in PAIRS and self.pin != LEGACY_PAIR
         if reviewed_pair:
             renderer = "1d0cd946010db1e304e1856aaac954d44911ec89" if self.pin==FIRST_REVIEW else self.pin
-            audit["readback_renderer_sha256"] = digest(git("cat-file","blob",renderer+":"+LAB+"nearby.rs"))
+            oracle = "forward.rs" if scenario in FORWARD else "nearby.rs"
+            audit["readback_renderer_sha256"] = digest(git("cat-file","blob",renderer+":"+LAB+oracle))
             if self.pin==FIRST_REVIEW:
                 check(audit["readback_renderer_sha256"]==FIRST_RENDERER,"initial renderer drift")
         if reviewed_pair or scenario in (*APPS, "removal", "clients", "session", "seat"):
@@ -281,7 +300,11 @@ class Audit:
               "build_images" in result, "missing pin or image information")
         check(scenario not in PAIRS or "peer_images" in result, "missing peer image measurements")
         if reviewed_pair:
-            check(all(e["connection"]["compared"] is True for e in result["episodes"][:2]),
+            offset = int(scenario in FORWARD)
+            if offset:
+                check("writer_images" in result and result["episodes"][0]["applications"]["compared"] is True,
+                      "missing offline writer proof")
+            check(all(e["connection"]["compared"] is True for e in result["episodes"][offset:offset+2]),
                   "missing paired frame comparison")
             check(audit["readback_renderer_sha256"] == result["renderer_sha256"],
                   "expected presenter changed")
