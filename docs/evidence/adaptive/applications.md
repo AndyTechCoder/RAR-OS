@@ -412,3 +412,48 @@ the parent's own commit publishes its staged value. Tests include a
 denied save, blocked upgrades with a child or dirty field, cancellation,
 a route change and the second upgrade with an original progress control.
 These are host checks pending the expanded two-boot board journey.
+
+## Checksums and return values on both virtual boards
+
+[Board records](routes.json) at
+54d61cc62c0bf9404fcf0e793ea7aa126f2ed419 use that same independently
+reviewed source and controller pin. Its controller SHA-256 is
+439ce7939a4f3f4ed9b6c3f9ebc76f706b20986c5161c91c5137be5db43728cc.
+Both ARM64 and x86-64 boards ran each app architecture. All four
+build pairs reproduced. The 12 and 10 captures per pair of boots
+matched all 88 full raster references. Eight state digests and eight
+sets of damage counters matched the pinned host replay. Host and guest
+share the model and renderer. Independent checks enforce specific
+outcomes for every selected callback, edit, result, progress indicator,
+byte count and checksum. Replaying is distinct from testing third-party
+devices or popular apps.
+
+The two signed releases of Checksum handled the public challenge on
+both app architectures, including a line crossing its internal read
+boundary. Each board handled a stale Back, an abandoned child edit,
+a completed result across display changes, pause, explicit save,
+upgrade, and a second upgrade with an unsupported control. The latter
+ran the original execution path. Denied storage stayed denied. The
+trusted shell retained the draft until explicit discard. A fresh open
+then returned the saved stop. Neither package could reinstall its
+first release. Each boot then contained a worker fault and returned to
+native operation with authenticated storage.
+
+| Board | Opens | Adapted | Direct | Fallback | Median open | Longest open | Longest action |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ARM64 virt | 24 | 12 | 10 | 2 | 2 | 6 | 3 |
+| x86-64 q35 | 24 | 12 | 10 | 2 | 2 | 5 | 3 |
+
+Times are 100 Hz guest ticks for these inputs only. Open includes first
+paint after approval. Zero means no tick boundary crossed. Peak sampled
+shell and worker stacks were 2,202,800 and 661,184 bytes on ARM64,
+2,169,216 and 579,952 on x86-64. Samples are lower bounds. The render
+allocation was 1,411,584 bytes on both.
+
+The pinned host job passed 299 combined tests and eight focused Rust
+suites, with 7096 KiB used by the two combined outputs. The 18 lab
+checks and specification checks passed. Static review covered the
+private receipt-gated checkpoint, layout matrix, dirty state protection,
+new events and pin. The evidence reader now compares and hashes the
+same bounded reference bytes. Rechecking the previous workspace,
+recovery and density records with this change also passed.

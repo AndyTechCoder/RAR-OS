@@ -40,7 +40,7 @@ def raster(ppm,width,minimum=85):
     return data
 
 
-def workspace(boot, events, token, directory, source):
+def workspace(boot, events, token, directory, source, native_reference=None):
     require(len(boot["frames"]) == 3, "frames")
     expected = ["RAR-LAB:TOUCH","RAR-LAB:COMPOSE",f"RAR-VIEW:{token},1,2,1,32,32,17,1,320",
                 "RAR-LAB:COMPACT","RAR-LAB:POINTER","RAR-LAB:KEYS",
@@ -75,15 +75,17 @@ def workspace(boot, events, token, directory, source):
         require(sum(1 for j in range(y-40,y-5) for i in range(x,x+130)
                     if rgb(i,j)[0]<70) > 222, "document title")
     # Independent host raster run, when supplied. No host paths in guest I/O.
-    reference = directory / "reference.ppm"
-    if reference.is_file():
-        with reference.open("rb") as f:
-            for image in ppms:
-                require(f.read(len(image)) == image, "scanout differs from host raster")
-            require(f.read(1) == b"", "extra host raster data")
+    if native_reference is None:
+        path = directory / "reference.ppm"
+        if path.is_file():
+            with path.open("rb") as src:
+                native_reference = src.read(2*1024**2+1)
+    if native_reference is not None:
+        require(len(native_reference) <= 2*1024**2 and native_reference == b"".join(ppms),
+                "scanout differs from host raster")
     return dict(launch_ticks=launch, first_paint_ticks=first, largest_redraw_ticks=redraw,
                 edit_ticks=edit, scratch_bytes=memory, changed_rows=[min(lines),max(lines)],
-                compared=reference.is_file(), **({"idle_ticks":idle_ticks} if idle_ticks else {}))
+                compared=native_reference is not None, **({"idle_ticks":idle_ticks} if idle_ticks else {}))
 
 
 def recovery(run, boot, events, episodes, reference):
@@ -291,10 +293,11 @@ def image_report(directory, name, arch):
     return result
 
 
-def host_measurements(path, run):
+def host_measurements(data, run):
     """A single checked result for this exact pair of public tokens."""
-    require(path.stat().st_size <= 4096, "replay cap")
-    lines = path.read_text(encoding="ascii").splitlines()
+    require(0 < len(data) <= 4096 and data.endswith(b"\n") and b"\r" not in data,
+            "replay size or framing")
+    lines = data[:-1].decode("ascii").split("\n")
     cpu = run["scenario"].split("_")[1]
     require(lines[:2] == ["SOURCE " + run["source"], f'JOB {cpu},{run["nonce"]},{run["second"]}'],
             "replay source or challenges")
@@ -613,7 +616,10 @@ def verify(directory, app_fixture=None, native_reference=None):
         else:
             require(not applications and not removal, "no optional image measurements")
     if applications:
-        reference = host_measurements(directory/"reference.txt",run)
+        if native_reference is None:
+            with (directory/"reference.txt").open("rb") as src:
+                native_reference=src.read(4097)
+        reference = host_measurements(native_reference,run)
         # Use the local fixed fixture, never a path from the result record.
         scope = {}
         fixture = (Path(__file__).with_name("routes.py" if routes else "app_frames.py").read_bytes()
@@ -664,11 +670,13 @@ def verify(directory, app_fixture=None, native_reference=None):
         if removal:
             extra["removal"] = removal_proof(run,boot,events,episodes,reference)
         if run["scenario"] == "recovery":
-            reference_path = directory / "reference.ppm"
-            require(reference_path.stat().st_size < 1024*1024, "recovery reference cap")
-            extra["recovery"] = recovery(run,boot,events,episodes,reference_path.read_bytes())
+            if native_reference is None:
+                with (directory/"reference.ppm").open("rb") as src:
+                    native_reference=src.read(1024*1024)
+            require(len(native_reference) < 1024*1024, "recovery reference cap")
+            extra["recovery"] = recovery(run,boot,events,episodes,native_reference)
         if run["scenario"] == "workspace":
-            extra["presentation"] = workspace(boot,events,token,directory,run["source"])
+            extra["presentation"] = workspace(boot,events,token,directory,run["source"],native_reference)
         if run["scenario"] == "session":
             extra["application"] = session(run,boot,events,episodes,directory,native_reference)
         if run["scenario"] == "boot":

@@ -424,16 +424,14 @@ class Lab(unittest.TestCase):
                 validate(dict(settings, **{key:0}))
 
     def test_replay_identity_and_framing(self):
-        from types import SimpleNamespace
         sample = dict(scenario="apps_x64", source="f"*40, nonce="12345678", second="fedcba98")
         header = "SOURCE " + "f"*40 + "\nJOB x64,12345678,fedcba98\n"
         row = "MODEL 1 " + "0"*64 + "\n"
         def parse(data):
-            f = SimpleNamespace(stat=lambda: SimpleNamespace(st_size=len(data)),
-                                read_text=lambda **_: data)
-            return scope["host_measurements"](f,sample)
+            return scope["host_measurements"](data.encode("ascii"),sample)
         self.assertEqual(parse(header+row)[1], {"model":"0"*64})
-        for bad in [header+row+row, header+row.replace("MODEL", "RASTER"),
+        for bad in [header+row.rstrip(), header+row.replace("\n","\r\n"), header+row+"\v",
+                    header+row+row, header+row.replace("MODEL", "RASTER"),
                     header+row.replace("MODEL 1", "RASTER 1 model"),
                     header+row.replace("MODEL 1", "MODEL 1 data"),
                     header.replace("x64", "arm64")+row, header.replace("fedcba98","12345678")+row,

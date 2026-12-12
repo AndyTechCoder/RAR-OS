@@ -231,16 +231,14 @@ class Audit:
             else:
                 check(fixture == read(HERE/name, 128*1024), "gesture fixture drift")
             audit["gestures_sha256"] = digest(fixture)
-            audit["reference_sha256"] = digest(read(path/"reference.txt", 4096))
-        if scenario in ("workspace","recovery"):
-            audit["reference_sha256"] = digest(read(path/"reference.ppm", 2*MIB))
+        # Read each replay once, then hash and compare exactly those bytes.
+        # The strict verifier cannot reopen a replaced path between steps.
         native_reference = None
-        if scenario == "session":
-            # Use the same bounded bytes for the replay and its provenance.
-            native_reference = read(path/"reference.txt", 1024)
-            audit["reference_sha256"] = digest(native_reference)
-        if scenario == "removal":
-            native_reference = read(path/"reference.txt", 4096)
+        if scenario in (*APPS, "removal", "session"):
+            native_reference = read(path/"reference.txt", 1024 if scenario == "session" else 4096)
+        elif scenario in ("workspace","recovery"):
+            native_reference = read(path/"reference.ppm", 2*MIB)
+        if native_reference is not None:
             audit["reference_sha256"] = digest(native_reference)
         result = self.verify(path, fixture, native_reference)
         check(result["source"] == self.rev and result["controller"] == self.pin and
