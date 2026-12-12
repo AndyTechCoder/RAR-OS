@@ -127,6 +127,8 @@ impl<'a> Program<'a> {
 }
 
 mod heap;
+mod navigation;
+pub use navigation::Timeline;
 mod plan;
 mod preferences;
 pub use plan::Plan;

@@ -372,3 +372,24 @@ new invocation, reject the retired version and leave location disabled
 until separately granted. This is removal by boot configuration in the
 disposable lab. Persistent firmware slot choice and media erasure are
 separate product features.
+
+## Editing across an activity result
+
+See the [activity contract](activity-result-v0.md) and
+[private channel](runtime-isolation-v0.md). Keep both engines behind
+the same touch, keyboard, focus, lifecycle and action validation. Do
+not mix a suspended screen's controls with the active surface. A
+display change rebuilds the layout from the current trusted model.
+Hardware Back first dismisses the software keyboard. It reaches the
+app only on a subsequent action.
+
+A presented update is an explicit request to end the current invocation
+and activate the successor. Keep the action unavailable while a detail
+is open or the signed editor has an uncommitted change. The registered
+Waypoints app has one field on each screen. The launch value on its
+home screen and subsequent home values with a new storage receipt
+define its durable state. A return, a denied save or a layout change
+alone does not make a new destination durable. Stop using the snapshot
+when the invocation ends. Recheck the foreground lease on activation
+and never infer a grant from a label, counter or callback. Resolve the
+installed version from the authenticated profile on later opens.

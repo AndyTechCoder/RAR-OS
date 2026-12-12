@@ -5,13 +5,13 @@ use super::{
     super::{
         Error, Result, Rights, Text,
         bridge::{Bridge, Preference, Route},
-        dex,
         session::Session,
         view::{Event, Input, Phase, Role, Surface},
     },
     Plan, Program,
     api::Life,
-    heap::{Body, Heap},
+    heap::Heap,
+    navigation::{Instance, Navigation, Timeline},
     preferences::Preferences,
 };
 
@@ -57,6 +57,7 @@ pub struct Costs {
     pub frames: usize,
     pub plan_operations: usize,
     pub lifecycle: u64,
+    pub timeline: Timeline,
 }
 
 pub struct Activity<'a> {
@@ -66,9 +67,8 @@ pub struct Activity<'a> {
     pub(super) heap: Heap,
     pub(super) preferences: Preferences,
     pub(super) native: &'a mut [u8],
-    pub(super) main: i32,
-    pub(super) fields: [i32; dex::FIELDS],
-    pub(super) root: i32,
+    pub(super) screen: Instance,
+    pub(super) nav: Navigation,
     pub(super) library_loaded: bool,
     pub(super) finishing: bool,
     pub(super) event: Option<Life>,
@@ -85,7 +85,6 @@ pub struct Activity<'a> {
     pub(super) frames: usize,
     pub(super) limit: Limits,
     pub(super) left: u64,
-    phase: Phase,
     used: u32,
     model: Surface,
     history: u64,
@@ -114,7 +113,8 @@ impl<'a> Activity<'a> {
                 return Err(Error::Memory);
             }
         }
-        let preferences = Preferences::new(app.manifest.descriptor.as_str())?;
+        let screen = Instance::new(app.links.home, app.manifest.descriptor.as_str())?;
+        let preferences = Preferences::new(screen.namespace);
         let access = Session::begin(bridge, &app.release, route)?;
         let mut active = Self {
             app,
@@ -123,9 +123,8 @@ impl<'a> Activity<'a> {
             preferences,
             plan,
             heap: Heap::EMPTY,
-            main: 0,
-            fields: [0; dex::FIELDS],
-            root: 0,
+            screen,
+            nav: Navigation::EMPTY,
             library_loaded: false,
             finishing: false,
             event: None,
@@ -142,20 +141,11 @@ impl<'a> Activity<'a> {
             event_bytes: 0,
             frames: 0,
             native_cost: 0,
-            phase: Phase::Starting,
             used: 0,
             model: Surface::EMPTY,
             history: 0,
         };
-        active.main = active.heap.alloc(app.links.home, Body::Pending)?;
-        active.invoke(app.links.init, &[active.main], 0)?;
-        if !matches!(active.heap.body(active.main)?, Body::Activity) {
-            return Err(Error::Execute);
-        }
-        active.lifecycle(Life::Create)?;
-        if !active.finishing {
-            active.enter()?;
-        }
+        active.create()?;
         active.publish(0)?;
         Ok(active)
     }
@@ -172,7 +162,7 @@ impl<'a> Activity<'a> {
         &self.model
     }
     pub fn phase(&self) -> Phase {
-        self.phase
+        self.screen.phase
     }
     pub fn costs(&self) -> Costs {
         Costs {
@@ -188,6 +178,7 @@ impl<'a> Activity<'a> {
             allocations: self.heap.allocated(),
             frames: self.frames,
             lifecycle: self.history,
+            timeline: self.nav.timeline,
             plan_operations: if self.route().original() {
                 0
             } else {
@@ -224,59 +215,67 @@ impl<'a> Activity<'a> {
         self.native_bytes += traffic;
         Ok(())
     }
-    fn lifecycle(&mut self, life: Life) -> Result<()> {
-        self.history = self.history.rotate_left(4) ^ u64::from(life as u8 + 1);
+    pub(super) fn lifecycle(&mut self, life: Life) -> Result<()> {
+        let args = [self.screen.main, 0];
+        self.callback(life, &args[..if life == Life::Create { 2 } else { 1 }])
+    }
+    pub(super) fn callback(&mut self, life: Life, args: &[i32]) -> Result<()> {
+        let event = self
+            .nav
+            .timeline
+            .record(self.screen.link.class != self.app.links.home.class, life);
+        self.history = self.history.rotate_left(5) ^ event;
         self.event = Some(life);
         self.called_super = false;
-        if let Some(mid) = self.app.links.event(life) {
-            let args = [self.main, 0];
-            self.invoke(mid, &args[..if life == Life::Create { 2 } else { 1 }], 0)?;
+        if let Some(mid) = self.screen.link.event(life) {
+            self.invoke(mid, args, 0)?;
             if life != Life::Back && !self.called_super {
                 return Err(Error::Execute);
             }
         } else if life == Life::Back {
-            self.finishing = true;
+            self.request_finish()?;
         }
         self.event = None;
         self.collect()
     }
-    fn enter(&mut self) -> Result<()> {
+    pub(super) fn enter(&mut self) -> Result<()> {
         self.access.mobile_visible(true);
-        if self.phase == Phase::Stopped {
+        if self.screen.phase == Phase::Stopped {
             self.lifecycle(Life::Restart)?;
         }
-        if self.phase != Phase::Paused && !self.finishing {
+        if self.screen.phase != Phase::Paused && !self.finishing {
             self.lifecycle(Life::Start)?;
-            self.phase = Phase::Paused;
+            self.screen.phase = Phase::Paused;
         }
         if !self.finishing {
             self.lifecycle(Life::Resume)?;
-            self.phase = Phase::Foreground;
+            self.screen.phase = Phase::Foreground;
         }
         Ok(())
     }
-    fn leave(&mut self, stop: bool) -> Result<()> {
+    pub(super) fn leave(&mut self, stop: bool) -> Result<()> {
         self.access.mobile_visible(false);
-        if self.phase == Phase::Foreground {
+        if self.screen.phase == Phase::Foreground {
             self.lifecycle(Life::Pause)?;
-            self.phase = Phase::Paused;
+            self.screen.phase = Phase::Paused;
         }
-        if self.phase == Phase::Paused && stop {
+        if self.screen.phase == Phase::Paused && stop {
             self.lifecycle(Life::Stop)?;
-            self.phase = Phase::Stopped;
+            self.screen.phase = Phase::Stopped;
         }
         Ok(())
     }
-    fn collect(&mut self) -> Result<()> {
+    pub(super) fn collect(&mut self) -> Result<()> {
         self.heap
-            .collect(&self.app.dex, self.main, self.root, &self.fields)?;
+            .collect(&self.app.dex, &self.screen, self.nav.other.as_ref())?;
         self.preferences.gc(&self.heap);
         Ok(())
     }
     fn dispose(&mut self) {
         self.access.close();
-        self.phase = Phase::Destroyed;
-        self.fields.fill(0);
+        self.screen.phase = Phase::Destroyed;
+        self.screen.clear();
+        self.nav.clear();
         self.heap.clear();
         self.channels.fill((Text::EMPTY, 0));
         self.preferences.clear();
@@ -295,7 +294,7 @@ impl<'a> Activity<'a> {
             self.dispose();
         } else {
             self.collect()?;
-            self.heap.describe(self.root, &mut model)?;
+            self.heap.describe(self.screen.root, &mut model)?;
             if model.available(focus) {
                 model.select(focus)?;
             } else {
@@ -303,13 +302,13 @@ impl<'a> Activity<'a> {
             }
             self.access.check(Rights::VIEW)?;
         }
-        model.phase = self.phase;
+        model.phase = self.screen.phase;
         model.validate()?;
         self.model = model;
         Ok(())
     }
     fn update(&mut self, change: impl FnOnce(&mut Self) -> Result<u32>) -> Result<()> {
-        if self.phase == Phase::Destroyed {
+        if self.screen.phase == Phase::Destroyed {
             return Err(Error::Closed);
         }
         let apply = || -> Result<()> {
@@ -323,7 +322,9 @@ impl<'a> Activity<'a> {
             self.event_bytes = 0;
             self.event_services = 0;
             self.access.batch();
+            self.nav.timeline.reset();
             let focus = change(self)?;
+            let focus = self.transition(focus)?;
             self.publish(focus)
         };
         let result = apply();
@@ -333,7 +334,7 @@ impl<'a> Activity<'a> {
         result
     }
     pub fn pause(&mut self) -> Result<()> {
-        if self.phase != Phase::Foreground {
+        if self.screen.phase != Phase::Foreground {
             return Err(Error::State);
         }
         self.update(|a| {
@@ -342,7 +343,7 @@ impl<'a> Activity<'a> {
         })
     }
     pub fn stop(&mut self) -> Result<()> {
-        if !matches!(self.phase, Phase::Foreground | Phase::Paused) {
+        if !matches!(self.screen.phase, Phase::Foreground | Phase::Paused) {
             return Err(Error::State);
         }
         self.update(|a| {
@@ -351,7 +352,7 @@ impl<'a> Activity<'a> {
         })
     }
     pub fn resume(&mut self) -> Result<()> {
-        if !matches!(self.phase, Phase::Stopped | Phase::Paused) {
+        if !matches!(self.screen.phase, Phase::Stopped | Phase::Paused) {
             return Err(Error::State);
         }
         self.update(|a| {
@@ -361,6 +362,9 @@ impl<'a> Activity<'a> {
     }
     pub fn finish(&mut self) -> Result<()> {
         self.update(|a| {
+            // A trusted close retires the entire stack. Only Back or
+            // the app's finish() may ever publish a child result.
+            a.nav.closing = true;
             a.finishing = true;
             Ok(0)
         })
@@ -381,10 +385,10 @@ impl<'a> Activity<'a> {
                 Input::Activate(id) => {
                     let view = a.heap.control(id)?;
                     let listener = a.heap.widget(view)?.listener;
-                    if listener != a.main {
+                    if listener != a.screen.main {
                         return Err(Error::Execute);
                     }
-                    let method = a.app.links.click.ok_or(Error::InvalidCode)?;
+                    let method = a.screen.link.click.ok_or(Error::InvalidCode)?;
                     a.invoke(method, &[listener, view], 0)?;
                     focus = id;
                 }

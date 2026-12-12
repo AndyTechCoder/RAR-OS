@@ -6,6 +6,8 @@ use super::super::{
     dex::{File, instruction::Kind},
 };
 
+pub const CLASS: &str = "Ljava/lang/Class;";
+pub const INTENT: &str = "Landroid/content/Intent;";
 pub const ACT: &str = "Landroid/app/Activity;";
 pub const CLICK: &str = "Landroid/view/View$OnClickListener;";
 pub const STRING: &str = "Ljava/lang/String;";
@@ -36,9 +38,10 @@ pub enum Life {
     Destroy,
     Restart,
     Back,
+    Result,
 }
 impl Life {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Create,
         Self::Start,
         Self::Resume,
@@ -47,6 +50,7 @@ impl Life {
         Self::Destroy,
         Self::Restart,
         Self::Back,
+        Self::Result,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -58,11 +62,14 @@ impl Life {
             Self::Destroy => "onDestroy",
             Self::Restart => "onRestart",
             Self::Back => "onBackPressed",
+            Self::Result => "onActivityResult",
         }
     }
     pub fn descriptor(self) -> &'static str {
         if self == Self::Create {
             "(Landroid/os/Bundle;)V"
+        } else if self == Self::Result {
+            "(IILandroid/content/Intent;)V"
         } else {
             "()V"
         }
@@ -79,6 +86,13 @@ pub enum Api {
     Base,
     Life(Life),
     Finish,
+    Intent,
+    LocalIntent,
+    PutExtra,
+    GetExtra,
+    GetIntent,
+    Open,
+    SetResult,
     Content,
     Preferences,
     Permission,
@@ -126,6 +140,8 @@ impl Api {
     pub fn kind(self) -> Kind {
         match self {
             Self::Base
+            | Self::Intent
+            | Self::LocalIntent
             | Self::CreateView
             | Self::HorizontalProgress
             | Self::CreateChannel
@@ -155,6 +171,19 @@ impl Api {
         Ok(match (owner, name, sig) {
             (ACT, "<init>", "()V") => Self::Base,
             (ACT, "finish", "()V") => Self::Finish,
+            (ACT, "startActivityForResult", "(Landroid/content/Intent;I)V") => Self::Open,
+            (ACT, "setResult", "(ILandroid/content/Intent;)V") => Self::SetResult,
+            (ACT, "getIntent", "()Landroid/content/Intent;") => Self::GetIntent,
+            (INTENT, "<init>", "()V") => Self::Intent,
+            (INTENT, "<init>", "(Landroid/content/Context;Ljava/lang/Class;)V") => {
+                Self::LocalIntent
+            }
+            (
+                INTENT,
+                "putExtra",
+                "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+            ) => Self::PutExtra,
+            (INTENT, "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;") => Self::GetExtra,
             (ACT, "setContentView", "(Landroid/view/View;)V") => Self::Content,
             (ACT, "getPreferences", "(I)Landroid/content/SharedPreferences;") => Self::Preferences,
             (ACT, "checkSelfPermission", "(Ljava/lang/String;)I") => Self::Permission,
@@ -246,14 +275,16 @@ impl Api {
 pub fn allocatable(ty: &str) -> bool {
     matches!(
         ty,
-        TEXT | BUTTON | EDIT | COLUMN | METER | BUILDER | CHANNEL
+        TEXT | BUTTON | EDIT | COLUMN | METER | BUILDER | CHANNEL | INTENT
     )
 }
 pub fn known(ty: &str) -> bool {
     allocatable(ty)
         || matches!(
             ty,
-            ACT | CLICK
+            CLASS
+                | ACT
+                | CLICK
                 | STRING
                 | VIEW
                 | PREF

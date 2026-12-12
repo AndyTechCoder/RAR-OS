@@ -36,23 +36,24 @@ impl Activity<'_> {
         }
     }
     fn read_field(&self, owner: i32, index: u16) -> Result<i32> {
-        if owner != self.main {
+        if owner != self.screen.main {
             return Err(Error::Execute);
         }
-        self.fields
+        self.screen
+            .fields
             .get(index as usize)
             .copied()
             .ok_or(Error::InvalidCode)
     }
     fn store(&mut self, owner: i32, index: u16, value: i32) -> Result<()> {
-        if owner != self.main {
+        if owner != self.screen.main {
             return Err(Error::Execute);
         }
         let declaration = self.app.dex.field(index)?;
         if self.app.dex.ty(declaration.kind)?.starts_with('L') {
             self.ensure(value, declaration.kind)?;
         }
-        self.fields[index as usize] = value;
+        self.screen.fields[index as usize] = value;
         Ok(())
     }
     pub(super) fn string(&mut self, value: super::super::Text<384>, literal: bool) -> Result<i32> {
@@ -112,8 +113,9 @@ impl Activity<'_> {
         self.frames = self.frames.max(depth + 1);
         let record = self.app.dex.method(id)?;
         let code = record.code.ok_or(Error::InvalidCode)?;
-        if code.ins as usize != args.len()
-            || !record.is_static() && args.first() != Some(&self.main)
+        if record.owner != self.screen.link.class
+            || code.ins as usize != args.len()
+            || !record.is_static() && args.first() != Some(&self.screen.main)
         {
             return Err(Error::Execute);
         }
@@ -138,6 +140,7 @@ impl Activity<'_> {
                 Op::Nop => (),
                 Op::Move { to, from, .. } => r[to as usize] = register(&r, from),
                 Op::Value(to, x) => r[to as usize] = x,
+                Op::Class(to, ty) => r[to as usize] = self.class_literal(ty)?,
                 Op::New(to, t) => {
                     r[to as usize] = self.heap.alloc(t, super::heap::Body::Pending)?
                 }
@@ -209,6 +212,7 @@ impl Activity<'_> {
                     r[dst as usize] = match expr {
                         Expression::Read(value) => read(&r, value),
                         Expression::String(id) => self.string(self.app.dex.string(id)?, true)?,
+                        Expression::Class(ty) => self.class_literal(ty)?,
                         Expression::Allocate(ty) => {
                             self.heap.alloc(ty, super::heap::Body::Pending)?
                         }

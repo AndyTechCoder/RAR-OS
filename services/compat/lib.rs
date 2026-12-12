@@ -70,6 +70,9 @@ pub mod view;
 #[path = "../../tests/compat/activities.rs"]
 mod activities;
 pub mod android;
+#[cfg(test)]
+#[path = "../../tests/compat/navigation.rs"]
+mod navigation;
 
 #[path = "../../sdk/compat/protocol.rs"]
 pub mod protocol;

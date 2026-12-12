@@ -32,6 +32,13 @@ def inspect_apk(work,name):
         dex=apk.read("classes.dex")
         assert dex[:8]==b"dex\n035\0" and get("<I",dex,32)==(len(dex),)
         assert sha1(dex[32:]).digest()==dex[12:32] and zlib.adler32(dex[12:])==get("<I",dex,8)[0]
+        class_count,classes=get("<II",dex,96)
+        assert class_count==(2 if name.startswith("way") else 1)
+        if name.startswith("way"):
+            assert get("<I",dex,classes)[0] < get("<I",dex,classes+32)[0]
+            assert all(label+b"\x00" in dex for label in (
+                b"Lorg/example/waypoints/Detail;",b"Lorg/example/waypoints/Home;",
+                b"startActivityForResult",b"setResult",b"onActivityResult"))
         manifest=apk.read("AndroidManifest.xml")
         assert get("<HHI",manifest,0)==(3,8,len(manifest))
         if name.startswith("trail"):
@@ -69,7 +76,7 @@ def inspect_apk(work,name):
 
 if __name__=="__main__":
     with tempfile.TemporaryDirectory() as path:
-        for sample in ("trail","trail2","trail3","pages","pocket"):
+        for sample in ("trail","trail2","trail3","pages","pocket","waypoints","waypoints2","waypoints3","wayinvalid"):
             inspect_apk(Path(path),sample)
 
 

@@ -75,3 +75,38 @@ result, focus, stale input refusal, grants and durable effects for both
 execution paths on both boards and display classes. Include a valid
 secondary widget unsupported by the adapter, an invalid secondary class
 and a policy refusal. Only the first can trigger the original route.
+
+## Registered application and limits
+
+The lab app is org.example.waypoints with target API 28, minimum 26.
+Its distinct Home and Detail classes each own their instance fields,
+constructor, view hierarchy, lifecycle, listeners and private preferences.
+Only Home can initiate the explicit request. Only the private child can
+use the no-argument Intent constructor to return data. Support the
+standard child Back implementation and reserve application Back
+overrides for the launcher. No class loading, reflection, third activity,
+task flags, implicit launch, package resolution service or external
+messaging is introduced. A string can be empty. A second distinct key,
+a null string or an invalid request aborts the invocation.
+
+The launcher takes the current destination as the draft. Edit stop
+passes a copy into Detail. Cancel keeps the draft and restores focus
+to Edit stop. A successful reply changes the destination. Save trip
+is the only durable action in these registered versions. Release 2
+changes the child result key and the parent takes its second reply
+branch. Release 3 keeps that behavior and adds a progress indicator
+inside Detail, outside the current adaptive widget set. All releases
+use a VIEW and optional DOCUMENT ceiling. No delegated grant or mobile
+service handle travels in an intent. A separate, unregistered probe
+writes the same preference name from each activity to check isolation.
+
+Each instance roots its own activity object, argument, view tree and
+reference fields until disposal. Both use one heap, call budget,
+preference editor budget and monotonic ID sequence. Only the model
+from a completed dispatch is visible. A suspended parent stays rooted
+without accepting actions. An event carries the invocation, visible
+epoch and current target identifier. A transition is scheduled at a
+callback boundary. Never call another activity in the middle of an
+application stack frame. A user closing the entire application, an
+owner change, a forced shutdown or an exhausted budget discards both
+instances without delivering a result.

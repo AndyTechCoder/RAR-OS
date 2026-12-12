@@ -36,6 +36,7 @@ def shorty(ret,args):
 class Dex:
     def __init__(self, name, parent, interfaces):
         self.name,self.parent,self.interfaces=name,parent,tuple(interfaces)
+        self.classes={name:(parent,self.interfaces)}
         self.types={name,parent,*interfaces}
         self.strings=set()
         self.fields=set()
@@ -43,6 +44,22 @@ class Dex:
         self.methods=set()
         self.defined_methods={}
         self.protos=set()
+
+    def include(self, other):
+        """Merge symbols before assigning any file-local indices."""
+        assert self.classes.keys().isdisjoint(other.classes)
+        self.classes.update(other.classes)
+        self.types.update(other.types)
+        self.strings.update(other.strings)
+        self.fields.update(other.fields)
+        self.defined_fields.update(other.defined_fields)
+        self.methods.update(other.methods)
+        self.defined_methods.update(other.defined_methods)
+        self.protos.update(other.protos)
+
+    def literal_class(self,reg,cls):
+        self.types.update([cls,"Ljava/lang/Class;"])
+        return [0x1c|(reg<<8),("type",cls)]
 
     def field(self, name, kind):
         field=(self.name,name,kind)
@@ -101,10 +118,11 @@ class Dex:
         proto_off=reserve(3,12,protos)
         field_off=reserve(4,8,fields)
         method_off=reserve(5,8,methods)
-        class_off=reserve(6,32,[self.name])
+        classes=sorted(self.classes,key=types.index)
+        class_off=reserve(6,32,classes)
         data=len(image)
         params={}
-        for args in [p[1] for p in protos]+[self.interfaces]:
+        for args in [p[1] for p in protos]+[self.classes[cls][1] for cls in classes]:
             if args:
                 params[args]=0
         section(0x1001,len(params))
@@ -164,22 +182,26 @@ class Dex:
             image.extend(pack("<HHHHII",registers,ins,outs,0,0,len(words)))
             image.extend(pack("<%dH"%len(words),*words))
 
-        class_data=section(0x2000,1)
-        pack_into("<8I",image,class_off,types.index(self.name),1,types.index(self.parent),
-                  params.get(self.interfaces,0),0xffffffff,0,class_data,0)
-        image.extend(uleb(0)+uleb(len(self.defined_fields))+uleb(len(direct))+uleb(len(virtual)))
-        prior=0
-        for f in sorted(self.defined_fields,key=fields.index):
-            index=fields.index(f)
-            image.extend(uleb(index-prior)+uleb(2))
-            prior=index
-        for group in [direct,virtual]:
+        section(0x2000,len(classes))
+        for i,owner in enumerate(classes):
+            parent,interfaces=self.classes[owner]
+            pack_into("<8I",image,class_off+32*i,types.index(owner),1,types.index(parent),
+                      params.get(interfaces,0),0xffffffff,0,len(image),0)
+            members=sorted((f for f in self.defined_fields if f[0]==owner),key=fields.index)
+            groups=[[ref for ref in group if ref[0]==owner] for group in (direct,virtual)]
+            image.extend(uleb(0)+uleb(len(members))+uleb(len(groups[0]))+uleb(len(groups[1])))
             prior=0
-            for ref in group:
-                index=methods.index(ref)
-                flags=self.defined_methods[ref][0]
-                image.extend(uleb(index-prior)+uleb(flags)+uleb(code[ref]))
+            for f in members:
+                index=fields.index(f)
+                image.extend(uleb(index-prior)+uleb(2))
                 prior=index
+            for group in groups:
+                prior=0
+                for ref in group:
+                    index=methods.index(ref)
+                    flags=self.defined_methods[ref][0]
+                    image.extend(uleb(index-prior)+uleb(flags)+uleb(code[ref]))
+                    prior=index
         align()
         map_off=section(0x1000,1)
         image.extend(pack("<I",len(sections)))

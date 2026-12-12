@@ -11,6 +11,7 @@ import axml
 import examples
 import programs
 import compiler
+import waypoints
 
 
 def generate():
@@ -21,6 +22,7 @@ def generate():
     yield from examples.vectors(key)
     yield from programs.vectors(key)
     yield from compiler.vectors(key)
+    yield from waypoints.vectors(key)
 
 
 def main():

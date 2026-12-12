@@ -1,4 +1,4 @@
-//! One declared launcher activity in Android binary XML. No resource code,
+//! A single launcher and optional private activity in binary XML. No resource code,
 //! application callback, alias expansion or implicit permission granting.
 #![forbid(unsafe_code)]
 use super::{
@@ -16,6 +16,7 @@ type Name = Text<256>;
 pub struct Manifest {
     pub package: Name,
     pub descriptor: Name,
+    pub detail: Option<Name>,
     pub label: Name,
     pub version: u32,
     pub minimum: u32,
@@ -262,6 +263,7 @@ impl Manifest {
             package: Name::EMPTY,
             label: Name::EMPTY,
             descriptor: Name::EMPTY,
+            detail: None,
             version: 0,
             minimum: 0,
             target: 0,
@@ -270,6 +272,7 @@ impl Manifest {
         let mut stack = [NONE; 5];
         let mut depth = 0;
         let mut application = false;
+        let mut exported = false;
         let mut filter = false;
         let mut main = false;
         let mut launcher = false;
@@ -347,9 +350,10 @@ impl Manifest {
                     }
                     application = true;
                 }
-                ("application", "activity") if manifest.descriptor.is_empty() => {
+                ("application", "activity") => {
                     let activity = args.text("name")?;
-                    require(args.flag("exported", false)? && args.flag("enabled", true)?)?;
+                    exported = args.flag("exported", false)?;
+                    require(args.flag("enabled", true)?)?;
                     let mut class = Name::EMPTY;
                     if activity.starts_with('.') || !activity.contains('.') {
                         class = manifest.package;
@@ -358,17 +362,30 @@ impl Manifest {
                         }
                     }
                     class.push(activity)?;
-                    require(qualified(class.as_str()))?;
-                    manifest.descriptor.push("L")?;
+                    require(
+                        qualified(class.as_str())
+                            && class
+                                .as_str()
+                                .strip_prefix(manifest.package.as_str())
+                                .is_some_and(|suffix| suffix.starts_with('.')),
+                    )?;
+                    let mut descriptor = Name::new("L")?;
                     for part in class.as_str().split('.') {
-                        if manifest.descriptor.len() > 1 {
-                            manifest.descriptor.push("/")?;
+                        if descriptor.len() > 1 {
+                            descriptor.push("/")?;
                         }
-                        manifest.descriptor.push(part)?;
+                        descriptor.push(part)?;
                     }
-                    manifest.descriptor.push(";")?;
+                    descriptor.push(";")?;
+                    if exported {
+                        require(manifest.descriptor.is_empty())?;
+                        manifest.descriptor = descriptor;
+                    } else {
+                        require(manifest.detail.replace(descriptor).is_none())?;
+                    }
+                    require(manifest.detail != Some(manifest.descriptor))?;
                 }
-                ("activity", "intent-filter") if !filter => filter = true,
+                ("activity", "intent-filter") if exported && !filter => filter = true,
                 ("intent-filter", "action") if !main => {
                     require(args.text("name")? == "android.intent.action.MAIN")?;
                     main = true;

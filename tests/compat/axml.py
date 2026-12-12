@@ -37,7 +37,8 @@ def string_pool(values, utf8):
     return chunk(1,meta,pack("<%dI"%len(offsets),*offsets)+data)
 
 
-def manifest(package, label, version, activity, permissions=(), utf8=True, minimum=24):
+def manifest(package, label, version, activity, permissions=(), utf8=True, minimum=24,
+             *, target=33, before=(), after=()):
     values=list(RESOURCES)
     def index(text):
         if text not in values:
@@ -66,20 +67,24 @@ def manifest(package, label, version, activity, permissions=(), utf8=True, minim
         add(0x103,tag(name))
     add(0x100,ns)
     start("manifest",package=package,versionCode=version)
-    start("uses-sdk",minSdkVersion=minimum,targetSdkVersion=33)
+    start("uses-sdk",minSdkVersion=minimum,targetSdkVersion=target)
     end("uses-sdk")
     for permission in permissions:
         start("uses-permission",name="android.permission."+permission)
         end("uses-permission")
     start("application",label=label,allowBackup=False)
-    start("activity",name=activity,exported=True)
-    start("intent-filter")
-    start("action",name="android.intent.action.MAIN")
-    end("action")
-    start("category",name="android.intent.category.LAUNCHER")
-    end("category")
-    for elem in ("intent-filter","activity","application","manifest"):
-        end(elem)
+    for name,export,filtered in (*before,(activity,True,True),*after):
+        start("activity",name=name,exported=export)
+        if filtered:
+            start("intent-filter")
+            start("action",name="android.intent.action.MAIN")
+            end("action")
+            start("category",name="android.intent.category.LAUNCHER")
+            end("category")
+            end("intent-filter")
+        end("activity")
+    end("application")
+    end("manifest")
     add(0x101,ns)
     resources=chunk(0x180,b"",pack("<%dI"%len(RESOURCES),*RESOURCES.values()))
     return chunk(3,b"",string_pool(values,utf8)+resources+b"".join(nodes))

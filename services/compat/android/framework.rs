@@ -34,12 +34,12 @@ fn text_size(bits: i32) -> Result<u16> {
 }
 
 impl Activity<'_> {
-    fn object(&mut self, kind: &str, body: Body) -> Result<i32> {
+    pub(super) fn object(&mut self, kind: &str, body: Body) -> Result<i32> {
         let class = self.app.dex.find_type(kind).ok_or(Error::Unsupported)?;
         self.heap.alloc(class, body)
     }
-    fn receiver(&self, handle: i32) -> Result<()> {
-        check(handle == self.main && matches!(self.heap.body(handle)?, Body::Activity))
+    pub(super) fn receiver(&self, handle: i32) -> Result<()> {
+        check(handle == self.screen.main && matches!(self.heap.body(handle)?, Body::Activity))
     }
     fn text_or_empty(&self, handle: i32) -> Result<Text<384>> {
         if handle == 0 {
@@ -61,7 +61,7 @@ impl Activity<'_> {
     pub(super) fn service(&mut self, action: Api, params: &[i32]) -> Result<i32> {
         match (action, params) {
             (Api::Base, &[main]) => {
-                check(main == self.main)?;
+                check(main == self.screen.main)?;
                 self.heap.construct(main, Body::Activity)?;
             }
             (Api::Life(event), [main, ..]) => {
@@ -69,17 +69,27 @@ impl Activity<'_> {
                 check(self.event == Some(event) && !self.called_super)?;
                 self.called_super = true;
                 if event == Life::Back {
-                    self.finishing = true;
+                    self.request_finish()?;
                 }
             }
             (Api::Finish, &[main]) => {
                 self.receiver(main)?;
-                self.finishing = true;
+                self.request_finish()?;
             }
+            (
+                Api::Intent
+                | Api::LocalIntent
+                | Api::Open
+                | Api::GetIntent
+                | Api::GetExtra
+                | Api::PutExtra
+                | Api::SetResult,
+                _,
+            ) => return self.intent_service(action, params),
             (Api::Content, &[main, node]) => {
                 self.receiver(main)?;
                 self.heap.valid_root(node)?;
-                self.root = node;
+                self.screen.root = node;
             }
             (Api::Preferences, &[main, mode]) => {
                 self.receiver(main)?;
@@ -125,7 +135,7 @@ impl Activity<'_> {
                     _ => return Err(Error::Execute),
                 };
             }
-            (Api::Append, &[parent, child]) => self.heap.attach(parent, child, self.root)?,
+            (Api::Append, &[parent, child]) => self.heap.attach(parent, child, self.screen.root)?,
             (Api::SetText, &[view, value]) => {
                 let text = self.text_or_empty(value)?;
                 self.heap.view(view)?.node.text = text;
@@ -145,7 +155,7 @@ impl Activity<'_> {
             }
             (Api::TextSize, &[view, bits]) => self.heap.view(view)?.node.size = text_size(bits)?,
             (Api::Listener, &[view, receiver]) => {
-                check(receiver == 0 || receiver == self.main)?;
+                check(receiver == 0 || receiver == self.screen.main)?;
                 self.heap.view(view)?.listener = receiver;
             }
             (Api::Enable, &[view, enabled]) => {

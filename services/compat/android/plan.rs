@@ -27,6 +27,7 @@ pub(super) enum Source {
 pub(super) enum Expression {
     Read(Source),
     String(u16),
+    Class(u16),
     Allocate(u16),
     ReadField(u8, u16),
     Negate(u8),
@@ -113,6 +114,7 @@ impl Plan {
                             Action::Assign(to, Expression::Read(Source::Literal(v)))
                         }
                         Op::String(to, s) => Action::Assign(to, Expression::String(s)),
+                        Op::Class(to, ty) => Action::Assign(to, Expression::Class(ty)),
                         Op::New(to, ty) => Action::Assign(to, Expression::Allocate(ty)),
                         Op::Cast(r, ty) => Action::Cast(r, ty),
                         Op::Field {

@@ -155,3 +155,32 @@ memory allocated by the virtual machine. Measure user actions including
 synchronous IPC, commit when applicable, layout and scanout in 100 Hz
 guest ticks. Use controller wall time separately. Do not treat simulation
 rates as device results.
+
+## Activity result diagnostics for the optional service
+
+The installed table appends entries 15, 16 and 17 for Waypoints releases
+1, 2 and 3. Require the registered issuer, source digest, origin, CPU,
+identity and version at every open. Continue to compare the caller's
+grant with the live broker before exposing a frame.
+
+Reserve operation 22 for a foreground control view with two-activity
+diagnostics. All earlier encodings, including operation 15 for other
+activities, retain their previous format. Operation 22 carries the
+ordinary usage counters, a u64 callback history for this dispatch, a
+u32 completed result count, a u8 state and, if the state is nonzero,
+a u16 request code. The ordinary control tree follows. States 0, 1,
+2 and 3 indicate no result, awaiting a child, cancelled this dispatch
+and successful this dispatch. A code can be zero. At most 8192 results
+can be delivered. A completed event must include exactly one result
+callback and have a positive count. Other states have none.
+
+Pack up to eight lifecycle entries in the low 40 bits, shifting left
+five before appending each one. Codes 1 through 9 indicate create,
+start, resume, pause, stop, destroy, restart, back and result. Add 16
+for a private child, which cannot receive a result. Zero padding
+belongs only above the oldest entry. A dispatch with no callbacks
+has value zero. Reject noncanonical codes or unknown states. Only the
+new multi-activity releases use this variant. Hidden frames continue
+to carry identity and phase only. These fields are diagnostic and give
+no service access. Never include an intent, extra, object handle or
+activity-private data in this record.

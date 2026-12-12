@@ -130,15 +130,23 @@ pub struct Preferences {
 }
 
 impl Preferences {
-    pub fn new(descriptor: &str) -> Result<Self> {
+    pub fn namespace(descriptor: &str) -> Result<Text<48>> {
         let mut name = Text::new("prefs-")?;
         for b in &digest(&[b"RAR activity preferences\0", descriptor.as_bytes()])[..20] {
             write!(&mut name, "{b:02x}").map_err(|_| Error::Bounds)?;
         }
-        Ok(Self {
+        Ok(name)
+    }
+    pub fn new(name: Text<48>) -> Self {
+        Self {
             name,
             changes: [(0, Pair::EMPTY); KEYS],
-        })
+        }
+    }
+    // All staged pairs share one fixed budget. Their owner is a live,
+    // generation-specific Editor reference private to one activity.
+    pub fn select(&mut self, name: Text<48>) {
+        self.name = name;
     }
     pub fn gc(&mut self, heap: &Heap) {
         for pair in &mut self.changes {

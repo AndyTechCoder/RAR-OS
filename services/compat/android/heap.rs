@@ -4,9 +4,10 @@
 use super::super::{
     Error, Result, Text,
     bridge::Fix,
-    dex::{self, File},
+    dex::File,
     view::{CONTROLS, Node, Role, Surface},
 };
+use super::navigation::Instance;
 
 const OBJECTS: usize = 80;
 #[derive(Clone, Copy)]
@@ -26,11 +27,29 @@ pub struct Notification {
     pub body: Text<192>,
     pub icon: i32,
 }
+/// An intent carries a local class reference or a result, never a
+/// capability or an object handle. Empty key means there is no extra.
+#[derive(Clone, Copy)]
+pub struct Intent {
+    pub target: Option<u16>,
+    pub key: Text<64>,
+    pub value: Text<384>,
+}
+impl Intent {
+    pub const EMPTY: Self = Self {
+        target: None,
+        key: Text::EMPTY,
+        value: Text::EMPTY,
+    };
+}
+
 #[derive(Clone, Copy)]
 pub enum Body {
     Empty,
     Pending,
     Activity,
+    Class(u16),
+    Intent(Intent),
     Text(Text<384>, bool),
     Editable(i32),
     View(Widget),
@@ -103,6 +122,14 @@ impl Heap {
         self.used += 1;
         self.peak = self.peak.max(self.used);
         Ok(reference)
+    }
+    pub fn class(&mut self, class_type: u16, component: u16) -> Result<i32> {
+        for object in &self.objects {
+            if matches!(&object.body,Body::Class(ty) if *ty==component) {
+                return Ok(object.handle);
+            }
+        }
+        self.alloc(class_type, Body::Class(component))
     }
     pub fn string(&mut self, ty: u16, value: Text<384>, literal: bool) -> Result<i32> {
         if literal {
@@ -278,17 +305,21 @@ impl Heap {
     pub fn collect(
         &mut self,
         d: &File<'_>,
-        activity: i32,
-        root: i32,
-        fields: &[i32; dex::FIELDS],
+        current: &Instance,
+        suspended: Option<&Instance>,
     ) -> Result<()> {
         let mut queue = [0; OBJECTS];
         let (mut len, mut read) = (0, 0);
-        self.mark(activity, &mut queue, &mut len)?;
-        self.mark(root, &mut queue, &mut len)?;
-        for (i, f) in d.fields().iter().enumerate() {
-            if d.ty(f.kind)?.starts_with('L') {
-                self.mark(fields[i], &mut queue, &mut len)?;
+        // Collection takes place only at the end of a callback. Both
+        // activities share these eighty slots and the same quota.
+        for screen in core::iter::once(current).chain(suspended) {
+            self.mark(screen.main, &mut queue, &mut len)?;
+            self.mark(screen.root, &mut queue, &mut len)?;
+            self.mark(screen.intent, &mut queue, &mut len)?;
+            for (i, f) in d.fields().iter().enumerate() {
+                if f.owner == screen.link.class && d.ty(f.kind)?.starts_with('L') {
+                    self.mark(screen.fields[i], &mut queue, &mut len)?;
+                }
             }
         }
         while read < len {

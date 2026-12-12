@@ -33,17 +33,61 @@ struct Link {
     target: Target,
 }
 
-pub struct Bindings {
-    pub home: u16,
+#[derive(Clone, Copy)]
+pub struct Component {
+    pub class: u16,
     pub init: u16,
     pub click: Option<u16>,
-    events: [Option<u16>; 8],
+    events: [Option<u16>; Life::ALL.len()],
+}
+impl Component {
+    pub fn event(&self, life: Life) -> Option<u16> {
+        self.events[life as usize]
+    }
+    fn declare(d: &File<'_>, descriptor: &str) -> Result<Self> {
+        let kind = d.find_type(descriptor).ok_or(Error::InvalidCode)?;
+        let class = d
+            .classes()
+            .iter()
+            .find(|c| c.kind == kind)
+            .ok_or(Error::InvalidCode)?;
+        check(class.public() && d.ty(class.parent)? == api::ACT)?;
+        let listens = match class.interfaces() {
+            [] => false,
+            [i] if d.ty(*i)? == api::CLICK => true,
+            _ => return Err(Error::InvalidCode),
+        };
+        let init = d
+            .find_method(kind, "<init>", "()V")
+            .ok_or(Error::InvalidCode)?;
+        check(d.method(init)?.public())?;
+        let click = d.find_method(kind, "onClick", "(Landroid/view/View;)V");
+        check(listens == click.is_some())?;
+        Ok(Self {
+            class: kind,
+            init,
+            click,
+            events: [None; Life::ALL.len()],
+        })
+    }
+}
+
+pub struct Bindings {
+    pub home: Component,
+    pub detail: Option<Component>,
     calls: [Option<Link>; METHODS],
     pub unsupported: Option<Unsupported>,
 }
 impl Bindings {
-    pub fn event(&self, life: Life) -> Option<u16> {
-        self.events[life as usize]
+    fn component(&mut self, owner: u16) -> Result<&mut Component> {
+        if owner == self.home.class {
+            Ok(&mut self.home)
+        } else {
+            self.detail
+                .as_mut()
+                .filter(|c| c.class == owner)
+                .ok_or(Error::InvalidCode)
+        }
     }
     pub fn resolve(&self, id: u16, kind: Kind) -> Result<Target> {
         let link = self
@@ -55,36 +99,25 @@ impl Bindings {
         Ok(link.target)
     }
     pub fn verify(d: &File<'_>, manifest: &Manifest, library: Option<&Image<'_>>) -> Result<Self> {
-        let [class] = d.classes() else {
-            return Err(Error::Unsupported);
-        };
-        let home = class.kind;
+        let home = Component::declare(d, manifest.descriptor.as_str())?;
+        let detail = manifest
+            .detail
+            .as_ref()
+            .map(|s| Component::declare(d, s.as_str()))
+            .transpose()?;
         check(
-            class.public()
-                && d.ty(home)? == manifest.descriptor.as_str()
-                && d.ty(class.parent)? == api::ACT,
+            d.classes().len() == 1 + usize::from(detail.is_some())
+                && detail.is_none_or(|c| c.class != home.class),
         )?;
-        let listens = match class.interfaces() {
-            [] => false,
-            [i] if d.ty(*i)? == api::CLICK => true,
-            _ => return Err(Error::InvalidCode),
-        };
         for id in 0..d.type_count() as u16 {
-            if id != home && !api::known(d.ty(id)?) {
+            if id != home.class && !detail.is_some_and(|c| c.class == id) && !api::known(d.ty(id)?)
+            {
                 return Err(Error::Unsupported);
             }
         }
-        let init = d
-            .find_method(home, "<init>", "()V")
-            .ok_or(Error::InvalidCode)?;
-        check(d.method(init)?.public())?;
-        let click = d.find_method(home, "onClick", "(Landroid/view/View;)V");
-        check(listens == click.is_some())?;
         let mut table = Self {
             home,
-            init,
-            click,
-            events: [None; 8],
+            detail,
             calls: [None; METHODS],
             unsupported: None,
         };
@@ -102,7 +135,7 @@ impl Bindings {
                     target: Target::Service(command),
                 }
             } else {
-                check(m.owner == home)?;
+                let component = table.component(m.owner)?;
                 if m.native() {
                     check(m.is_static() && m.private() && sig.as_str() == "(II)I")?;
                     let image = library.ok_or(Error::Unsupported)?;
@@ -117,16 +150,21 @@ impl Bindings {
                     if body.ins > 5 {
                         return Err(Error::Unsupported);
                     }
-                    if id == init {
+                    if id == component.init {
                         check(m.direct() && !m.is_static())?;
-                    } else if Some(id) == click {
+                    } else if Some(id) == component.click {
                         check(m.public() && !m.direct())?;
                     } else if let Some(event) = Life::resolve(name, sig.as_str()) {
                         check(!m.direct() && (m.protected() || m.public()))?;
                         if event == Life::Back {
-                            check(m.public())?;
+                            // The private detail uses the standard Back
+                            // action. Only the launcher may intercept it.
+                            check(m.public() && m.owner == home.class)?;
                         }
-                        check(table.events[event as usize].replace(id).is_none())?;
+                        if event == Life::Result {
+                            check(m.owner == home.class && detail.is_some())?;
+                        }
+                        check(component.events[event as usize].replace(id).is_none())?;
                     } else {
                         // No arbitrary overrides of the framework, including
                         // final classes and methods. Allow only private helpers.
@@ -157,7 +195,10 @@ impl Bindings {
             };
             table.calls[idx] = Some(link);
         }
-        check(table.event(Life::Create).is_some())?;
+        check(table.home.event(Life::Create).is_some())?;
+        if let Some(child) = table.detail {
+            check(child.event(Life::Create).is_some() && table.home.event(Life::Result).is_some())?;
+        }
         check(if library.is_some() {
             libraries == 1 && natives > 0
         } else {
@@ -170,11 +211,18 @@ impl Bindings {
             };
             let id = id as u16;
             let mut pc = 0;
-            let event = Life::ALL.into_iter().find(|&x| table.event(x) == Some(id));
+            let component = *table.component(m.owner)?;
+            let event = Life::ALL
+                .into_iter()
+                .find(|&x| component.event(x) == Some(id));
+            let is_caller = m.owner == home.class;
             let mut calls_super = false;
             while (pc as usize) < code.units() {
                 let step = instruction::decode(code, pc)?;
                 match step.op {
+                    Op::Class(_, ty) => {
+                        check(is_caller && detail.is_some_and(|c| c.class == ty))?;
+                    }
                     Op::New(_, ty) => {
                         let name = d.ty(ty)?;
                         if !api::allocatable(name) {
@@ -187,7 +235,16 @@ impl Bindings {
                     Op::Call(kind, mid, _) => {
                         let target = table.resolve(mid, kind)?;
                         match target {
-                            Target::Service(Api::Base) => check(id == init)?,
+                            Target::Service(Api::Base) => check(id == component.init)?,
+                            Target::Service(Api::Open | Api::LocalIntent) => {
+                                check(is_caller && detail.is_some())?
+                            }
+                            Target::Service(Api::GetIntent | Api::Intent | Api::SetResult) => {
+                                check(!is_caller)?
+                            }
+                            Target::Service(Api::GetExtra | Api::PutExtra) => {
+                                check(detail.is_some())?
+                            }
                             Target::Service(Api::Life(which)) => {
                                 check(
                                     event == Some(which)
@@ -196,12 +253,13 @@ impl Bindings {
                                 )?;
                                 calls_super = true;
                             }
-                            Target::Service(Api::Listener) => check(listens)?,
+                            Target::Service(Api::Listener) => check(component.click.is_some())?,
                             Target::Method(callee) => {
                                 check(
-                                    callee != init
-                                        && Some(callee) != click
-                                        && !table.events.contains(&Some(callee)),
+                                    d.method(callee)?.owner == component.class
+                                        && callee != component.init
+                                        && Some(callee) != component.click
+                                        && !component.events.contains(&Some(callee)),
                                 )?;
                             }
                             _ => (),

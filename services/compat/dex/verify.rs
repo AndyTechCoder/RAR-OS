@@ -265,6 +265,11 @@ impl State {
                     ),
                 );
             }
+            Op::Class(to, ty) => {
+                check(f.ty(ty)?.starts_with('L'))?;
+                let class = f.find_type("Ljava/lang/Class;").ok_or(Error::InvalidCode)?;
+                self.set(to, Slot::Ref(class));
+            }
             Op::New(to, ty) => {
                 check(f.ty(ty)?.starts_with('L'))?;
                 // Within a loop an earlier uninitialized value from this
