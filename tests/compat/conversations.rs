@@ -44,7 +44,7 @@ fn lab(work: impl FnOnce(&mut Shell<'_>) + Send + 'static) {
     let (sx, wr) = sync_channel(1);
     let (wx, sr) = sync_channel(1);
     let worker = thread::Builder::new()
-        .stack_size(6 << 20)
+        .stack_size(3 << 20)
         .spawn(move || {
             let mut page = [0; LIMIT];
             let mut link = Link::new(Endpoint { rx: wr, tx: wx }, &mut page, false);
@@ -59,7 +59,7 @@ fn lab(work: impl FnOnce(&mut Shell<'_>) + Send + 'static) {
         })
         .unwrap();
     let shell = thread::Builder::new()
-        .stack_size(6 << 20)
+        .stack_size(3 << 20)
         .spawn(move || {
             let mut page = [0; LIMIT];
             let link = Link::new(Endpoint { rx: sr, tx: sx }, &mut page, true);
@@ -399,4 +399,183 @@ fn worker_cannot_forge_open_epochs_or_commit_after_close() {
         assert_eq!(p.start(s, Rights::VIEW, 500, 2), Err(Error::Closed));
         assert!(p.exchanges() <= 512);
     }
+}
+
+#[test]
+fn stale_command_never_advances_to_another_principal() {
+    use super::contract::{
+        bridge::Opening,
+        protocol::{Channel, Command, Message},
+        storage::Files,
+    };
+    struct Wrong {
+        sent: u8,
+    }
+    impl Channel for Wrong {
+        fn send(&mut self, msg: &Message<'_>) -> Result<()> {
+            self.sent += 1;
+            assert!(!matches!(msg, Message::Close(_) | Message::Done(_)));
+            if matches!(msg, Message::View(..)) {
+                self.sent = 254;
+            }
+            Ok(())
+        }
+        fn receive(&mut self) -> Result<Message<'_>> {
+            Ok(match self.sent {
+                0 => Message::Start(Start {
+                    item: Item::Pages,
+                    cpu: Cpu::X64,
+                    preference: Preference::Automatic,
+                }),
+                1 => Message::Lease(Opening {
+                    invocation: 1,
+                    revision: 1,
+                    ceiling: Rights::VIEW,
+                    files: Files::EMPTY,
+                }),
+                254 => Message::Command(Command {
+                    invocation: 1,
+                    epoch: 2,
+                    action: Action::Resize,
+                }),
+                _ => Message::Ok,
+            })
+        }
+    }
+    thread::Builder::new()
+        .stack_size(3 << 20)
+        .spawn(|| {
+            let mut wire = Wrong { sent: 0 };
+            let mut storage = Buffers::EMPTY;
+            assert_eq!(agent::serve(&mut wire, &mut storage), Err(Error::Closed));
+            assert_eq!(wire.sent, 254);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn visibility_expiry_between_computation_and_the_frame_is_recoverable() {
+    use super::contract::{
+        protocol::{Channel, Message, Stats},
+        view::{Node, Surface},
+    };
+    use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    static CLOCK: AtomicU64 = AtomicU64::new(10);
+    struct Sim {
+        step: usize,
+        id: u64,
+        start: Start,
+        rev: u64,
+    }
+    impl Channel for Sim {
+        fn send(&mut self, m: &Message<'_>) -> Result<()> {
+            match m {
+                Message::Lease(lease) => {
+                    self.id = lease.invocation;
+                    self.rev = lease.revision;
+                }
+                Message::Command(cmd) => {
+                    assert_eq!((cmd.invocation, cmd.epoch), (self.id, 1));
+                    assert_eq!(
+                        cmd.action,
+                        if self.step == 2 {
+                            Action::Quiesce
+                        } else {
+                            Action::Finish
+                        }
+                    );
+                }
+                _ => (),
+            }
+            Ok(())
+        }
+        fn receive(&mut self) -> Result<Message<'_>> {
+            self.step += 1;
+            let choice = library::review(self.start).unwrap();
+            Ok(match self.step {
+                1 | 5 => Message::Open(choice.release, choice.route),
+                2 | 6 => {
+                    CLOCK.store(500, Relaxed);
+                    let mut surface = Surface::EMPTY;
+                    surface.title = Text::new("Title").unwrap();
+                    surface.invocation = self.id;
+                    surface.phase = Phase::Foreground;
+                    surface.epoch = 1;
+                    surface
+                        .add(Node {
+                            id: 42,
+                            ..Node::EMPTY
+                        })
+                        .unwrap();
+                    Message::View(
+                        surface,
+                        Stats {
+                            translated: 1,
+                            revision: self.rev,
+                            ..Stats::default()
+                        },
+                    )
+                }
+                3 | 7 => Message::Close(self.id),
+                4 | 8 => Message::Done(None),
+                _ => panic!(),
+            })
+        }
+    }
+    let start = Start {
+        item: Item::Card,
+        cpu: Cpu::Arm64,
+        preference: Preference::Automatic,
+    };
+    let catalog = Catalog::new(Memory::default(), broker(), 10).with_clock(|| CLOCK.load(Relaxed));
+    let mut p = Portal::new(
+        catalog,
+        Sim {
+            step: 0,
+            id: 0,
+            start,
+            rev: 0,
+        },
+    );
+    assert_eq!(
+        p.start(start, Rights::VIEW, 500, 1),
+        Ok(Delivery::Refused(Error::Revoked))
+    );
+    assert!(p.picture().is_err());
+    assert!(!p.failed());
+    assert_eq!(p.start(start, Rights::VIEW, 700, 1), Ok(Delivery::Visible));
+    assert!(p.picture().is_ok());
+    assert_eq!(p.act(Action::Finish), Ok(Delivery::Finished));
+}
+#[test]
+fn trusted_side_also_bounds_lifetime_writes() {
+    use super::catalog::Consent;
+    use super::contract::bridge::Bridge;
+    let mut gate = Catalog::new(Memory::default(), broker(), 10);
+    let choice = library::review(Start {
+        item: Item::Trail,
+        cpu: Cpu::Arm64,
+        preference: Preference::Direct,
+    })
+    .unwrap();
+    gate.approve(
+        choice,
+        Consent::Launch {
+            rights: choice.release.request,
+            until: 500,
+            uses: 1,
+        },
+    )
+    .unwrap();
+    let lease = gate.open(&choice.release, choice.route).unwrap();
+    for i in 1..=512 {
+        assert_eq!(gate.commit(lease.invocation, i, &lease.files), Ok(i + 1));
+    }
+    assert_eq!(
+        gate.commit(lease.invocation, 513, &lease.files),
+        Err(Error::Budget)
+    );
+    assert_eq!(gate.invocation(), None);
 }

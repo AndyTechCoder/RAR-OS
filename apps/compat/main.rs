@@ -3,67 +3,84 @@
 #![no_std]
 #![no_main]
 #![deny(unsafe_op_in_unsafe_fn)]
-#[path="../../core/desktop/memory.rs"]mod memory;
-#[path="../../sdk/adaptive/native.rs"]pub mod native;
-#[path="../../sdk/adaptive/mailport.rs"]pub mod mailport;
-#[allow(unused_attributes)]
-#[path="../../services/compat/lib.rs"] pub mod contract;
 mod agent;
+#[allow(unused_attributes)]
+#[path = "../../services/compat/lib.rs"]
+pub mod contract;
 mod installed;
-use contract::protocol::{Link,LIMIT};
-use native::{abi::*,call,exit};
+#[path = "../../sdk/adaptive/mailport.rs"]
+pub mod mailport;
+#[path = "../../core/desktop/memory.rs"]
+mod memory;
+#[path = "../../sdk/adaptive/native.rs"]
+pub mod native;
+use contract::protocol::{LIMIT, Link};
+use native::{abi::*, call, exit};
 
 #[panic_handler]
-fn panic(_: &core::panic::PanicInfo)->!{exit()}
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    exit()
+}
 
-static mut BUFFERS:agent::Buffers=agent::Buffers::EMPTY;
-static mut PACKET_DATA:[u8;LIMIT]=[0;LIMIT];
+static mut BUFFERS: agent::Buffers = agent::Buffers::EMPTY;
+static mut PACKET_DATA: [u8; LIMIT] = [0; LIMIT];
 
-fn probe(){
-    for op in [INPUT,OUTPUT,DISPLAY,MODE,LIVE,IDLE,DISK,LINK,WIRE]{
-        assert_eq!(call(op,if op==OUTPUT{65}else{0},0),DENIED);
+fn probe() {
+    for op in [INPUT, OUTPUT, DISPLAY, MODE, LIVE, IDLE, DISK, LINK, WIRE] {
+        assert_eq!(call(op, if op == OUTPUT { 65 } else { 0 }, 0), DENIED);
     }
-    for target in [1,2,3,4,5,u64::MAX]{
-        assert_eq!(call(SEND,target,1),DENIED);
-        assert_eq!(call(RECV,target,0),DENIED);
+    for target in [1, 2, 3, 4, 5, u64::MAX] {
+        assert_eq!(call(SEND, target, 1), DENIED);
+        assert_eq!(call(RECV, target, 0), DENIED);
     }
-    while call(PREEMPTIONS,0,0)==0{core::hint::spin_loop();}
-    loop{
-        match call(RECV,0,0){
-            RETRY=>native::park(25),
-            n=>{
-                let value=u32::try_from(n).unwrap();
+    while call(PREEMPTIONS, 0, 0) == 0 {
+        core::hint::spin_loop();
+    }
+    loop {
+        match call(RECV, 0, 0) {
+            RETRY => native::park(25),
+            n => {
+                let value = u32::try_from(n).unwrap();
                 assert!(mailport::empty());
-                assert_eq!(call(SEND,0,(value.rotate_left(4)^0x52415200).into()),0);
+                assert_eq!(call(SEND, 0, (value.rotate_left(4) ^ 0x52415200).into()), 0);
                 break;
             }
         }
     }
 }
-fn isolation()->!{
+fn isolation() -> ! {
     mailport::mark();
     // SAFETY: intentionally fault on an unmapped RAR data page. The
     // instruction has no Rust pointer or destination usable on success.
-    #[cfg(target_arch="aarch64")]
-    unsafe{core::arch::asm!("ldr xzr, [{addr}]",addr=in(reg)EXCHANGE);}
-    #[cfg(target_arch="x86_64")]
-    unsafe{core::arch::asm!("mov rax, [{}]",in(reg)EXCHANGE,out("rax")_);}
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        core::arch::asm!("ldr xzr, [{addr}]",addr=in(reg)EXCHANGE);
+    }
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        core::arch::asm!("mov rax, [{}]",in(reg)EXCHANGE,out("rax")_);
+    }
     exit()
 }
 #[unsafe(no_mangle)]
-#[unsafe(link_section=".entry")]
-pub extern "C" fn _start(id:u64)->!{
-    assert_eq!(id,4);
+#[unsafe(link_section = ".entry")]
+pub extern "C" fn _start(id: u64) -> ! {
+    assert_eq!(id, 4);
     probe();
     // SAFETY: single entry per boot. These are disjoint zeroed objects in
     // the worker's private RW/NX image. No second execution thread exists.
-    let (buffers,scratch)=unsafe{(&mut *core::ptr::addr_of_mut!(BUFFERS),&mut *core::ptr::addr_of_mut!(PACKET_DATA))};
-    let mut link=Link::new(mailport::Mailport::worker(),scratch,false);
-    loop{
-        match agent::serve(&mut link,buffers){
-            Ok(agent::Step::Complete)=>(),
-            Ok(agent::Step::Isolation)=>isolation(),
-            Err(_)=>exit()
+    let (buffers, scratch) = unsafe {
+        (
+            &mut *core::ptr::addr_of_mut!(BUFFERS),
+            &mut *core::ptr::addr_of_mut!(PACKET_DATA),
+        )
+    };
+    let mut link = Link::new(mailport::Mailport::worker(), scratch, false);
+    loop {
+        match agent::serve(&mut link, buffers) {
+            Ok(agent::Step::Complete) => (),
+            Ok(agent::Step::Isolation) => isolation(),
+            Err(_) => exit(),
         }
     }
 }

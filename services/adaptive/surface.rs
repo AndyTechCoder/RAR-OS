@@ -1,0 +1,427 @@
+//! Shared semantic geometry for the trusted optional window. Neither
+//! the control model nor application callbacks observe RAR colors.
+#![forbid(unsafe_code)]
+use super::{
+    contract::{
+        bridge::Route,
+        protocol::{Action, Command, Item},
+        types::{Error, Result},
+        view::{CONTROLS, Input, Node, Phase, Role, Surface},
+    },
+    services::{
+        editor::cluster_len,
+        font::Face,
+        theme::Style,
+        ui::{Preferences, Rect},
+    },
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hit {
+    Back,
+    Close,
+    Library,
+    Pause,
+    Body,
+    Control(Command),
+}
+#[derive(Clone, Copy)]
+pub struct Window {
+    pub screen: Rect,
+    pub frame: Rect,
+    pub header: Rect,
+    pub back: Rect,
+    pub close: Rect,
+    pub nav: Rect,
+    pub library: Rect,
+    pub pause: Rect,
+    pub content: Rect,
+    pub cover: Rect,
+    pub viewport: Rect,
+    pub item: Item,
+    pub style: Style,
+    pub route: Route,
+    pub wide: bool,
+}
+pub fn name(item: Item) -> &'static str {
+    match item {
+        Item::Trail | Item::Update => "Trail log",
+        Item::Pages | Item::Divide => "Reading list",
+        Item::Card => "Pocket card",
+        Item::Journal => "Field journal",
+        Item::Family => "Process log",
+        Item::Coast => "Coast",
+        _ => "Application",
+    }
+}
+impl Window {
+    pub fn new(
+        width: u16,
+        height: u16,
+        prefs: Preferences,
+        item: Item,
+        route: Route,
+    ) -> Result<Self> {
+        if !(256..=640).contains(&width) || !(384..=480).contains(&height) || route == Route::Native
+        {
+            return Err(Error::Bounds);
+        }
+        let style = Style::from(prefs);
+        let screen = Rect::new(0, 0, width.into(), height.into());
+        let wide = width >= 500;
+        let frame = if wide {
+            Rect::new(38, 42, screen.w - 76, screen.h - 120)
+        } else {
+            Rect::new(0, 0, screen.w, screen.h - 52)
+        };
+        let header = Rect { h: 54, ..frame };
+        let back = Rect::new(frame.x + 4, header.y + 3, 48, 48);
+        let close = Rect::new(frame.right() - 52, header.y + 3, 48, 48);
+        let nav = if wide {
+            Rect::new((screen.w - 310) / 2, screen.h - 64, 310, 52)
+        } else {
+            Rect::new(0, screen.h - 52, screen.w, 52)
+        };
+        let library = Rect { w: 100, ..nav };
+        let pause = Rect::new(nav.right() - 54, nav.y, 54, nav.h);
+        let gap = if wide {
+            22
+        } else if width < 300 {
+            14
+        } else {
+            18
+        };
+        let content = Rect::new(
+            frame.x + gap,
+            header.bottom() + 6,
+            frame.w - 2 * gap,
+            frame.h - header.h - gap - 6,
+        );
+        let mut viewport = content;
+        let mut cover = Rect::default();
+        if style.cover
+            && route == Route::Adapted
+            && matches!(item, Item::Trail | Item::Update | Item::Card)
+        {
+            if wide && screen.w >= 550 {
+                let w = (content.w * 41 / 100).min(content.w - 256);
+                cover = Rect { w, ..content };
+                viewport = Rect {
+                    x: cover.right() + 24,
+                    w: content.w - w - 24,
+                    ..content
+                };
+            } else if content.h >= 296 {
+                let h = (content.h - 222).clamp(64, 124);
+                cover = Rect { h, ..content };
+                viewport = Rect {
+                    y: cover.bottom() + 8,
+                    h: content.h - h - 8,
+                    ..content
+                };
+            }
+        }
+        Ok(Self {
+            screen,
+            frame,
+            header,
+            back,
+            close,
+            nav,
+            library,
+            pause,
+            content,
+            cover,
+            viewport,
+            item,
+            style,
+            route,
+            wide,
+        })
+    }
+    pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
+        for (r, action) in [
+            (self.close, Hit::Close),
+            (self.back, Hit::Back),
+            (self.library, Hit::Library),
+            (self.pause, Hit::Pause),
+            (self.viewport, Hit::Body),
+        ] {
+            if r.contains(x, y) {
+                return Some(action);
+            }
+        }
+        None
+    }
+    pub fn picture(&self) -> Rect {
+        let r = self.content;
+        let scale = (r.w / 128).min(r.h / 80).clamp(1, 4);
+        Rect::new(
+            r.x + (r.w - scale * 128) / 2,
+            r.y + (r.h - scale * 80) / 2,
+            128 * scale,
+            80 * scale,
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+    Group,
+    Heading,
+    Body,
+    Value,
+    Hint,
+    Edit,
+    Button,
+    Progress,
+}
+#[derive(Clone, Copy)]
+pub struct Cell {
+    pub index: usize,
+    pub area: Rect,
+    pub face: Face,
+    pub kind: Detail,
+    pub available: bool,
+}
+impl Cell {
+    const EMPTY: Self = Self {
+        index: 0,
+        area: Rect::new(0, 0, 0, 0),
+        face: Face::regular(12),
+        kind: Detail::Group,
+        available: false,
+    };
+}
+/// Word wrap without splitting the editor's supported clusters. One
+/// overwide cluster still consumes input so narrow columns always progress.
+pub fn wrapped(mut text: &str, face: Face, space: i32) -> impl Iterator<Item = &str> {
+    core::iter::from_fn(move || {
+        if text.is_empty() {
+            return None;
+        }
+        let mut end = 0;
+        let mut width = 0;
+        let mut last = None;
+        while let Some(ch) = text[end..].chars().next() {
+            let bytes = cluster_len(&text[end..]);
+            if ch == '\n' {
+                let line = &text[..end];
+                text = &text[end + bytes..];
+                return Some(line);
+            }
+            if ch == ' ' && end > 0 {
+                last = Some((end, end + bytes));
+            }
+            if width + face.advance(ch) > space && end > 0 {
+                let (len, next) = last.unwrap_or((end, end));
+                let line = &text[..len];
+                text = &text[next..];
+                return Some(line);
+            }
+            width += face.advance(ch);
+            end += bytes;
+        }
+        Some(core::mem::take(&mut text))
+    })
+}
+pub struct Layout<'a> {
+    pub surface: &'a Surface,
+    pub window: Window,
+    cells: [Cell; CONTROLS],
+    count: usize,
+    pub scroll: i32,
+    pub max_scroll: i32,
+}
+impl<'a> Layout<'a> {
+    pub fn new(window: Window, surface: &'a Surface, scroll: i32, reveal: bool) -> Result<Self> {
+        surface.validate()?;
+        if surface.phase != Phase::Foreground {
+            return Err(Error::Denied);
+        }
+        let mut layout = Self {
+            window,
+            surface,
+            cells: [Cell::EMPTY; CONTROLS],
+            count: 0,
+            scroll: 0,
+            max_scroll: 0,
+        };
+        let r = window.viewport;
+        let mut height = layout.place(0, r.x, r.y, r.w, true)?;
+        // Reserve the thumb only for scrollable content. Reflow after
+        // narrowing so even a wrapped row stays inside the viewport.
+        if height > r.h {
+            layout.count = 0;
+            height = layout.place(0, r.x, r.y, r.w - 9, true)?;
+        }
+        layout.max_scroll = (height - r.h).max(0);
+        let mut offset = scroll.clamp(0, layout.max_scroll);
+        if reveal && let Some(focus) = layout.find(surface.focus) {
+            let a = focus.area;
+            if a.y - offset < r.y {
+                offset = a.y - r.y;
+            }
+            if a.bottom() - offset > r.bottom() {
+                offset = a.bottom() - r.bottom();
+            }
+        }
+        layout.scroll = offset.clamp(0, layout.max_scroll);
+        let center = if window.route == Route::Adapted {
+            (r.h - height).max(0) / 2
+        } else {
+            0
+        };
+        for cell in &mut layout.cells[..layout.count] {
+            cell.area.y += center - layout.scroll;
+        }
+        Ok(layout)
+    }
+    pub fn cells(&self) -> &[Cell] {
+        &self.cells[..self.count]
+    }
+    pub fn node(&self, c: Cell) -> &'a Node {
+        &self.surface.nodes()[c.index]
+    }
+    pub fn find(&self, id: u32) -> Option<Cell> {
+        self.cells()
+            .iter()
+            .copied()
+            .find(|c| self.node(*c).id == id)
+    }
+    fn look(&self, node: &Node) -> (Detail, Face, i32) {
+        let st = self.window.style;
+        let direct = self.window.route.original();
+        let regular = Face::regular(node.size.clamp(10, 32) as u8);
+        let mut kind = match node.role {
+            Role::Column | Role::Row => Detail::Group,
+            Role::Edit => Detail::Edit,
+            Role::Button => Detail::Button,
+            Role::Progress => Detail::Progress,
+            Role::Label if node.size >= 26 => Detail::Value,
+            Role::Label if self.cells().iter().all(|v| v.kind == Detail::Group) => Detail::Heading,
+            Role::Label if self.cells().iter().any(|v| v.kind == Detail::Button) => Detail::Hint,
+            _ => Detail::Body,
+        };
+        if node.clickable && node.role == Role::Label {
+            kind = Detail::Button;
+        }
+        let (face, min) = match kind {
+            Detail::Heading => (st.heading, 36),
+            Detail::Edit => (st.body, 52),
+            Detail::Button => (st.heading, 50),
+            Detail::Value => (Face::strong(32), 58),
+            Detail::Hint => (st.meta, 28),
+            Detail::Progress => (st.body, 24),
+            _ => (st.body, 30),
+        };
+        let face = if direct && kind != Detail::Button {
+            regular
+        } else {
+            face
+        };
+        let minimum = if node.interactive() { min.max(44) } else { min };
+        (kind, face, minimum.max(face.line() + 8))
+    }
+    fn place(&mut self, index: usize, x: i32, y: i32, width: i32, parent: bool) -> Result<i32> {
+        let n = self.surface.nodes().get(index).ok_or(Error::State)?;
+        if !n.visible {
+            return Ok(0);
+        }
+        let (kind, face, mut h) = self.look(n);
+        if matches!(n.role, Role::Label | Role::Button) {
+            let space = if kind == Detail::Button {
+                width - 16
+            } else {
+                width
+            };
+            let lines = wrapped(n.text.as_str(), face, space).count() as i32;
+            h = h.max(lines * face.line() + if kind == Detail::Button { 16 } else { 8 });
+        }
+        let enabled = parent && n.enabled;
+        let own = self.count;
+        if own == CONTROLS || width < 1 {
+            return Err(Error::Bounds);
+        }
+        self.cells[own] = Cell {
+            index,
+            area: Rect::new(x, y, width, h),
+            face,
+            kind,
+            available: enabled,
+        };
+        self.count += 1;
+        if n.group() {
+            let mut children = [0; CONTROLS];
+            let mut count = 0;
+            for (i, child) in self.surface.nodes().iter().enumerate() {
+                if child.visible && child.parent == n.id {
+                    if i <= index {
+                        return Err(Error::InvalidCode);
+                    }
+                    children[count] = i;
+                    count += 1;
+                }
+            }
+            let gap = if self.window.route.original() {
+                5
+            } else {
+                self.window.style.gap
+            };
+            let columns = if n.role == Role::Row {
+                count
+                    .min(((width + gap) / (44 + gap)).max(1) as usize)
+                    .max(1)
+            } else {
+                1
+            };
+            let mut top = y;
+            for row in children[..count].chunks(columns) {
+                let mut row_height = 0;
+                let n = row.len() as i32;
+                let step = (width + gap) / n;
+                for (i, &child) in row.iter().enumerate() {
+                    let left = x + i as i32 * step;
+                    let w = if i + 1 == row.len() {
+                        x + width - left
+                    } else {
+                        step - gap
+                    };
+                    row_height = row_height.max(self.place(child, left, top, w, enabled)?);
+                }
+                top += row_height + gap;
+            }
+            h = (top - y - gap).max(if n.interactive() { 44 } else { 0 });
+            self.cells[own].area.h = h;
+        }
+        Ok(h)
+    }
+    pub fn command(&self, input: Input) -> Command {
+        Command {
+            invocation: self.surface.invocation,
+            epoch: self.surface.epoch,
+            action: Action::Event(input),
+        }
+    }
+    pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
+        let hit = self.window.hit(x, y)?;
+        if hit != Hit::Body {
+            return Some(hit);
+        }
+        for &cell in self.cells().iter().rev() {
+            let n = self.node(cell);
+            if cell.area.contains(x, y) && n.interactive() {
+                if !cell.available {
+                    return None;
+                }
+                let input = if n.role == Role::Edit {
+                    Input::Focus(n.id)
+                } else {
+                    Input::Activate(n.id)
+                };
+                return Some(Hit::Control(self.command(input)));
+            }
+        }
+        None
+    }
+}

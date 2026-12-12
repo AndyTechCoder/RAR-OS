@@ -162,7 +162,9 @@ binds CPU, and the statement binds the same immutable executable to the
 publisher, version, rights and name. A committed version may reopen only
 with the same source measurement and rights. Refuse a lower version.
 The store compares the prior complete record digest on every publication.
-A known precommit failure preserves authorization of the prior invocation.
+A known precommit failure leaves the prior durable record intact. During
+a live upgrade the shell first retires the old execution context. If the
+upgrade fails it revokes that invocation and requires a fresh launch.
 After an ambiguous result stop, lock and require a fresh authenticated
 mount. An externally rolled back disk needs a hardware counter in a
 future profile. Neither this format nor its public lab key provides one.
@@ -202,5 +204,29 @@ eight native calls and 4 MiB of native memory traffic. The invocation
 ceilings are 65536 dispatches, 512 calls and 128 MiB. Reserve three times
 the image and stack span for initialization, copies and disposal. Up to
 two durable writes per callback or Linux pump and 512 per invocation.
+The shell also caps a single exchange at two writes across all worker
+pumps, including startup or an entire input action.
 An exhausted budget disposes the session and never repeats an effect.
 The signed jniloop, commitloop and afterpause samples exercise this policy.
+
+## Presentation contract
+
+System chrome belongs to the trusted shell. A signed item's display name,
+icon and delivery route come from the selected catalog entry. App labels,
+input, output and artwork are confined to its content area. The presentation
+client can substitute another style without changing a plan, app, storage
+record or service. Both routes expose the same semantic controls. A direct
+surface uses the original grouping, text sizes, edit and button geometry,
+including progress indicators. The adapted painter uses the native theme,
+type roles, spacing, focus indicator and optional catalog art. Rendering
+and hit testing consume one checked layout with parent visibility, scrolling
+and clipping. No hit test is authorized without the displayed invocation
+and epoch. Content replacement, focus transitions, resize and successful
+events retire the old input coordinates.
+
+The Linux text route displays bounded output as inert text, never a native
+command or control sequence. Keep the two streams separate. Use integer
+sampling for the 128 by 80 framebuffer. Preserve the original picture,
+discard the high X byte and clip all writes to the window. The shell
+can revoke focus or close the app independently of its content. Exiting
+the optional profile leaves no framebuffer or service access in the worker.

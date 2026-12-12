@@ -72,6 +72,7 @@ impl<C: Channel> Agent<'_, C> {
             Message::Rejected(e) => Err(e),
             other => Ok(reply(other).ok_or(Error::State)?),
         };
+        link.forget();
         self.failed.set(false);
         result
     }
@@ -80,12 +81,9 @@ impl<C: Channel> Agent<'_, C> {
     }
     fn next(&self, message: &Message<'_>, id: u64, epoch: u64) -> Result<Action> {
         let command = self.request(message, |reply| match reply {
-            Message::Command(cmd) => Some(cmd),
+            Message::Command(cmd) if cmd.invocation == id && cmd.epoch == epoch => Some(cmd),
             _ => None,
         })?;
-        if command.invocation != id || command.epoch != epoch {
-            return Err(Error::Stale);
-        }
         Ok(command.action)
     }
 }
@@ -304,6 +302,7 @@ pub fn serve<C: Channel>(link: &mut C, buffers: &mut Buffers) -> Result<Step> {
         Message::Isolation => return Ok(Step::Isolation),
         _ => return Err(Error::State),
     };
+    link.forget();
     let agent = Agent {
         channel: RefCell::new(link),
         failed: Cell::new(false),

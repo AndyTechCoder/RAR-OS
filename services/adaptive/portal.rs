@@ -325,6 +325,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
     fn drive(&mut self, request: Message<'_>, expected: Expect) -> Result<Delivery> {
         self.picture.clear();
         let outcome = self.exchange(&request, expected);
+        self.channel.forget();
         match outcome {
             Ok(Delivery::Finished) => self.clear(expected == Expect::Quiesce),
             Ok(Delivery::Refused(_)) => self.clear(false),
@@ -437,7 +438,12 @@ impl<S: Store, C: Channel> Portal<S, C> {
                 Message::Hidden(owner, epoch, phase)
                     if owner == id && epoch == next && expected == Expect::Hidden(phase) =>
                 {
-                    self.gate.check(id, Rights::VIEW)?;
+                    let display = self.gate.check(id, Rights::VIEW);
+                    if expired(display, &self.gate)? {
+                        fatal = Some(Error::Revoked);
+                        self.channel.send(&discard(id, next))?;
+                        continue;
+                    }
                     self.epoch = next;
                     self.phase = phase;
                     return Ok(Delivery::Hidden(phase));
@@ -451,7 +457,12 @@ impl<S: Store, C: Channel> Portal<S, C> {
                 {
                     s.validate()?;
                     check_stats(stats, self.revision, choice.route)?;
-                    self.gate.can_display(id, choice.route)?;
+                    let display = self.gate.can_display(id, choice.route);
+                    if expired(display, &self.gate)? {
+                        fatal = Some(Error::Revoked);
+                        self.channel.send(&discard(id, next))?;
+                        continue;
+                    }
                     self.picture.controls = s;
                     self.picture.stats = stats;
                     self.phase = Phase::Foreground;
@@ -465,7 +476,12 @@ impl<S: Store, C: Channel> Portal<S, C> {
                         && choice.release.origin == Origin::Linux =>
                 {
                     check_stats(stats, self.revision, choice.route)?;
-                    self.gate.can_display(id, choice.route)?;
+                    let display = self.gate.can_display(id, choice.route);
+                    if expired(display, &self.gate)? {
+                        fatal = Some(Error::Revoked);
+                        self.channel.send(&discard(id, next))?;
+                        continue;
+                    }
                     self.picture.terminal(c, stats)?;
                     self.phase = Phase::Foreground;
                     self.epoch = next;
@@ -484,4 +500,21 @@ fn check_stats(stats: Stats, revision: u64, route: Route) -> Result<()> {
         return Err(Error::Stale);
     }
     Ok(())
+}
+
+// Validation of origin, epoch and revision has already succeeded. A genuine
+// lease can expire in flight. Discard that frame and release the waiting
+// worker without treating it as a protocol fault or resending any input.
+fn expired<S: Store>(result: Result<()>, gate: &Catalog<S>) -> Result<bool> {
+    match result {
+        Err(Error::Stale) if gate.invocation().is_none() => Ok(true),
+        other => other.map(|_| false),
+    }
+}
+fn discard(id: u64, epoch: u64) -> Message<'static> {
+    Message::Command(Command {
+        invocation: id,
+        epoch,
+        action: Action::Quiesce,
+    })
 }

@@ -1,0 +1,152 @@
+//! Offline rendering of real app state. Synthetic permissions are isolated
+//! to this host-only view inspection program. Guest proof uses the M7 broker.
+#[allow(unused_attributes)]
+#[path = "../../services/compat/lib.rs"]
+pub mod contract;
+pub use contract::{Error, Result, Rights, bridge, storage};
+#[path = "../../services/adaptive/appview.rs"]
+pub mod appview;
+#[path = "host.rs"]
+pub mod host;
+#[path = "../../apps/compat/installed.rs"]
+pub mod installed;
+#[allow(dead_code, unused_attributes)]
+#[path = "../../services/adaptive/lib.rs"]
+pub mod services;
+#[path = "../../services/adaptive/surface.rs"]
+pub mod surface;
+use appview::Content;
+use contract::{
+    Cpu, Text, android,
+    bridge::{Preference, Route},
+    linux,
+    protocol::{Item, Start, State},
+    signature::Publisher,
+    view::Input,
+};
+use services::{
+    font::Cache,
+    ui::{Preferences, Theme},
+};
+use std::{cell::Cell, io::Write};
+use surface::{Layout, Window};
+
+fn paint(w: Window, content: Content<'_>) {
+    let mut pixels = vec![0; (w.screen.w * w.screen.h) as usize];
+    assert!(appview::draw(
+        w,
+        content,
+        &mut pixels,
+        &mut Cache::new(),
+        w.screen
+    ));
+    let mut output = std::io::BufWriter::new(std::io::stdout().lock());
+    write!(output, "P6\n{} {}\n255\n", w.screen.w, w.screen.h).unwrap();
+    for p in pixels {
+        output.write_all(&p.to_be_bytes()[1..]).unwrap();
+    }
+    output.flush().unwrap();
+}
+fn window(width: u16, theme: Theme, item: Item, route: Route) -> Window {
+    Window::new(
+        width,
+        480,
+        Preferences {
+            theme,
+            ..Preferences::STANDARD
+        },
+        item,
+        route,
+    )
+    .unwrap()
+}
+fn main() {
+    let rights = Cell::new(Rights::ALL);
+    let pin = installed::pin().unwrap();
+    let mut buf = [0; 16384];
+    let mut side = [0; 1024];
+    let mut space = vec![0; 163840];
+    let mut cache = android::Plan::EMPTY;
+    let mut dex = [0; 16384];
+    let mut library = [0; 16384];
+    for (item, preference) in [
+        (Item::Trail, Preference::Automatic),
+        (Item::Trail, Preference::Direct),
+        (Item::Pages, Preference::Automatic),
+        (Item::Card, Preference::Automatic),
+        (Item::Journal, Preference::Automatic),
+        (Item::Coast, Preference::Automatic),
+    ] {
+        let start = Start {
+            cpu: Cpu::Arm64,
+            preference,
+            item,
+        };
+        let data = installed::fetch(start, &mut buf, &mut side).unwrap();
+        let mut host = host::Host::new(&rights);
+        if let Some(sig) = data.signature {
+            let mut leaf = [0; 1024];
+            let key = Publisher::open(installed::leaf(&mut leaf).unwrap(), &pin).unwrap();
+            let program = linux::Program::admit(data.original, sig, &key).unwrap();
+            let mut p = program
+                .start(preference, &mut host, &mut space, None, linux::Limits::MAX)
+                .unwrap();
+            for (i, (width, theme)) in [(320, Theme::Paper), (640, Theme::Ink)]
+                .into_iter()
+                .enumerate()
+            {
+                if i == 1 {
+                    p.input(if item == Item::Journal {
+                        b"Clear skies\n"
+                    } else {
+                        b"n"
+                    })
+                    .unwrap();
+                }
+                while p.pump(131072).unwrap() == linux::Status::Running {}
+                let tty = p.terminal();
+                let body = if let Some(bytes) = tty.screen() {
+                    Content::Bitmap(bytes)
+                } else {
+                    Content::Console {
+                        state: State::Input,
+                        stdout: tty.stdout(),
+                        stderr: tty.stderr(),
+                        draft: "Daybreak",
+                    }
+                };
+                paint(window(width, theme, item, p.route()), body);
+            }
+        } else {
+            let app =
+                android::Program::admit(data.original, &pin, start.cpu, &mut dex, &mut library)
+                    .unwrap();
+            let mut a = app
+                .start(
+                    preference,
+                    &mut host,
+                    &mut space,
+                    &mut cache,
+                    android::Limits::MAX,
+                )
+                .unwrap();
+            if item == Item::Card {
+                a.deliver(a.view().event(Input::Replace(
+                    a.view().focus,
+                    Text::new("Meet at the café").unwrap(),
+                )))
+                .unwrap();
+            } else {
+                for _ in 0..if item == Item::Pages { 7 } else { 1 } {
+                    a.deliver(a.view().event(Input::Activate(a.view().focus)))
+                        .unwrap();
+                }
+            }
+            for (width, theme) in [(320, Theme::Paper), (640, Theme::Ink)] {
+                let w = window(width, theme, item, a.route());
+                let layout = Layout::new(w, a.view(), 0, true).unwrap();
+                paint(w, Content::Controls(&layout));
+            }
+        }
+    }
+}

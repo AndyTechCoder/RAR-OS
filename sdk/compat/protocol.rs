@@ -118,6 +118,8 @@ pub enum Message<'a> {
 pub trait Channel {
     fn send(&mut self, message: &Message<'_>) -> Result<()>;
     fn receive(&mut self) -> Result<Message<'_>>;
+    /// Release any private storage backing the last received message.
+    fn forget(&mut self) {}
 }
 
 const ITEMS: &[Item] = &[
@@ -688,6 +690,7 @@ pub struct Link<'a, P> {
     scratch: &'a mut [u8; LIMIT],
     turn: u64,
     sending: bool,
+    used: usize,
 }
 impl<'a, P: Port> Link<'a, P> {
     pub fn new(port: P, scratch: &'a mut [u8; LIMIT], shell: bool) -> Self {
@@ -696,9 +699,11 @@ impl<'a, P: Port> Link<'a, P> {
             scratch,
             turn: 1,
             sending: shell,
+            used: 0,
         }
     }
     fn next(&mut self, send: bool) -> Result<u64> {
+        self.forget();
         let n = core::mem::take(&mut self.turn);
         if n == 0 || self.sending != send {
             return Err(Error::Closed);
@@ -719,17 +724,27 @@ impl<P> Drop for Link<'_, P> {
 impl<P: Port> Channel for Link<'_, P> {
     fn send(&mut self, message: &Message<'_>) -> Result<()> {
         let turn = self.next(true)?;
-        let n = encode(turn, message, self.scratch)?;
-        self.port.put(&self.scratch[..n])?;
+        let result = encode(turn, message, self.scratch);
+        self.used = result.unwrap_or(LIMIT);
+        let sent = result.and_then(|n| self.port.put(&self.scratch[..n]));
+        self.forget();
+        sent?;
         self.turn = turn.checked_add(1).ok_or(Error::Budget)?;
         Ok(())
     }
     fn receive(&mut self) -> Result<Message<'_>> {
         let turn = self.next(false)?;
+        self.used = LIMIT;
         let n = self.port.get(self.scratch)?;
+        self.used = n.min(LIMIT);
         let data = self.scratch.get(..n).ok_or(Error::Bounds)?;
         let message = decode(data, turn)?;
         self.turn = turn.checked_add(1).ok_or(Error::Budget)?;
         Ok(message)
+    }
+    fn forget(&mut self) {
+        let used = core::mem::take(&mut self.used);
+        self.scratch[..used].fill(0);
+        core::hint::black_box(&self.scratch[..used]);
     }
 }

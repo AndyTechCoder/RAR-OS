@@ -210,6 +210,7 @@ struct Active {
     until: u64,
     revision: u64,
     tickets: [Option<Ticket>; 5],
+    writes: u16,
 }
 const MOBILE: [(Rights, Scope); 3] = [
     (Rights::COARSE, Scope::Approximate),
@@ -452,6 +453,9 @@ impl<S: Store> Catalog<S> {
         };
         // Revalidate at use. Cancellation, writes and permission changes
         // can intervene between proposal and authenticated worker open.
+        // A slow authenticated read or decode may outlast the proposal.
+        // Re-sample before returning a snapshot or starting an install.
+        self.ready()?;
         let (prior, rights, until) = match consent {
             Consent::Launch { rights, until, .. } => {
                 if self.live.is_some() || self.now >= until {
@@ -548,7 +552,12 @@ impl<S: Store> Catalog<S> {
             until,
             revision,
             tickets,
+            writes: 0,
         });
+        self.ready()?;
+        if self.invocation() != Some(counter) {
+            return Err(Error::Revoked);
+        }
         if !ceiling.allows(Rights::DOCUMENT) {
             files.clear();
         }
@@ -601,6 +610,11 @@ impl<S: Store> Bridge for Catalog<S> {
         if before != app.revision {
             return Err(Error::Stale);
         }
+        if app.writes >= 512 {
+            self.close(id);
+            return Err(Error::Budget);
+        }
+        self.live.as_mut().ok_or(Error::Stale)?.writes += 1;
         let next = before.checked_add(1).ok_or(Error::Budget)?;
         let saved = save(
             &mut self.store,

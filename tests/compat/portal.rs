@@ -493,6 +493,34 @@ mod tests {
     }
 
     #[test]
+    fn consent_must_cover_the_authenticated_read() {
+        use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+        static CLOCK: AtomicU64 = AtomicU64::new(10);
+        struct Slow(Memory);
+        impl Store for Slow {
+            fn record(&self, key: &Digest) -> Result<Option<&[u8]>> {
+                CLOCK.store(500, Relaxed);
+                self.0.record(key)
+            }
+            fn publish(&mut self, _: &Digest, _: Option<Digest>, _: &[u8]) -> Result<()> {
+                panic!("write after expiry");
+            }
+        }
+        for populated in [true, false] {
+            CLOCK.store(10, Relaxed);
+            let choice = sample();
+            let mut first = Catalog::new(Memory::default(), broker(), 10);
+            if populated {
+                open(&mut first, choice).unwrap();
+            }
+            let mut gate = Catalog::new(Slow(first.into_store()), broker(), 10)
+                .with_clock(|| CLOCK.load(Relaxed));
+            assert_eq!(open(&mut gate, choice).err(), Some(Error::Stale));
+            assert_eq!(gate.invocation(), None);
+        }
+    }
+
+    #[test]
     fn expiry_during_a_durable_write_suppresses_the_receipt_without_replay() {
         use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
         static CLOCK: AtomicU64 = AtomicU64::new(10);
