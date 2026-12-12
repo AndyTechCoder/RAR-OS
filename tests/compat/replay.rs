@@ -12,7 +12,6 @@ use crate::{
         connector,
         font::Cache,
         keyboard::{self, Keys, Return},
-        scanout,
         tree::Tree,
         ui::Action,
         workspace::Workspace,
@@ -53,7 +52,10 @@ impl Draws {
         self.pixels += area;
         frame.fill(u32::MAX);
         ui.paint(frame, font).unwrap();
-        if let Some(at) = retained.pixels()[..len]
+        let d = ui.workspace.seat.active();
+        let physical = usize::from(d.width) * usize::from(d.height);
+        assert!(!frame[..physical].contains(&u32::MAX));
+        if let Some(at) = retained.pixels()[..physical]
             .iter()
             .zip(frame.iter())
             .position(|(a, b)| a != b)
@@ -111,18 +113,10 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                 let (input, info) = lines.next().unwrap().split_once(' ').unwrap();
                 let (label, byte_index) = info.split_once(' ').unwrap();
                 if label != "-" {
-                    let screen = ui.screen();
                     let d = ui.workspace.seat.active();
                     let mut pixels = format!("P6\n{} {}\n255\n", d.width, d.height).into_bytes();
                     let len = usize::from(d.width) * usize::from(d.height);
-                    let mut physical = vec![u32::MAX; len];
-                    if d.scale == 100 {
-                        physical.copy_from_slice(&frame[..len]);
-                    } else {
-                        assert!(scanout::scaled(d, &frame, screen, |i, p| physical[i] = p));
-                    }
-                    assert!(!physical.contains(&u32::MAX));
-                    for pixel in physical {
+                    for pixel in &frame[..len] {
                         pixels.extend_from_slice(&pixel.to_be_bytes()[1..]);
                     }
                     println!("RASTER {pass} {label} {}", hex(digest(&[&pixels])));
@@ -352,14 +346,15 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                 .switch(crate::services::ui::App::Notes)
                 .unwrap();
             let screen = ui.screen();
-            assert!(crate::services::render::render(
+            assert!(crate::services::render::physical(
                 ui.workspace,
                 &mut frame,
                 &mut font,
                 screen
             ));
-            let mut pixels = format!("P6\n{} {}\n255\n", screen.w, screen.h).into_bytes();
-            for pixel in frame.iter().take((screen.w * screen.h) as usize) {
+            let d = ui.workspace.seat.active();
+            let mut pixels = format!("P6\n{} {}\n255\n", d.width, d.height).into_bytes();
+            for pixel in &frame[..usize::from(d.width) * usize::from(d.height)] {
                 pixels.extend_from_slice(&pixel.to_be_bytes()[1..]);
             }
             println!("RASTER {pass} native {}", hex(digest(&[&pixels])));

@@ -105,19 +105,18 @@ fn activate(w:&mut Workspace<'_>,action:Action,now:u64,point:Option<(i32,i32)>)-
 
 pub fn contact(w:&mut Workspace<'_>,event:Contact,now:u64)->Result<Dispatch,Failure>{
     let old=w.cursor;
-    let up=w.contact(event)?;
+    let logical=w.contact(event)?;
     let slot=if event.device==POINTER{10}else{usize::from(event.slot)};
     match event.phase{
         Phase::Cancel=>w.captured[slot]=None,
         Phase::Down=>{
-            let d=w.seat.active();
-            let scale=100u32;
-            let tx=|v:u16|(u32::from(v)*scale/u32::from(d.scale))as i32;
-            w.captured[slot]=Scene::new(w).hit(tx(event.position.x),tx(event.position.y));
+            // Seat clips the last fractional row/column to the logical
+            // edge. Use exactly the same result on down and up.
+            w.captured[slot]=logical.and_then(|p|Scene::new(w).hit(i32::from(p.x),i32::from(p.y)));
         }
         Phase::Up=>{
             let prior=w.captured[slot].take();
-            if let Some(pos)=up{
+            if let Some(pos)=logical{
                 let (x,y)=(i32::from(pos.x),i32::from(pos.y));
                 if let Some(action)=Scene::new(w).hit(x,y) && prior==Some(action){
                     return activate(w,action,now,Some((x,y)));
@@ -616,6 +615,18 @@ mod tests{
         key(&mut w,2,Key::Enter,4).unwrap();
         assert_eq!(w.title(),"Title");
     }
+    #[test]
+    fn last_partial_column_receives_both_sides_of_a_tap(){
+        let (mut docs,mut buf)=([0;4096],[0;4096]);
+        let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+        order(&mut w,Event::Scale(110),1).unwrap();
+        let g=Scene::new(&w).g;
+        assert_eq!(g.screen.w,290);
+        assert_eq!(Scene::new(&w).hit(289,g.nav.center().1),Some(Action::Switch(App::Settings)));
+        order(&mut w,Event::Touch(319,453),2).unwrap();
+        assert_eq!(w.app(),App::Settings);
+    }
+
     #[test]
     fn drags_do_not_activate_another_target(){
         let (mut docs,mut buf)=([0;4096],[0;4096]);

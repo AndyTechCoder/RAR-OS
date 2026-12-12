@@ -10,6 +10,11 @@ impl Face {
     pub const fn regular(px:u8)->Self{assert!(px>=9&&px<=32);Self{size:px,heavy:false}}
     pub const fn strong(px:u8)->Self{assert!(px>=9&&px<=32);Self{size:px,heavy:true}}
     pub fn height(self)->i32{i32::from(self.size)}
+    /// Raster-only size. Wrapping and advances always use the original face.
+    pub(super) fn at_density(self,scale:i32)->Self{
+        debug_assert!(matches!(scale,100|110|125));
+        Self{size:((self.height()*scale+50)/100).min(40)as u8,..self}
+    }
     pub fn line(self)->i32{self.height()+self.height()/3+3}
     pub fn advance(self,c:char)->i32{
         if extending(c)||c=='\u{200d}'||c=='\r'||c=='\n'{return 0;}
@@ -326,9 +331,11 @@ mod tests{
         let mut cache=Cache::new();
         for n in (33..127).chain(160..560).chain(880..1120).chain([0x1f680,0x9eca,0x10ffff]){
             let c=char::from_u32(n).unwrap();
-            let g=cache.glyph(Face::strong(32),c,' ');
-            if !c.is_whitespace(){assert!(g.width>0&&g.height>0,"{c}");}
-            assert!(g.height<=EDGE&&g.width<=EDGE);
+            for scale in [100,110,125]{
+                let g=cache.glyph(Face::strong(32).at_density(scale),c,' ');
+                if !c.is_whitespace(){assert!(g.width>0&&g.height>0,"{c}");}
+                assert!(g.height<=EDGE&&g.width<=EDGE);
+            }
         }
         let face=Face::regular(14);
         assert!(face.measure("iiii")<face.measure("wide"));

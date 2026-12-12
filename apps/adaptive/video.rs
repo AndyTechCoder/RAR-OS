@@ -39,24 +39,14 @@ fn paint(w:&Workspace<'_>,buffer:&mut [u32],cache:&mut Cache,dirty:Rect)->u64 {
     let d=w.seat.active();
     assert_eq!(d.height,480);
     assert!(matches!(d.width,320|640));
-    assert!(render::render(w,buffer,cache,dirty));
+    assert!(render::physical(w,buffer,cache,dirty));
     scan(d,buffer,dirty);
     ticks()-start
 }
 pub fn scan(d:crate::services::display::Display,buffer:&[u32],dirty:Rect){
-    if d.scale==100{present(buffer,d.width,dirty);}
-    else{
-        assert!(crate::services::scanout::scaled(d,buffer,dirty,|index,pixel|{
-            // SAFETY: the scaled presenter bounds the index independently
-            // of damage and layout. Never address a pixel outside this mode.
-            assert!(index<usize::from(d.width)*480);
-            unsafe{(FRAMEBUFFER as *mut u32).add(index).write_volatile(pixel);}
-        }));
-        #[cfg(target_arch="aarch64")]
-        unsafe{core::arch::asm!("dsb sy",options(nostack));}
-        #[cfg(target_arch="x86_64")]
-        unsafe{core::arch::asm!("sfence",options(nostack));}
-    }
+    let grid=crate::services::scanout::Grid::new(d).unwrap();
+    assert_eq!(d.height,480);
+    present(buffer,d.width,grid.map(dirty));
 }
 
 fn next(packet:&mut [u8;11])->Frame<'_>{
@@ -274,7 +264,7 @@ pub fn shared(w:&Workspace<'_>,alert:&str){
     let mut cache=Cache::new();
     let screen=Scene::new(w).g.screen;
     mode(w.seat.active().width);
-    assert!(render::render(w,&mut buffer,&mut cache,screen));
+    assert!(render::physical(w,&mut buffer,&mut cache,screen));
     assert!(render::delivery(w,&mut buffer,&mut cache,alert));
-    present(&buffer,w.seat.active().width,screen);
+    scan(w.seat.active(),&buffer,screen);
 }

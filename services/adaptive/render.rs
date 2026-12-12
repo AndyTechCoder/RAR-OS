@@ -339,6 +339,20 @@ pub fn render(w:&Workspace<'_>,pixels:&mut[u32],cache:&mut Cache,damage:Rect)->b
     let scene=Scene::new(w);
     let screen=scene.g.screen;
     let Some(mut c)=Canvas::new(pixels,screen.w as u16,screen.h as u16,cache)else{return false;};
+    compose(w,scene,&mut c,damage);
+    true
+}
+
+/// Use physical glyph masks without altering layout, input or hit testing.
+pub fn physical(w:&Workspace<'_>,pixels:&mut[u32],cache:&mut Cache,damage:Rect)->bool{
+    let Some(mut c)=Canvas::physical(pixels,w.seat.active(),cache)else{return false;};
+    let scene=Scene::new(w);
+    if c.limit()!=scene.g.screen{return false;}
+    compose(w,scene,&mut c,damage);
+    true
+}
+
+fn compose(w:&Workspace<'_>,scene:Scene<'_,'_>,c:&mut Canvas<'_>,damage:Rect){
     c.clip(damage,|c|{
         base(c,&scene);
         scene.visit(|cell|{
@@ -353,7 +367,6 @@ pub fn render(w:&Workspace<'_>,pixels:&mut[u32],cache:&mut Cache,damage:Rect)->b
         }
         if let Some(p)=w.cursor {art::cursor(c,p.x.into(),p.y.into());}
     });
-    true
 }
 
 /// A delivered status for the current document. Uses the same semantic
@@ -363,7 +376,8 @@ pub fn delivery(w:&Workspace<'_>,pixels:&mut[u32],cache:&mut Cache,body:&str)->b
     let g=scene.g;
     let st=scene.style;
     let p=st.color;
-    let Some(mut c)=Canvas::new(pixels,g.screen.w as u16,g.screen.h as u16,cache)else{return false;};
+    let Some(mut c)=Canvas::physical(pixels,w.seat.active(),cache)else{return false;};
+    if c.limit()!=g.screen{return false;}
     let r=g.footer;
     if r.w<72||r.h<40{return false;}
     c.fill(r,p.paper);

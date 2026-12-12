@@ -281,7 +281,7 @@ impl Drawer {
             return;
         }
         let list = self.list;
-        c.outside(list.inset(0, st.corner + 4), |c| {
+        c.behind_round(list, st.corner + 4, |c| {
             art::backdrop(c, self.screen, st.high_contrast);
         });
         let (x, y) = if wide {
@@ -388,7 +388,7 @@ impl Drawer {
         let st = self.style;
         let p = st.color;
         let sheet = self.sheet;
-        c.outside(sheet.inset(0, st.corner), |c| {
+        c.behind_round(sheet, st.corner, |c| {
             art::backdrop(c, self.screen, st.high_contrast);
             if st.high_contrast {
                 c.rounded(sheet.inset(-2, -2), st.corner + 2, p.accent);

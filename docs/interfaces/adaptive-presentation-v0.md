@@ -84,7 +84,7 @@ inspection is through the existing private QMP readback only.
 
 ## Retained presentation
 
-Use one private logical pixel buffer per visible seat. Any change in
+Use one private pixel buffer per visible seat. Any change in
 display epoch, geometry, theme, phase, owner or route invalidates the
 prior surface. On an application transition require a full, opaque frame
 before delegation of another input. A cursor move damages the previous
@@ -97,12 +97,33 @@ if the final damage set is empty.
 Each refresh must give the same pixels as a fresh composition. On error
 invalidate the retained frame. If authority changes during painting,
 discard the damage and compose the safe replacement over the entire
-screen before scanout. Recompute scaled edges with all bilinear neighbors
-and never use a content hash as permission to omit an update.
+screen before scanout. Never use a content hash as permission to omit an
+update. When sampling a logical bitmap, include all filter neighbors at
+the edge of a damaged region.
 
 Record logical pixel areas passed to the presenter and distinguish full
 redraws, incremental redraws and unchanged views. Compare to a full repaint
 of the same event sequence. Time measurements include the physical scanout.
+
+## Display density
+
+The 100, 110 and 125 percent modes use logical cells for placement,
+wrapping, accessibility and actions. Compose the native surfaces and
+optional UI directly into one physical-resolution buffer. Rasterize the
+glyph outlines at device density. Keep logical advances so character
+indices, control targets and line breaks do not depend on glyph caching.
+The display backend receives physical pixels only. The same software
+renderer can still paint a one-to-one logical image for comparison.
+
+Map half-open rectangles by rounding each edge upward after scaling.
+Clamp the final edge to the physical dimension. Assign a partial final
+column or row to the last logical pixel, exactly as input does. Handle
+both press and release through the seat's coordinate transform.
+Neighboring rectangles must partition the target without overlap or
+a gap. The renderer, clip, damage presenter and full reference use
+this convention. Restrict all physical writes to a checked stride and
+height. Changing scale invalidates the entire previous frame. Keep the
+bounded bilinear sampler as a reference for the earlier bitmap path.
 
 ## Touch text entry
 

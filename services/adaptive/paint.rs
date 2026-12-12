@@ -1,7 +1,7 @@
 //! Small ordered software compositor. All drawing is clipped to the logical
 //! damage region. Only the board-specific presenter addresses a framebuffer.
 #![forbid(unsafe_code)]
-use super::{editor::{cluster_len,extending}, font::{Cache,Face,EDGE},ui::{Ink,Rect}};
+use super::{display::Display,scanout::Grid,editor::{cluster_len,extending}, font::{Cache,Face,EDGE},ui::{Ink,Rect}};
 
 #[inline]
 pub fn mix(a:Ink,b:Ink,amount:u32)->Ink{
@@ -14,12 +14,18 @@ pub fn mix(a:Ink,b:Ink,amount:u32)->Ink{
 }
 
 pub struct Canvas<'a>{
-    pixels:&'a mut[u32], stride:usize, cache:&'a mut Cache, clip:Rect,
+    pixels:&'a mut[u32], stride:usize, cache:&'a mut Cache, clip:Rect, grid:Grid,
 }
 impl<'a> Canvas<'a>{
     pub fn new(pixels:&'a mut[u32],width:u16,height:u16,cache:&'a mut Cache)->Option<Self>{
         if width==0||height==0||pixels.len()<usize::from(width)*usize::from(height){return None;}
-        Some(Self{pixels,stride:width.into(),cache,clip:Rect::new(0,0,width.into(),height.into())})
+        let grid=Grid::unit(width,height);
+        Some(Self{pixels,stride:width.into(),cache,clip:grid.logical,grid})
+    }
+    pub fn physical(pixels:&'a mut[u32],d:Display,cache:&'a mut Cache)->Option<Self>{
+        let grid=Grid::new(d)?;
+        if pixels.len()<usize::from(d.width)*usize::from(d.height){return None;}
+        Some(Self{pixels,stride:d.width.into(),cache,clip:grid.logical,grid})
     }
     pub fn limit(&self)->Rect{self.clip}
     pub fn clip(&mut self,region:Rect,draw:impl FnOnce(&mut Self)){
@@ -47,13 +53,33 @@ impl<'a> Canvas<'a>{
         }
         self.clip=all;
     }
+    /// Draw all layers that might show through a rounded panel. Match the
+    /// physical antialias band in rounded(), including fractional origins.
+    pub fn behind_round(&mut self,panel:Rect,radius:i32,draw:impl FnMut(&mut Self)){
+        let band=self.band(radius);
+        self.outside(panel.inset(0,band),draw);
+    }
+    fn band(&self,radius:i32)->i32{
+        radius.max(0).saturating_add(i32::from(radius>0&&self.grid.scale!=100))
+    }
     pub fn pixel(&mut self,x:i32,y:i32,ink:Ink,alpha:u32){
         if !self.clip.contains(x,y){return;}
-        let p=&mut self.pixels[y as usize*self.stride+x as usize];
-        *p=mix(*p,ink,alpha);
+        if self.grid.scale==100{
+            let p=&mut self.pixels[y as usize*self.stride+x as usize];
+            *p=mix(*p,ink,alpha);
+        }else{
+            let r=self.grid.shape(Rect::new(x,y,1,1));
+            for row in r.y..r.bottom(){
+                let start=row as usize*self.stride;
+                for col in r.x..r.right(){
+                    let p=&mut self.pixels[start+col as usize];
+                    *p=mix(*p,ink,alpha);
+                }
+            }
+        }
     }
     pub fn fill(&mut self,r:Rect,color:Ink){
-        let area=r.clip(self.clip);
+        let area=self.grid.shape(r.clip(self.clip));
         if area.empty(){return;}
         for y in area.y..area.bottom(){
             let at=y as usize*self.stride+area.x as usize;
@@ -64,16 +90,26 @@ impl<'a> Canvas<'a>{
         if radius<=0{self.fill(r,ink);return;}
         if r.w>65535||r.h>65535||r.clip(self.clip).empty(){return;}
         let cap=radius.min(r.w.min(r.h)/2).min(8191);
-        // Only the first and last cap rows can intersect the curved edge.
-        self.fill(r.inset(0,cap),ink);
-        for y in [r.y,r.bottom()-cap] {
-            self.clip(Rect::new(r.x,y,r.w,cap),|c|c.shade(r,cap,255,|_,_|ink));
+        // A fractional origin can put the last antialiased sample one
+        // logical row beyond the cap. Include it once even for tiny discs.
+        let band=self.band(cap);
+        if 2*band>=r.h{
+            self.shade(r,cap,255,|_,_|ink);
+            return;
+        }
+        self.fill(r.inset(0,band),ink);
+        for y in [r.y,r.bottom()-band] {
+            self.clip(Rect::new(r.x,y,r.w,band),|c|c.shade(r,cap,255,|_,_|ink));
         }
     }
     pub fn shade(&mut self,r:Rect,radius:i32,opacity:u32,mut f:impl FnMut(i32,i32)->Ink){
         let area=r.clip(self.clip);
         if area.empty() || r.w>65535 || r.h>65535{return;}
         let radius=radius.clamp(0,r.w.min(r.h)/2).min(8191);
+        if self.grid.scale!=100{
+            self.dense_shade(r,area,radius,opacity,&mut f);
+            return;
+        }
         if radius==0 && opacity>=255 {
             for y in area.y..area.bottom(){
                 let at=y as usize*self.stride+area.x as usize;
@@ -104,6 +140,38 @@ impl<'a> Canvas<'a>{
             }
         }
     }
+    // Compute curve coverage on the physical grid. Palette and artwork
+    // functions still receive the exact logical coordinate owning each pixel.
+    fn dense_shade(&mut self,r:Rect,area:Rect,radius:i32,opacity:u32,f:&mut impl FnMut(i32,i32)->Ink){
+        let grid=self.grid;
+        let physical=grid.shape(r);
+        let area=grid.shape(area);
+        let radius=grid.edge(radius).min(physical.w.min(physical.h)/2);
+        let outer=(2*radius+1).pow(2);
+        for y in area.y..area.bottom(){
+            let row=y as usize*self.stride;
+            let v=y-physical.y;
+            let dy=2*(radius-v.min(physical.h-v-1))-1;
+            let src_y=(y*100/grid.scale).min(grid.logical.h-1)-r.y;
+            for x in area.x..area.right(){
+                let mut a=opacity;
+                if dy>0 {
+                    let u=x-physical.x;
+                    let dx=2*(radius-u.min(physical.w-u-1))-1;
+                    if dx>0{
+                        let dist=dx*dx+dy*dy;
+                        if dist>=outer{continue;}
+                        let coverage=(outer-dist).min(8*radius)*255/(8*radius);
+                        a=a.min(255)*coverage as u32/255;
+                    }
+                }
+                let src_x=(x*100/grid.scale).min(grid.logical.w-1)-r.x;
+                let ink=f(src_x,src_y);
+                let p=&mut self.pixels[row+x as usize];
+                *p=if a>=255{ink}else{mix(*p,ink,a)};
+            }
+        }
+    }
     pub fn disc(&mut self,x:i32,y:i32,r:i32,ink:Ink){
         if !(1..=8191).contains(&r){return;}
         self.rounded(Rect::new(x.saturating_sub(r),y.saturating_sub(r),2*r,2*r),r,ink);
@@ -111,11 +179,14 @@ impl<'a> Canvas<'a>{
     pub fn line(&mut self,a:(i32,i32),b:(i32,i32),weight:i32,ink:Ink){
         let ((x,y),(xx,yy))=(a,b);
         if [x,y,xx,yy].iter().any(|v|!(-32768..=32767).contains(v))||!(1..=64).contains(&weight){return;}
+        let area=Rect::new(x.min(xx)-weight,y.min(yy)-weight,(x-xx).abs()+weight*2+1,(y-yy).abs()+weight*2+1).clip(self.clip);
+        if area.empty(){return;}
+        let area=self.grid.shape(area);
+        let (x,y,xx,yy)=(self.grid.edge(x),self.grid.edge(y),self.grid.edge(xx),self.grid.edge(yy));
         let dx=i64::from(xx-x);
         let dy=i64::from(yy-y);
         let sq=dx*dx+dy*dy;
-        let area=Rect::new(x.min(xx)-weight,y.min(yy)-weight,(x-xx).abs()+weight*2+1,(y-yy).abs()+weight*2+1).clip(self.clip);
-        let reach=i64::from((weight+1)*8);
+        let reach=i64::from((weight*self.grid.scale*8+50)/100+8);
         for row in area.y..area.bottom(){
             for col in area.x..area.right(){
                 let px=i64::from(col-x);
@@ -127,7 +198,10 @@ impl<'a> Canvas<'a>{
                     let cross=i128::from(px*dy-py*dx);
                     (cross*cross*256/i128::from(sq))as i64
                 };
-                if dist<reach*reach{self.pixel(col,row,ink,((reach-dist.isqrt())*16)as u32);}
+                if dist<reach*reach{
+                    let p=&mut self.pixels[row as usize*self.stride+col as usize];
+                    *p=mix(*p,ink,((reach-dist.isqrt())*16)as u32);
+                }
             }
         }
     }
@@ -139,15 +213,17 @@ impl<'a> Canvas<'a>{
         if y.saturating_add(EDGE as i32)<self.clip.y || y>self.clip.bottom(){return x;}
         let mut tail=text;
         let mut start=x;
+        let glyph_face=face.at_density(self.grid.scale);
+        let clip=self.grid.shape(self.clip);
+        let top=self.grid.edge(y)-1;
         while let Some(c)=tail.chars().next(){
             if start>self.clip.right() || c=='\n'{break;}
             let n=cluster_len(tail);
             let mark=tail[..n].chars().nth(1).filter(|c|extending(*c)).unwrap_or(' ');
             if !c.is_whitespace() && start.saturating_add(EDGE as i32)>=self.clip.x{
-                let glyph=self.cache.glyph(face,c,mark);
-                let left=start-1;
-                let top=y-1;
-                let area=Rect::new(left,top,glyph.width as i32,glyph.height as i32).clip(self.clip);
+                let glyph=self.cache.glyph(glyph_face,c,mark);
+                let left=self.grid.edge(start)-1;
+                let area=Rect::new(left,top,glyph.width as i32,glyph.height as i32).clip(clip);
                 for yy in area.y..area.bottom(){
                     let row=(yy-top)as usize*EDGE;
                     let dest=yy as usize*self.stride;
@@ -234,19 +310,42 @@ mod tests{
         }
     }
     #[test]
+    fn rounded_panels_never_blend_with_stale_pixels(){
+        let mut cache=Cache::new();
+        for scale in [100,110,125]{
+            let d=Display{id:1,width:53,height:49,scale};
+            for y in -4..11{
+                for radius in [0,1,3,8,13,24]{
+                    let r=Rect::new(3,y,31,33);
+                    let mut a=[0x123456;53*49];
+                    let mut b=[0xfdf2e1;53*49];
+                    let mut c=Canvas::physical(&mut a,d,&mut cache).unwrap();
+                    c.behind_round(r,radius,|c|c.fill(c.limit(),0xfdf2e1));
+                    c.rounded(r,radius,0x234567);
+                    let mut c=Canvas::physical(&mut b,d,&mut cache).unwrap();
+                    c.shade(r,radius,255,|_,_|0x234567);
+                    assert!(a==b,"{scale} {r:?} {radius}");
+                }
+            }
+        }
+    }
+    #[test]
     fn solid_spans_match_general_edge_coverage_including_partial_damage(){
         let mut cache=Cache::new();
         for r in [Rect::new(-2,3,24,23),Rect::new(2,1,30,17),Rect::new(1,1,1,3),
                   Rect::new(4,2,3,1),Rect::new(13,-15,9,33),Rect::new(-8000,-8000,17000,17000)]{
             for radius in [0,1,2,4,9,12,25,8192]{
                 for damage in [Rect::new(0,0,32,32),Rect::new(3,2,16,25),Rect::new(12,0,10,8)]{
-                    let mut a=[0xabcdef;32*32];
-                    let mut b=a;
-                    let mut c=Canvas::new(&mut a,32,32,&mut cache).unwrap();
-                    c.clip(damage,|c|c.rounded(r,radius,0x234567));
-                    let mut c=Canvas::new(&mut b,32,32,&mut cache).unwrap();
-                    c.clip(damage,|c|c.shade(r,radius,255,|_,_|0x234567));
-                    assert_eq!(a,b);
+                    for scale in [100,110,125]{
+                        let d=Display{id:1,width:32,height:32,scale};
+                        let mut a=[0xabcdef;32*32];
+                        let mut b=a;
+                        let mut c=Canvas::physical(&mut a,d,&mut cache).unwrap();
+                        c.clip(damage,|c|c.rounded(r,radius,0x234567));
+                        let mut c=Canvas::physical(&mut b,d,&mut cache).unwrap();
+                        c.clip(damage,|c|c.shade(r,radius,255,|_,_|0x234567));
+                        assert!(a==b,"{scale} {r:?} {damage:?} {radius}");
+                    }
                 }
             }
         }

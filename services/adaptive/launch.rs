@@ -905,12 +905,14 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     }
     fn paint_app(&mut self, pixels: &mut [u32], cache: &mut Cache, damage: Rect) -> Result<()> {
         let w = self.window()?;
+        let mut canvas =
+            Canvas::physical(pixels, self.workspace.seat.active(), cache).ok_or(Error::Bounds)?;
         let ok = if self.portal.phase() == Phase::Foreground {
             let picture = self.portal.picture()?;
             if let Some(image) = picture.image() {
-                appview::draw(w, Content::Bitmap(image), pixels, cache, damage)
+                appview::draw_on(w, Content::Bitmap(image), &mut canvas, damage)
             } else if let Some(state) = picture.state() {
-                appview::draw(
+                appview::draw_on(
                     w,
                     Content::Console {
                         state,
@@ -918,18 +920,17 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                         stderr: picture.stderr(),
                         draft: self.draft.as_str(),
                     },
-                    pixels,
-                    cache,
+                    &mut canvas,
                     damage,
                 )
             } else {
                 let layout = Layout::new(w, &picture.controls, self.scroll, self.reveal)?;
                 self.scroll = layout.scroll;
                 self.reveal = false;
-                appview::draw(w, Content::Controls(&layout), pixels, cache, damage)
+                appview::draw_on(w, Content::Controls(&layout), &mut canvas, damage)
             }
         } else {
-            appview::draw(w, Content::Paused, pixels, cache, damage)
+            appview::draw_on(w, Content::Paused, &mut canvas, damage)
         };
         if !ok {
             return Err(Error::Bounds);
@@ -947,26 +948,26 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     }
     fn compose(&mut self, pixels: &mut [u32], cache: &mut Cache, area: Rect) -> Result<()> {
         let s = self.screen();
-        let (width, height) = (s.w as u16, s.h as u16);
+        let display = self.workspace.seat.active();
         match self.page {
             Page::Native => {
-                if !render::render(self.workspace, pixels, cache, area) {
+                if !render::physical(self.workspace, pixels, cache, area) {
                     return Err(Error::Bounds);
                 }
             }
             Page::Library | Page::Sheet(_) | Page::Profiles | Page::Access => {
-                let mut c = Canvas::new(pixels, width, height, cache).ok_or(Error::Bounds)?;
+                let mut c = Canvas::physical(pixels, display, cache).ok_or(Error::Bounds)?;
                 let drawer = self.drawer()?;
                 c.clip(area, |c| drawer.draw(c, self.focus));
             }
             Page::Application => self.paint_app(pixels, cache, area)?,
             Page::Problem(e) => {
-                let mut c = Canvas::new(pixels, width, height, cache).ok_or(Error::Bounds)?;
+                let mut c = Canvas::physical(pixels, display, cache).ok_or(Error::Bounds)?;
                 c.clip(area, |c| problem(c, s, self.workspace.preferences, e));
             }
         }
         if self.page != Page::Native {
-            let mut c = Canvas::new(pixels, width, height, cache).ok_or(Error::Bounds)?;
+            let mut c = Canvas::physical(pixels, display, cache).ok_or(Error::Bounds)?;
             if let Some((keys, primary)) = self.keyboard() {
                 let style = Style::from(self.workspace.preferences);
                 c.clip(area, |c| keys.draw(c, keyboard::bounds(s), style, primary));

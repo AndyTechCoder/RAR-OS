@@ -1,4 +1,4 @@
-//! Retain one exclusively borrowed logical buffer. Never retain a picture,
+//! Retain one exclusively borrowed physical buffer. Never retain a picture,
 //! a command, an application string, a grant token or a reference to a worker.
 #![forbid(unsafe_code)]
 use super::super::contract::bridge::Route;

@@ -738,6 +738,12 @@ pub fn draw(
     let Some(mut canvas) = Canvas::new(pixels, w.screen.w as u16, w.screen.h as u16, cache) else {
         return false;
     };
+    draw_on(w, content, &mut canvas, damage)
+}
+pub fn draw_on(w: Window, content: Content<'_>, canvas: &mut Canvas<'_>, damage: Rect) -> bool {
+    if canvas.limit() != w.screen {
+        return false;
+    }
     match &content {
         Content::Controls(l)
             if l.window.frame != w.frame

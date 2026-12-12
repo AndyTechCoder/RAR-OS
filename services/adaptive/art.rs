@@ -42,7 +42,7 @@ pub fn backdrop(c:&mut Canvas<'_>,r:Rect,contrast:bool){
 
 /// The middle section of a rounded panel covers the layers behind it.
 pub fn behind(c:&mut Canvas<'_>,screen:Rect,panel:Rect,corner:i32,contrast:bool){
-    c.outside(panel.inset(0,corner),|c|{
+    c.behind_round(panel,corner,|c|{
         backdrop(c,screen,contrast);
         for (dy,r,alpha) in [(7,6,16),(5,3,24),(3,1,30)]{
             c.shade(Rect{y:panel.y+dy,..panel}.inset(-r,-r),corner+r,alpha,|_,_|0x071429);

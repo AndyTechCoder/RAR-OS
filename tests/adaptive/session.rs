@@ -5,23 +5,15 @@ fn hex(data:&[u8])->String{
     super::sha256::sha256(data).unwrap().iter().map(|b|format!("{b:02x}")).collect()
 }
 
-// Compose a clean logical screen from state. Produce physical pixels via
+// Compose a clean display from state. Produce physical pixels via
 // the same display contract, without retaining an earlier frame or using
 // the guest painter, its damage decision, video adapter or block backend.
 fn capture(w:&Workspace<'_>,step:usize){
     let global=super::layout::Scene::new(w).g.screen;
     let display=w.seat.active();
-    let mut logical=vec![u32::MAX;(global.w*global.h)as usize];
-    assert!(super::render::render(w,&mut logical,&mut super::font::Cache::new(),global));
-    assert!(!logical.contains(&u32::MAX));
-    let pixels=if display.scale==100{
-        logical
-    }else{
-        let mut physical=vec![u32::MAX;usize::from(display.width)*usize::from(display.height)];
-        assert!(super::scanout::scaled(display,&logical,global,|i,p|physical[i]=p));
-        assert!(!physical.contains(&u32::MAX));
-        physical
-    };
+    let mut pixels=vec![u32::MAX;usize::from(display.width)*usize::from(display.height)];
+    assert!(super::render::physical(w,&mut pixels,&mut super::font::Cache::new(),global));
+    assert!(!pixels.contains(&u32::MAX));
     let mut image=format!("P6\n{} {}\n255\n",display.width,display.height).into_bytes();
     for p in pixels{image.extend_from_slice(&p.to_be_bytes()[1..]);}
     println!("RASTER {step} {}",hex(&image));
@@ -132,4 +124,66 @@ fn first_provision_failure_is_never_an_acknowledged_snapshot(){
     w.switch(App::Files).unwrap();
     assert!(w.close(App::Notes).is_err());
     assert_eq!(w.title(),"Coast path");
+}
+
+#[test]
+fn device_tiles_match_clean_native_frames_at_every_density(){
+    use super::{
+        connector::{Event,Frame},
+        display::{Change,KEYBOARD,POINTER,Point},
+        font::Cache,layout::Scene,render,scanout::Grid,ui::Rect,workspace::EXTERNAL,
+    };
+    for wide in [false,true]{
+        for scale in [100,110,125]{
+            let (mut docs,mut buf)=([0;8192],[0;8192]);
+            let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+            if wide{w.change(1,Change::Dock(EXTERNAL,KEYBOARD|POINTER)).unwrap();}
+            let epoch=w.seat.epoch();
+            input::frame(&mut w,Frame{epoch,event:Event::Scale(scale)},1).unwrap();
+            let d=w.seat.active();
+            let grid=Grid::new(d).unwrap();
+            let count=usize::from(d.width)*usize::from(d.height);
+            let mut clean=vec![u32::MAX;count];
+            let mut dirty=vec![u32::MAX;count+2];
+            let mut cache=Cache::new();
+            for theme in [Theme::Paper,Theme::Ink,Theme::Contrast]{
+                w.preferences.theme=theme;
+                w.preferences.large_text=theme!=Theme::Paper;
+                w.keyboard=!wide && theme==Theme::Ink;
+                let screen=Scene::new(&w).g.screen;
+                if wide{w.cursor=Some(Point{x:(screen.w-2)as u16,y:(screen.h-1)as u16});}
+                clean.fill(u32::MAX);
+                dirty.fill(u32::MAX);
+                assert!(!render::physical(&w,&mut clean[..count-1],&mut cache,screen));
+                assert!(clean.iter().all(|&v|v==u32::MAX));
+                assert!(render::physical(&w,&mut clean,&mut cache,screen));
+                assert!(!clean.contains(&u32::MAX));
+                if scale==100{
+                    assert!(render::render(&w,&mut dirty[1..],&mut cache,screen));
+                    assert!(dirty[1..=count]==clean);
+                    dirty.fill(u32::MAX);
+                }
+                for y in (-3..screen.h).step_by(73){
+                    for x in (-9..screen.w).step_by(101){
+                        let tile=Rect::new(x,y,101,73);
+                        let region=grid.map(tile);
+                        assert!(render::physical(&w,&mut dirty[1..],&mut cache,tile));
+                        let stride=usize::from(d.width);
+                        for row in region.y..region.bottom(){
+                            let start=row as usize*stride+region.x as usize;
+                            let end=start+region.w as usize;
+                            if let Some(i)=clean[start..end].iter().zip(&dirty[1+start..1+end])
+                                .position(|(a,b)|a!=b){
+                                panic!("tile {tile:?} in {d:?} {theme:?} at {},{row}",region.x+i as i32);
+                            }
+                            if region.right()<i32::from(d.width){assert_eq!(dirty[end+1],u32::MAX);}
+                        }
+                    }
+                }
+                assert_eq!(dirty[0],u32::MAX);
+                assert_eq!(dirty[count+1],u32::MAX);
+                assert!(dirty[1..=count]==clean);
+            }
+        }
+    }
 }

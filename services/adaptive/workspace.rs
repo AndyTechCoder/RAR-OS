@@ -2,7 +2,7 @@
 //! entirely in presentation. A display transition never reopens a document.
 #![forbid(unsafe_code)]
 use super::{
-    display::{Change,Contact,Display,Error as SeatError,Phase,Point,Seat,KEYBOARD,POINTER,TOUCH},
+    display::{Change,Contact,Display,Error as SeatError,Point,Seat,KEYBOARD,POINTER,TOUCH},
     editor::{Editor,Movement,Position,SAVE_AFTER,MAX_DIRTY},
     keyboard::Keys,
     terminal::{Effect,Terminal,Text}, tree::{Error as FileError,Tree,ROOT},
@@ -208,7 +208,7 @@ impl<'a> Workspace<'a>{
     pub fn contact(&mut self,c:Contact)->Result<Option<Point>,Failure>{
         let p=self.seat.contact(c)?;
         if c.device==POINTER{self.cursor=p;}
-        if c.phase==Phase::Up{Ok(p)}else{Ok(None)}
+        Ok(p)
     }
     pub fn commit_text(&mut self,epoch:u64,device:u8,text:&str,now:u64)->Result<(),Failure>{
         if epoch!=self.seat.epoch(){return Err(SeatError::Stale.into());}

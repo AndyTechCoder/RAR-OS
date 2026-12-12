@@ -107,7 +107,7 @@ pub fn journey(mode: u8, challenge: &[u8]) {
     let screen = Scene::new(&w).g.screen;
     let mut pixels = [0; 320 * 480];
     crate::video::mode(320);
-    assert!(crate::services::render::render(
+    assert!(crate::services::render::physical(
         &w,
         &mut pixels,
         &mut Cache::new(),

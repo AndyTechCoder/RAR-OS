@@ -55,20 +55,15 @@ fn interact(cpu: Cpu, work: impl FnOnce(&mut Display<'_, '_, '_>) + Send + 'stat
 impl Display<'_, '_, '_> {
     fn paint(&mut self) {
         let screen = self.client.screen();
-        let len = (screen.w * screen.h) as usize;
         self.damage = self.client.refresh(&mut self.buffer).unwrap();
         let device = self.client.workspace.seat.active();
         let physical = usize::from(device.width) * usize::from(device.height);
+        let len = physical;
         let scan = |frame: &[u32], out: &mut [u32], rect: Rect| {
-            if device.scale == 100 {
-                for y in rect.y..rect.bottom() {
-                    let at = y as usize * usize::from(device.width) + rect.x as usize;
-                    out[at..at + rect.w as usize].copy_from_slice(&frame[at..at + rect.w as usize]);
-                }
-            } else {
-                assert!(scanout::scaled(device, frame, rect, |index, pixel| out
-                    [index] =
-                    pixel));
+            let rect = scanout::Grid::new(device).unwrap().map(rect);
+            for y in rect.y..rect.bottom() {
+                let at = y as usize * usize::from(device.width) + rect.x as usize;
+                out[at..at + rect.w as usize].copy_from_slice(&frame[at..at + rect.w as usize]);
             }
         };
         for &rect in self.damage.regions() {

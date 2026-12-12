@@ -328,7 +328,7 @@ fn native_return(w: &mut Workspace<'_>) {
     let mut font = Cache::new();
     let d = w.seat.active();
     let s = crate::services::layout::Scene::new(w).g.screen;
-    assert!(render::render(w, &mut frame, &mut font, s));
+    assert!(render::physical(w, &mut frame, &mut font, s));
     video::scan(d, &frame, s);
     let a = call(STACK_SAMPLE, 0, 0);
     let b = call(STACK_SAMPLE, 4, 0);
