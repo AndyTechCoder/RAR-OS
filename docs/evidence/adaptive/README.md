@@ -296,3 +296,49 @@ application queues, late payloads, terminal sequence exhaustion and
 32,000 expressions with a rational oracle including rounding and refusal.
 The supported decimal profile has 12 input digits and six fractional places.
 There is no general installation service or third-party native ABI here.
+
+## Keyboard and mouse through the virtual hardware
+
+[Initial captures](seat-baseline.json) at 192e2bdd1cdbfb7a64d04244b5a7863ef5e98981
+and [reviewed follow-up](seat.json) at f54950adf4bc6bc8c137aa9e1faedecad1351aeb.
+The independent reviewer cleared both with controller 192e2bdd1cdbfb7a64d04244b5a7863ef5e98981,
+SHA-256 `414f568ad18c0df395e1fa6aebeead5cf8fdf46ccd38d83c0da2eaf23ea51c18`.
+Use scenario `seat` and the [lab instructions](../../../tools/rar-lab/adaptive/README.md).
+See the [transport and session boundaries](../../interfaces/virtual-input-v0.md).
+
+Each board built twice to identical bytes and started with a blank disk.
+A touch edit in Notes survived docking. Synthetic keyboard and mouse
+actions entered through the emulator input devices. The user typed a
+challenge-derived string, corrected a typo, selected text, moved focus,
+cancelled a pointer press outside its target and used Save once. After
+another edit the user held Save and disconnected without releasing.
+The cursor and capture vanished, the kernel denied further input and
+the draft remained dirty. A touch edit then autosaved. A fresh read-only
+boot reproduced the complete document hash and left the disk unchanged.
+The host replay independently reconstructed the application input and
+compared all twelve display captures per board, the change count and
+the stored snapshot at each revision.
+
+| Follow-up measurement | ARM64 Virtio MMIO | x86-64 i8042 |
+| --- | ---: | ---: |
+| Reports / redraw dispatches | 72 / 41 | 72 / 41 |
+| Largest report batch | 6 | 6 |
+| Empty polls during input | 72 | 78 |
+| Idle ticks / observed idle interval | 12 / 12 | 12 / 13 |
+| Median / p95 / max ticks | 0 / 3 / 3 | 0 / 3 / 3 |
+
+A tick is 10 ms. Samples cover a successful poll through dispatch and
+any synchronous saving and scanout. They include releases and ignored
+reports. They exclude the wait for input, host command delivery and any
+physical display delay. The initial run had maxima of three and four ticks.
+
+Review tightened the masked interrupt precondition, failure cleanup,
+partial packet expiry and queue validation. The follow-up guest and
+replay check the held action and its deadline, and failure of the batch
+query takes the draft recovery path. A new host test keeps a Notes
+selection alive when dragging takes focus from a control, without
+extending the original capture. The reviewed follow-up passed 111
+workspace, 36 kernel and 31 lab boundary tests plus specification checks.
+All inputs were synthetic. Panel touch and display transitions still use
+the experimental connector. Physical keyboards, hubs, USB, power use
+and physical hot-plug are outside this evidence.
