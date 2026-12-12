@@ -169,6 +169,21 @@ class Lab(unittest.TestCase):
             with self.assertRaises(ValueError):
                 make(token,episode)
 
+    def test_postcard_discard_requires_consent_after_display_loss(self):
+        validate=scope["postcard_states"]
+        for n in (1,2):
+            _,_,pages,opens=scope["postcard_frames"](b"deadbeef",n)
+            launches=[dict(step=i,code=mark,rights=r) for i,(mark,r) in opens.items()]
+            validate(n,pages,launches)
+            for i,page in enumerate(pages):
+                changed=pages[:i]+("." if page=="!" else "!")+pages[i+1:]
+                with self.assertRaisesRegex(ValueError, "discard decisions"):
+                    validate(n,changed,launches)
+            for i,row in enumerate(launches):
+                bad=dict(row,rights=1 if row["rights"]==3 else 3)
+                with self.assertRaisesRegex(ValueError, "incorrect postcard"):
+                    validate(n,pages,launches[:i]+[bad]+launches[i+1:])
+
     def test_application_frames(self):
         path = HERE.parents[2] / "tests/compat/session.hex"
         self.assertEqual(scope["frame_fixture"](), path.read_text())

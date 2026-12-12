@@ -545,6 +545,16 @@ def host_measurements(data, run):
     return result
 
 
+def postcard_states(episode, pages, launches):
+    expected = [[(3,"M",3),(26,"m",3),(518,"Q",3)],
+                [(3,"Q",3),(11,"l",1),(22,"l",3),(32,"Q",3)]]
+    require([(row["step"],row["code"],row["rights"]) for row in launches] == expected[episode-1],
+            "incorrect postcard or grant")
+    # The second discard prompt remains open through the undock at step 18.
+    discard = [i for i,mark in enumerate(pages) if mark=="!"]
+    require(discard == ([],[14,17,18])[episode-1], "discard decisions")
+
+
 def optional(run,boot,events,episodes,reference,frames):
     episode = len(episodes)+1
     arch = run["scenario"].split("_")[1]
@@ -622,9 +632,7 @@ def optional(run,boot,events,episodes,reference,frames):
     with_profiles = "profiles" in names.values() or "work" in names.values()
     require(width == 320, "missing undock")
     if cards:
-        expected_opens = [[("M",3),("m",3),("Q",3)],[("Q",3),("l",1),("l",3),("Q",3)]]
-        require([(row["code"],row["rights"]) for row in launches] == expected_opens[episode-1]
-                and pages.count("!") == (episode-1)*2, "incorrect postcard or grant")
+        postcard_states(episode,pages,launches)
     elif routes:
         expected_opens = [[("S",1),("s",1),("W",3),("y",3),("S",1),("H",1)],
                           [("Y",3),("Z",3),("v",1),("v",3),("H",1),("h",1)]]
