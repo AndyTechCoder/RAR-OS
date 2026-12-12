@@ -9,6 +9,11 @@ The [M6–M9 work](docs/tasks/adaptive-m6-m9.md) on
 and x86-64 q35. These are experimental profiles with disposable data.
 Published releases and their recovery paths are separate.
 
+[![RAR Notes with a keyboard selection on a docked ARM64 desktop](docs/evidence/adaptive/screens/docked.png)](docs/evidence/adaptive/screens/README.md)
+
+[See the original guest displays](docs/evidence/adaptive/screens/README.md)
+for touch, desktop, permissions, native apps and compatibility.
+
 | Milestone | What the lab exercises | Results |
 | --- | --- | --- |
 | M6 · Adaptive Foundation | Keep a Notes draft and selection when switching between touch and desktop input. Manage the same files through Files and Terminal. Run Calculator as a separate native program. | [Boot, input, storage and performance](docs/evidence/adaptive/README.md) |

@@ -4,6 +4,8 @@ The [scope](../../tasks/adaptive-m6-m9.md) defines acceptance. No release or
 physical-device claim. Each JSON file records an observation at an exact source
 and controller. Later revisions must demonstrate retained behavior again.
 
+[Guest screen gallery and pixel checks](screens/README.md)
+
 ## ARM64 and x86 boot
 
 [Boot transcripts and hashes](boot.json) at dcbe2b1198387cc7e121e6c8b7ff4d5f37b82ae5.
