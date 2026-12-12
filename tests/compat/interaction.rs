@@ -2223,3 +2223,50 @@ fn local_selection_only_redraws_the_visible_field_until_content_or_focus_changes
         });
     }
 }
+
+#[cfg(rar_pad)]
+#[test]
+fn retired_calculator_keeps_the_mixed_workspace_and_monitor_alive() {
+    use crate::{monitor::Monitor, services::calc::Exchange};
+    let missing: Exchange = |_| None;
+    let stale: Exchange = |word| match word >> 8 {
+        1 => Some([256, 0, 0, 0]),
+        2 => Some([256 + 192, 49, 0, 0]),
+        _ => panic!("retried retired channel"),
+    };
+    for (probe, second) in [(missing, false), (stale, true)] {
+        for cpu in CPUS {
+            interact(cpu, move |d| {
+                let mut monitor = Monitor::new();
+                d.client.workspace.pad.attach(probe).unwrap();
+                let note = d.client.workspace.note.text().to_owned();
+                d.pick(Target::Native(App::Calculator));
+                assert_eq!(monitor.observe(&mut d.client).unwrap().0, 'N');
+                if second {
+                    assert_eq!(d.client.workspace.pad.display(), "0");
+                    d.step(Event::Touch(50, 207));
+                    assert_eq!(monitor.observe(&mut d.client).unwrap().0, 'N');
+                }
+                let w = &d.client.workspace;
+                assert_eq!(w.pad.status(), "Unavailable");
+                assert_eq!(w.pad.result(), None);
+                assert_eq!(w.pad.display(), "");
+                assert_eq!(w.pad.requests(), None);
+                d.step(Event::Touch(26, 448));
+                assert_eq!(d.client.workspace.app(), App::Notes);
+                assert_eq!(d.client.workspace.note.text(), note);
+                assert_eq!(monitor.observe(&mut d.client).unwrap().0, 'N');
+                d.step(Event::Text(TOUCH, "OK"));
+                assert!(d.client.workspace.dirty());
+                d.client.checkpoint(Change::Save, |_| Ok(())).unwrap();
+                assert!(!d.client.workspace.dirty());
+                assert_eq!(d.client.portal.exchanges(), 0);
+                d.step(Event::Touch(293, 448));
+                d.begin(Item::Trail, second);
+                d.close();
+                d.pick(Target::Native(App::Notes));
+                assert!(d.client.workspace.note.text().contains("OK"));
+            });
+        }
+    }
+}

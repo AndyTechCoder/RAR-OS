@@ -362,7 +362,12 @@ fn native_return(w: &mut Workspace<'_>) {
         assert!(ticks() < wait);
         native::park(5);
     }
-    assert_eq!(call(LIVE, 0, 0), 0b1011);
+    let live = call(LIVE, 0, 0);
+    // A stalled, quarantined calculator cannot keep the desktop from
+    // returning. Its own proof checks retirement independently.
+    #[cfg(rar_pad)]
+    let live = live & !(1 << CALCULATOR);
+    assert_eq!(live, 0b1011);
     assert_eq!(call(SEND, 4, 0), DEAD);
     assert_eq!(call(RECV, 4, 0), DEAD);
     assert!(mailport::empty());

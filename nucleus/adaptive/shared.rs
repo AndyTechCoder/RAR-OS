@@ -158,7 +158,7 @@ impl Scheduler {
     pub fn next(&mut self) -> Option<usize> {
         for _ in 0..TASKS {
             self.current = (self.current + 1) % TASKS;
-            if self.live & (1 << self.current) != 0 && self.wake[self.current]<=self.ticks { return Some(self.current); }
+            if self.alive(self.current) && self.wake[self.current]<=self.ticks { return Some(self.current); }
         }
         None
     }

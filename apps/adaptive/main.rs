@@ -91,17 +91,17 @@ fn worker(id:u64)->! {
     }
 }
 
-fn probe(id:u64, value:u32) {
-    assert_eq!(call(SEND,id,value.into()),0);
-    let deadline=ticks()+250;
+fn probe(id:u64, value:u32)->bool {
+    let deadline=ticks().saturating_add(250);
+    if call(SEND,id,value.into())!=0 {return false;}
     loop {
         let result=call(RECV,id,0);
+        let now=ticks();
+        if now>=deadline {return false;}
         if result!=RETRY {
-            assert_eq!(result,(value.rotate_left(id as u32)^0x52415200) as u64);
-            return
+            return result==(value.rotate_left(id as u32)^0x52415200) as u64;
         }
-        assert!(ticks()<deadline);
-        native::park(25);
+        native::park((deadline-now).min(25));
     }
 }
 
@@ -121,16 +121,16 @@ pub extern "C" fn _start(id:u64)->! {
     assert_eq!(read(deadline),Some(b'\n'));
     let mode=read(deadline).unwrap();
     let value=u32::from_str_radix(core::str::from_utf8(&text[14..]).unwrap(),16).unwrap();
-    probe(1,value);
-    probe(3,!value);
+    assert!(probe(1,value));
+    assert!(probe(3,!value));
     #[cfg(rar_compat)]
-    probe(4,value^0xcafe4711);
+    assert!(probe(4,value^0xcafe4711));
     #[cfg(rar_pad)]
-    probe(CALCULATOR,value^0x70616430);
-    let live=if cfg!(rar_compat){0b11011}else{0b1011};
+    pad::begin(probe(CALCULATOR,value^0x70616430));
+    let live=call(LIVE,0,0);
     #[cfg(rar_pad)]
-    let live=live|(1<<CALCULATOR);
-    assert_eq!(call(LIVE,0,0),live);
+    let live=live&!(1<<CALCULATOR);
+    assert_eq!(live,if cfg!(rar_compat){0b11011}else{0b1011});
     assert_eq!(call(SEND,2,0),DENIED);
     line(&text);
     line(b"RAR-APP:IPC-OK");

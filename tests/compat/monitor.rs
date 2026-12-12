@@ -138,7 +138,10 @@ impl Monitor {
                 if ui.workspace.app() == super::services::ui::App::Calculator {
                     self.field(ui.workspace.pad.display().as_bytes());
                     self.field(ui.workspace.pad.status().as_bytes());
-                    self.field(&ui.workspace.pad.requests().ok_or(Error::State)?.to_le_bytes());
+                    // No valid request can carry this 32-bit sentinel.
+                    // Losing a native client cannot take down the shell.
+                    let count = ui.workspace.pad.requests().unwrap_or(u32::MAX);
+                    self.field(&count.to_le_bytes());
                 }
                 b'N'
             }

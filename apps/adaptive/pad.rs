@@ -7,7 +7,7 @@ use crate::{
 };
 use core::{
     fmt::Write,
-    sync::atomic::{AtomicU64, Ordering::Relaxed},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
 };
 #[path = "../../sdk/adaptive/request.rs"]
 mod request;
@@ -33,8 +33,13 @@ impl Channel for Registers {
     }
 }
 
+static READY: AtomicBool = AtomicBool::new(false);
 static TOTAL: AtomicU64 = AtomicU64::new(0);
 static WORST: AtomicU64 = AtomicU64::new(0);
+
+pub fn begin(ok: bool) {
+    READY.store(ok, Relaxed);
+}
 
 pub fn attach(w: &mut Workspace<'_>) {
     w.pad
@@ -45,17 +50,20 @@ pub fn attach(w: &mut Workspace<'_>) {
             Some(reply)
         })
         .unwrap();
+    if !READY.load(Relaxed) || call(LIVE, 0, 0) & (1 << CALCULATOR) == 0 {
+        w.pad.disconnect();
+    }
 }
 
 // Only after leaving the event loop, on an independent controller
 // handshake. The normal register transport rejects zero requests.
 #[inline(never)]
 pub fn finish(w: &mut Workspace<'_>) {
-    let count = w.pad.requests().unwrap();
-    assert!(count > 0);
+    let count = w.pad.requests().unwrap_or(0);
     let client = call(STACK_SAMPLE, CALCULATOR, 0);
     let shell = call(STACK_SAMPLE, 0, 0);
-    assert!(client > 0 && client < TOP - STACK && shell > 0 && shell < TOP - STACK);
+    let measured =
+        count > 0 && client > 0 && client < TOP - STACK && shell > 0 && shell < TOP - STACK;
     let mut report = Text::<96>::new();
     write!(
         report,
@@ -66,16 +74,29 @@ pub fn finish(w: &mut Workspace<'_>) {
     .unwrap();
     line(report.as_str().as_bytes());
     line(b"RAR-LAB:CLIENT-CHECK");
-    assert_eq!(read(ticks() + 500), Some(b'Y'));
-    let until = ticks() + request::LIMIT;
-    assert_eq!(call(SEND, CALCULATOR, 0), 0);
-    while call(LIVE, 0, 0) & (1 << CALCULATOR) != 0 {
-        assert!(ticks() < until);
-        park(1);
-    }
-    assert_eq!(call(SEND, CALCULATOR, 0), DEAD);
-    assert_eq!(call(RECV, CALCULATOR, 0), DEAD);
+    let acknowledged = read(ticks().saturating_add(500)) == Some(b'Y');
+    let finished = acknowledged && measured && terminal_check();
     w.pad.disconnect();
     assert!(!w.pad.live() && w.pad.display().is_empty() && w.pad.result().is_none());
-    line(b"RAR-CLIENT:RETIRED");
+    // Failure is evidence of an unsuccessful run, never authorization
+    // to retry the last application action or abort native storage.
+    if finished {
+        line(b"RAR-CLIENT:RETIRED");
+    } else {
+        line(b"RAR-CLIENT:FAILED");
+    }
+}
+
+fn terminal_check() -> bool {
+    let until = ticks().saturating_add(request::LIMIT);
+    if call(SEND, CALCULATOR, 0) != 0 {
+        return false;
+    }
+    while call(LIVE, 0, 0) & (1 << CALCULATOR) != 0 {
+        if ticks() >= until {
+            return false;
+        }
+        park(1);
+    }
+    call(SEND, CALCULATOR, 0) == DEAD && call(RECV, CALCULATOR, 0) == DEAD
 }

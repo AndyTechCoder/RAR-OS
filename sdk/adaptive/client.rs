@@ -62,8 +62,8 @@ impl<T: Schema> Client<T> {
         exchange: impl FnOnce(u32) -> Option<[u32; 4]>,
     ) -> Result<(), Failure> {
         // Retire before leaving this trust domain, even on a failed send.
-        let sequence = core::mem::take(&mut self.next);
-        self.view = None;
+        let sequence = self.next;
+        self.retire();
         if sequence == 0 {
             return Err(Failure::Closed);
         }

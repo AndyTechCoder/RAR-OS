@@ -261,7 +261,7 @@ pub fn continued(token:u32){
     }
     #[cfg(rar_pad)]
     {
-        assert_eq!(call(LIVE,0,0),0b1011|(1<<CALCULATOR));
+        assert_eq!(call(LIVE,0,0)&!(1<<CALCULATOR),0b1011);
         for op in [SEND,RECV]{assert_eq!(call(op,5,0),DENIED);}
     }
     line(b"RAR-CONTINUE:NATIVE");
