@@ -16,6 +16,21 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def boot_identity(boot, expected):
+    # All lab loops have a 40 s action deadline. Check the trigger
+    # timestamps separately from emulator teardown and log collection.
+    require(type(boot) is dict and type(boot.get("episode")) is int
+            and boot["episode"] == expected, "wrong episode")
+    require(boot.get("complete") is True and type(boot.get("status")) is int
+            and boot["status"] == 0, "guest")
+    disk = boot.get("disk")
+    require(type(disk) is str and re.fullmatch("[0-9a-f]{64}", disk), "disk digest")
+    times = boot.get("elapsed_ms")
+    require(type(times) is list and 1 <= len(times) <= 600
+            and all(type(t) is int and 0 <= t <= 40001 for t in times)
+            and times == sorted(times), "trigger clock")
+
+
 def transcript(serial, arch, nonce):
     require(re.fullmatch(r"[a-f0-9]{8}", nonce), "nonce")
     events = [line for line in serial.decode("ascii").splitlines() if line.startswith("RAR-") or line==">"]
@@ -969,7 +984,7 @@ def verify(directory, app_fixture=None, native_reference=None):
     require(len(boots) == len(tokens), "count")
     episodes = []
     for boot, token in zip(boots,tokens,strict=True):
-        require(boot["complete"] is True and boot["status"] == 0, "guest")
+        boot_identity(boot, len(episodes)+1)
         serial = base64.b64decode(boot["serial"], validate=True)
         events = transcript(serial, run["peer"] if pair and episodes else run["arch"], token)
         extra = {}

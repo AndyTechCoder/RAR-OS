@@ -41,6 +41,23 @@ class Lab(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(r,views,tree,corrupt)
 
+    def test_all_boot_records_bind_their_number_disk_and_clock(self):
+        check = scope["boot_identity"]
+        good = dict(episode=1, complete=True, status=0, disk="a"*64, elapsed_ms=[0, 0, 40001])
+        check(good, 1)
+        for field, rejected in [
+            ("episode", [False, True, 0, 2, 1.0]),
+            ("complete", [False, 1]),
+            ("status", [False, 0.0, 1, -1]),
+            ("disk", [None, "x"*64, "a"*63, "b"*65, "A"*64, "a"*64+"\n"]),
+            ("elapsed_ms", [None, [], [0]*601, [True], [0.5], [0, 40002], [-1, 3], [1, 0]])
+        ]:
+            for value in rejected:
+                with self.assertRaises(ValueError):
+                    check(dict(good, **{field:value}), 1)
+            with self.assertRaises(ValueError):
+                check({k:v for k,v in good.items() if k != field}, 1)
+
     def test_reviewed_capture_limits_match_the_input_fixtures(self):
         limits=scope["CAPTURES"]
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair",
