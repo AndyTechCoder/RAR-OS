@@ -1,5 +1,5 @@
 //! Fixed QEMU virt board bootstrap. No user-controlled MMIO or DMA.
-//! Addresses come from the reviewed virt-7.2 map. EL1 retains only UART/GIC.
+//! Addresses come from the reviewed virt-7.2 map. EL1 alone controls MMIO.
 use crate::{fatal,shared::Board};
 use core::{arch::asm,ptr};
 
@@ -8,7 +8,7 @@ pub const DIST:u64=0x0800_0000;
 pub const GIC:u64=0x0801_0000;
 pub const PIXELS:u64=0x4500_0000;
 pub const SCREEN_SIZE:u64=640*480*4;
-const FW:u64=0x0902_0000;
+pub const FW:u64=0x0902_0000;
 const TIMER:u32=30;
 
 // Only constant addresses or bounded offsets internal to this module.
@@ -27,7 +27,7 @@ pub fn record(message:&str) {
 
 pub const BLOCK:u64=0x0a000000;
 pub const DMA:u64=0x46000000;
-pub struct Hardware {disk:crate::virtio::Disk}
+pub struct Hardware {disk:crate::virtio::Disk, selector:u16, width:u32}
 impl Board for Hardware {
     fn input(&mut self)->Option<u8> {
         if read(UART+0x18)&16==0 {Some(read(UART) as u8)} else {None}
@@ -36,17 +36,20 @@ impl Board for Hardware {
     fn disk(&mut self,a:u64,b:u64)->u64 {
         self.disk.transfer(a,b).unwrap_or(crate::shared::abi::DENIED)
     }
-    fn display(&self)->u64 {640 | (1u64<<32)}
+    fn display(&self)->u64 {u64::from(self.width) | (1u64<<32)}
+    fn mode(&mut self,width:u32)->u64 {
+        resize(self.selector,width);
+        self.width=width;
+        self.display()
+    }
 }
 
 fn fw_bytes<const N:usize>()->[u8;N] {
     core::array::from_fn(|_|unsafe{(FW as *const u8).read_volatile()})
 }
 
-/// fw_cfg file enumeration and RAMFB configuration run with interrupts masked
-/// and identity-mapped RAM before EL0. The board sees one 28-byte read from
-/// the bootstrap stack and writes completion to the dedicated DMA descriptor.
-fn framebuffer() {
+/// Enumerate once before EL0. Retain the selector in protected state.
+fn framebuffer()->u16 {
     unsafe{((FW+8)as *mut u16).write_volatile(0x19u16.to_be());}
     let count=u32::from_be_bytes(fw_bytes());
     if count>256 {fatal("FW-COUNT");}
@@ -57,22 +60,33 @@ fn framebuffer() {
         let name=fw_bytes::<56>();
         if !name.starts_with(b"etc/ramfb\0") {continue;}
         if size!=28 || index<0x20 {fatal("RAMFB-SIZE");}
-        let config:[u32;7]=[0,(PIXELS as u32).to_be(),0x34325258u32.to_be(),0,
-                             640u32.to_be(),480u32.to_be(),2560u32.to_be()];
-        let control=(u32::from(index)<<16)|8|16;
-        let mut dma=[((u64::from(control)<<32)|28).to_be(),(config.as_ptr() as u64).to_be()];
-        let descriptor=ptr::addr_of_mut!(dma);
-        // DMA register is big endian, writing the low word starts transfer.
-        unsafe{
-            ptr::write_bytes(PIXELS as *mut u8,0,SCREEN_SIZE as usize);
-            asm!("dsb sy",options(nostack));
-            ((FW+16)as *mut u64).write_volatile((descriptor as u64).to_be());
-            asm!("dsb sy",options(nostack));
-            if descriptor.cast::<u32>().read_volatile()!=0 {fatal("RAMFB-DMA");}
-        }
-        return;
+        unsafe{ptr::write_bytes(PIXELS as *mut u8,0,SCREEN_SIZE as usize);}
+        resize(index,640);
+        return index;
     }
     fatal("RAMFB-MISSING")
+}
+
+/// IRQ masked. fw_cfg only reads the 28-byte configuration and completes
+/// a 16-byte descriptor in two fixed supervisor-only pages of coherent RAM.
+/// Never lend a pointer into a caller or the exception stack to this device.
+fn resize(index:u16,width:u32) {
+    if !matches!(width,320|640) || index<0x20 {fatal("RAMFB-MODE");}
+    let config=[0,PIXELS as u32,0x34325258,0,width,480,4*width];
+    let descriptor=DMA+0x5000;
+    let data=DMA+0x6000;
+    let control=(u32::from(index)<<16)|8|16;
+    for (i,v) in config.into_iter().enumerate(){write(data+4*i as u64,v.to_be());}
+    write(descriptor,control.to_be());
+    write(descriptor+4,28u32.to_be());
+    write(descriptor+8,0);
+    write(descriptor+12,(data as u32).to_be());
+    unsafe {
+        asm!("dsb sy",options(nostack));
+        ((FW+16)as *mut u64).write_volatile(descriptor.to_be());
+        asm!("dsb sy",options(nostack));
+    }
+    if read(descriptor)!=0 {fatal("RAMFB-DMA");}
 }
 
 pub fn init()->Hardware {
@@ -82,8 +96,7 @@ pub fn init()->Hardware {
     write(UART+0x28,1);
     write(UART+0x2c,0x70);
     write(UART+0x30,0x301);
-    framebuffer();
-    Hardware{disk:crate::virtio::Disk::new()}
+    Hardware{disk:crate::virtio::Disk::new(),selector:framebuffer(),width:640}
 }
 
 fn arm_timer() {

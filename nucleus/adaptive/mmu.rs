@@ -80,8 +80,8 @@ pub unsafe fn prepare(id:usize, image:&elf::Image, program:&[u8]) {
         for i in 0..TASKS {
             t.kernel(base(i)+KERNEL_STACK,base(i)+KERNEL_TOP,NORMAL|NX);
         }
-        // UART, GICv2 distributor and CPU interface. No other devices mapped.
-        for addr in [virt::UART,virt::DIST,virt::GIC] {
+        // Supervisor only. Fixed UART, GICv2 and fw_cfg.
+        for addr in [virt::UART,virt::DIST,virt::GIC,virt::FW] {
             t.kernel(addr,addr+PAGE,DEVICE|NX);
         }
         for s in image.segments() {
@@ -96,7 +96,7 @@ pub unsafe fn prepare(id:usize, image:&elf::Image, program:&[u8]) {
         }
         t.add(STACK,root+USER_STACK,TOP-STACK,NORMAL|EL0|NX);
         t.kernel(virt::BLOCK,virt::BLOCK+0x4000,DEVICE|NX);
-        t.kernel(virt::DMA,virt::DMA+0x5000,NORMAL|NX);
+        t.kernel(virt::DMA,virt::DMA+0x7000,NORMAL|NX);
         if id<=1 { t.add(EXCHANGE,POOL+SHARED,EXCHANGE_SIZE,NORMAL|EL0|NX); }
         if id==1 { t.add(SECTOR,POOL+BUFFER,PAGE,NORMAL|EL0|NX); }
         if id==0 {

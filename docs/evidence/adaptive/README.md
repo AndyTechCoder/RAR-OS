@@ -37,3 +37,19 @@ The new adaptive services suite also exercises directory graph validation,
 1,000 deterministic edits, stale writes, wrong keys, damaged sectors, and
 every write prefix of a multi-sector update with flush failures. These test
 Rust logic with a memory-backed device. They do not prove guest disk behavior.
+
+## Block devices and fresh mounts
+
+[Persistence transcripts](persistence.json) at bec49aed997d96b16f673282b88d7e760521f536
+with that reviewed controller (SHA-256
+496ef761363af01bbe2ee906fb949838bd02396265518462a0dfd7d65db7474b).
+The launcher started two separate emulator processes on each board, using
+the same temporary disk within each pair. A role with no framebuffer or
+console access committed two revisions through the primary synthetic ATA
+master on x86 or MMIO virtio block on ARM. With a fresh handshake, the
+second process recovered the first challenge, the original of a copied
+and restored file and a 16 KiB replacement document. The external verifier
+matched the first challenge and checked the whole-disk digest stayed the
+same on reopen. The medium and key are disposable lab data. These timings
+include firmware and the exchange with the controller and cannot be used
+to estimate physical media latency. Fault cut tests remain host tests.

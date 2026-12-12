@@ -31,10 +31,11 @@ fn descriptor(slot:u64,addr:u64,length:u32,flags:u16,next:u16) {
 pub struct Disk {
     mmio:u64,
     sequence:u16,
+    generation:u32,
     failed:bool,
 }
 impl Disk {
-    pub const fn new()->Self{Self{mmio:0,sequence:0,failed:false}}
+    pub const fn new()->Self{Self{mmio:0,sequence:0,generation:0,failed:false}}
 
     fn initialize(&mut self)->Option<()> {
         for slot in 0..32 {
@@ -68,6 +69,7 @@ impl Disk {
         if read32(m+0x100)!=16384 || read32(m+0x104)!=0 || read32(m+0xfc)!=generation {
             return None;
         }
+        self.generation=generation;
         // Never reuse the pages after a timeout. No DMA before QueueReady.
         unsafe{ptr::write_bytes(DMA as *mut u8,0,0x5000);}
         write16(AVAILABLE,1);
@@ -83,13 +85,20 @@ impl Disk {
         (read32(m+0x70)==15).then_some(())
     }
 
+    fn stable(&self)->bool {
+        let m=self.mmio;
+        read32(m+0x70)==15 && read32(m+0xfc)==self.generation &&
+        read32(m+0x100)==16384 && read32(m+0x104)==0 &&
+        read32(m+0xfc)==self.generation && read32(m+0x60)&2==0
+    }
+
     /// The caller has verified the current task is the sole disk service.
     pub fn transfer(&mut self,operation:u64,lba:u64)->Option<u64> {
         if self.failed || operation>2 || lba>=16384 || operation==2 && lba!=0 {return None;}
         self.failed=true;
         if self.mmio==0 {self.initialize()?;}
         let m=self.mmio;
-        if read32(m+0x70)!=15 {return None;}
+        if !self.stable() {return None;}
         let flush=operation==2;
         write32(HEADER,if flush {4} else {operation as u32});
         write32(HEADER+4,0);
@@ -117,7 +126,7 @@ impl Disk {
             barrier();
             let at=USED+4+8*slot;
             if done!=next || read32(at)!=0 || read32(at+4)!=(if operation==0 {513}else{1}) ||
-               unsafe{(RESULT as *const u8).read_volatile()}!=0 || read32(m+0x70)!=15 {
+               unsafe{(RESULT as *const u8).read_volatile()}!=0 || !self.stable() {
                 return None;
             }
             if operation==0 {

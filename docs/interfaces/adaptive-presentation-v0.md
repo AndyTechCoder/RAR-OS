@@ -1,0 +1,59 @@
+# Adaptive presentation v0
+
+A program owns its document, revision, editing position, scroll anchor and
+selection. The display service owns geometry and style. Input modes and screen
+attachments have no authority over files. Application code has no access to
+display registers. The trusted workspace compositor owns one bounded scanout.
+
+## Device and input contract
+
+A seat holds the built-in panel and up to three external displays. Mode
+dimensions are 240–8192 physical pixels per axis. Logical scale in percent
+is 75–300, with a minimum 240 by 240 logical extent. A display ID is positive
+and unique. Changes are atomic and carry a strictly increasing generation.
+Choose the largest attached external workspace, breaking ties by smallest ID,
+or the built-in panel when undocked. Explicit input capabilities are touch,
+pointer and keyboard. Removing the last input, the internal screen, or using
+an unknown ID is invalid. No automatic application relaunch.
+
+Pointer and touch contacts carry display and generation. Cancel capture when
+the active device, scale or input set changes. Ignore obsolete contact endings
+and reject coordinates outside the active extent. A key, touch or pointer
+action is delivered only when its input is enabled. Choose controls and
+content positions from logical geometry and reach. Below 560 logical pixels
+wide use a single pane. Otherwise a sidebar and document share the view.
+Input coordinates and rendered geometry use the same transform.
+
+For the cloud test, a fixed virtual connector reports a 320×480 touch panel
+and a 640×480 external screen with a keyboard and pointer. The foreground
+service can request only these two exact scanout widths through operation 11,
+which has no general port, register, target address or firmware arguments.
+There is one visible virtual output. This does not claim simultaneous
+independent multi-monitor presentation or physical USB hotplug.
+
+## State, lifecycle and rendering
+
+The shell owns logical app instances. Stable in-session identity survives
+suspension and display change. A dirty editor cannot be closed silently on
+a failed save. Read-only and conflicted data must remain distinguishable.
+Settings, Notes, Files and Terminal use a single semantic action surface with
+keyboard alternatives and accessible names. The renderer consumes immutable
+view state, color roles, typography and shape tokens. It may be replaced
+without changing app or disk state. Versioned preferences remain reversible.
+
+Only the test connector can generate connection changes. Malformed input is
+ignored without reinterpreting it as a different modality. No application
+grants derive from the desktop state. Use structured input and state tests
+plus guest framebuffer observations to validate the transitions.
+
+## Virtual connector frames
+
+The first byte is the type, the second is a positive generation, followed
+by type-specific data. Little-endian u16 x and y follow T (touch click) or P
+(pointer move). A length byte and 1–8 UTF-8 bytes follow I (touch keyboard
+commit) or K (keyboard commit). D takes the attached ID, u16 width and height,
+and input mask. U takes the departing ID and input mask. S finishes the
+session. Only the exact virtual devices described above are accepted. Each
+bounded frame is requested explicitly. Timeout, invalid text, trailing input
+or an unknown opcode terminates the exchange. Stale input cannot target a
+new display. A generation beyond 255 requires a new connection.

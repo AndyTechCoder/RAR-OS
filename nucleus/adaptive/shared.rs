@@ -5,6 +5,7 @@
 pub mod abi;
 #[path="../../core/adaptive/elf.rs"]
 pub mod elf;
+#[cfg(any(test,target_arch="x86_64"))] pub mod ata_policy;
 use abi::*;
 
 pub const TASKS: usize = 4;
@@ -20,6 +21,7 @@ pub trait Board {
     fn input(&mut self) -> Option<u8>;
     fn output(&mut self, value: u8);
     fn display(&self) -> u64;
+    fn mode(&mut self, width:u32)->u64;
     fn disk(&mut self, _a:u64, _b:u64) -> u64 { DENIED }
 }
 
@@ -109,6 +111,7 @@ impl Scheduler {
                 0
             }
             DISPLAY if from==0 => io.display(),
+            MODE if from==0 && matches!(a,320|640) && b==0 => io.mode(a as u32),
             DISK if from==1 => io.disk(a,b),
             _ => DENIED,
         }
@@ -123,6 +126,7 @@ mod tests {
         fn input(&mut self)->Option<u8> { self.0+=1; Some(10) }
         fn output(&mut self,_:u8){self.0+=1;}
         fn display(&self)->u64{640}
+        fn mode(&mut self,w:u32)->u64{w.into()}
         fn disk(&mut self,_:u64,_:u64)->u64{42}
     }
     #[test]
@@ -150,8 +154,12 @@ mod tests {
     fn no_ambient_io() {
         let mut io=Probe(0);
         let mut s=Scheduler::new();
+        assert_eq!(s.call(MODE,320,0,&mut io),320);
+        assert_eq!(s.call(MODE,0x100000280,0,&mut io),DENIED);
+        assert_eq!(s.call(MODE,640,1,&mut io),DENIED);
         for _ in 1..TASKS {
             s.next();
+            assert_eq!(s.call(MODE,640,0,&mut io),DENIED);
             for op in [INPUT,OUTPUT,DISPLAY,LIVE,999] {
                 assert_eq!(s.call(op,65,0,&mut io),DENIED);
             }

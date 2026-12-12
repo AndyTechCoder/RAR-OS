@@ -19,3 +19,4 @@ pub const DISK:u64=10;
 pub const EXCHANGE:u64=0x1a00000;
 pub const EXCHANGE_SIZE:u64=1024*1024;
 pub const SECTOR:u64=0x1c00000;
+pub const MODE:u64=11;

@@ -1,14 +1,19 @@
 //! Primary ATA master only, polling, no DMA, reset or interrupt enable.
 //! The sole storage role is permitted to manage this entire synthetic disk.
 use crate::{input,out};
-use super::shared::abi::SECTOR;
+use super::shared::{abi::SECTOR,ata_policy::Phase};
 use core::arch::asm;
+
+// Single processor with IF cleared throughout this gate.
+static mut STATE:Phase=Phase::Idle;
 
 pub fn transfer(op:u64,value:u64)->Option<u64>{
     let byte=u8::try_from(value).ok()?;
     // SAFETY: always entered from the role-1 trap, IF=0, with its own single
     // fixed RW/NX sector page. Only the exact QEMU master port range is used.
     unsafe{
+        let next=STATE.next(op,byte)?;
+        if matches!(op,2..=7) && input(0x3f6)&0xe9!=0x40 {return None;}
         match op {
             1 if byte==0=>return Some(u64::from(input(0x3f6))),
             2 if byte<=1=>out(0x1f2,byte),
@@ -32,6 +37,7 @@ pub fn transfer(op:u64,value:u64)->Option<u64>{
             }
             _=>return None,
         }
+        STATE=next;
     }
     Some(0)
 }

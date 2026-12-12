@@ -36,6 +36,33 @@ impl Board for BootHardware {
     }
     fn disk(&mut self,a:u64,b:u64)->u64 {ide::transfer(a,b).unwrap_or(DENIED)}
     fn display(&self)->u64 { self.pitch | self.format<<32 }
+    fn mode(&mut self,width:u32)->u64 {
+        // QEMU stdvga exposes the Bochs VBE extension. Preserve the boot
+        // physical base. Only use the first 640x480 pixels of the GOP span.
+        if !matches!(width,320|640) || self.framebuffer_bytes<640*480*4 {return DENIED;}
+        fn index(i:u16){
+            unsafe{asm!("out dx,ax",in("dx")0x1ceu16,in("ax")i,options(nostack,preserves_flags));}
+        }
+        fn value(i:u16)->u16{
+            index(i);
+            let result:u16;
+            unsafe{asm!("in ax,dx",in("dx")0x1cfu16,out("ax")result,options(nostack,preserves_flags));}
+            result
+        }
+        if !(0xb0c0..=0xb0c5).contains(&value(0)) {return DENIED;}
+        let w=width as u16;
+        // Transport is supervisor-only, one CPU, no IRQ interleaving.
+        for (i,v) in [(4,0),(1,w),(2,480),(3,32),(6,w),(8,0),(9,0),(4,0x41)] {
+            index(i);
+            unsafe {asm!("out dx,ax",in("dx")0x1cfu16,in("ax")v,options(nostack,preserves_flags));}
+        }
+        if value(1)!=w || value(2)!=480 || value(3)!=32 || value(6)!=w || value(4)&1==0 {
+            fatal("RAR-PANIC:DISPLAY-MODE");
+        }
+        self.pitch=u64::from(width);
+        self.format=1;
+        self.display()
+    }
 }
 
 const POOL:u64=0x400000;

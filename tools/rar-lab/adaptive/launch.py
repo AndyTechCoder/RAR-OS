@@ -80,8 +80,17 @@ def boot(arch, scenario, nonce, episode, volume):
         for i in range(4):
             exchanges.append((f"RAR-LAB:VOLUME-{i}".encode(), volume[i*8:i*8+8] + b"\n"))
     if scenario == "workspace":
-        exchanges.extend([(b"RAR-LAB:COMPACT", b"D"), (b"RAR-LAB:WIDE", b"U"),
-                          (b"RAR-LAB:RESUME", b"S")])
+        # Fixed virtual display connector. Events fit a UART FIFO even when
+        # the consumer is scheduled out. Real scanout is sampled through QMP.
+        exchanges.extend([
+            (b"RAR-LAB:TOUCH", bytes([ord("T"), 1, 21, 1, 0xd0, 0])),
+            (b"RAR-LAB:COMPOSE", b"I\x01\x08" + nonce),
+            (b"RAR-LAB:COMPACT", bytes([ord("D"), 1, 2, 128, 2, 224, 1, 6])),
+            (b"RAR-LAB:POINTER", bytes([ord("P"), 2, 14, 2, 219, 0])),
+            (b"RAR-LAB:KEYS", b"K\x02\x03 \xc2\xb7"),
+            (b"RAR-LAB:WIDE", bytes([ord("U"), 2, 2, 1])),
+            (b"RAR-LAB:RESUME", b"S\x03"),
+        ])
     exchanges.append((b"RAR-LAB:COMPLETE", None))
     result = dict(episode=episode, argv=args, frames=[], elapsed_ms=[], complete=False)
     deadline = time.monotonic() + 40
@@ -114,7 +123,8 @@ def boot(arch, scenario, nonce, episode, volume):
                     if reply is None:
                         result["complete"] = True
                         return result
-                    if scenario == "workspace" and trigger != b"RAR-LAB:READY":
+                    if scenario == "workspace" and trigger in (
+                            b"RAR-LAB:COMPACT", b"RAR-LAB:WIDE", b"RAR-LAB:RESUME"):
                         result["frames"].append(capture(len(result["frames"])))
                     proc.stdin.write(reply)
                     proc.stdin.flush()
