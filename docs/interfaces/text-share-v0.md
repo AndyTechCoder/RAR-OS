@@ -125,3 +125,27 @@ Diagnostic records contain synthetic digests and counters only.
 - An Android receiving Activity, manifest filter resolver, third-party
   service chooser and automatic preference for a default handler each
   require separate tests before claiming support.
+
+## Profile and storage rules
+
+In this version only the signed single-activity Pocket card update can
+offer text to Notes. Admission rejects a multi-activity program that can
+call this outgoing interface, before creating a lease. This preserves the
+separate result protocol. The shipped card uses a single-line field.
+Line breaks are exercised in the program, codec and document tests.
+
+The trusted shell explains that people using either local profile can
+read the copy in the shared native workspace. No application receives a
+document grant to that workspace. Select Notes on a separate row from Save. Cancel never
+creates a copy. Clear keyboard selection when a decision changes, and
+require a new frame after any scale or screen transition. A second tap
+at the old Notes position cannot save even with a fresh generation.
+
+On approval create one root file named Shared card. When that name is
+in use, try Shared card 2 and the next free integer suffix up to the
+workspace limit. A busy, full or read-only tree refuses before any write.
+If the document was added and durable storage reports an error, quarantine
+subsequent writes to that workspace. Keep the approved copy in memory and
+display a native storage error. Neither Save nor Finish can resubmit it.
+Check the file identifier, parent, version, name and contents from the
+readback. Only the native shell can inspect the resulting record.

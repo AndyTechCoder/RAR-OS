@@ -29,6 +29,7 @@ CAPTURES = {
     "localtimeout": (2, 2, 0), "offertimeout": (2, 5, 0),
     "pair": (2, 7, 0), "offline": (2, 3, 0), "decline": (2, 7, 0),
     "silent": (2, 4, 0), "unpaired": (2, 4, 0), "lostreceipt": (2, 7, 0),
+    "send_arm64": (13, 9), "send_x64": (13, 9),
     "cards_arm64": (14, 8), "cards_x64": (14, 8),
     "routes_arm64": (12, 10), "routes_x64": (12, 10),
     "apps_arm64": (17, 9), "apps_x64": (17, 9), "removal": (5, 6, 4),
@@ -216,8 +217,9 @@ def main(controller, source, arch, scenario):
         packer = command([*GIT, "show", pin + ":tools/rar-lab/modern/boot_image.py"]).decode()
         routes = scenario in ("routes_arm64","routes_x64")
         cards = scenario in ("cards_arm64","cards_x64")
+        sends = scenario in ("send_arm64","send_x64")
         clients = scenario == "clients"
-        optional = routes or cards or clients or scenario in ("apps_arm64", "apps_x64", "removal")
+        optional = routes or cards or sends or clients or scenario in ("apps_arm64", "apps_x64", "removal")
         extra = ",False,True" if clients else ",True" if scenario == "recovery" else ""
         images_out = [execute(pin, images, "build", f"build({arch!r},{packer!r},{optional!r}{extra})", src, directory,
                               "build-" + suffix, records) for suffix in ("a", "b")]
@@ -240,7 +242,7 @@ def main(controller, source, arch, scenario):
                 f"removal({arch!r}, {len(blob)}, {(sha(blob),sha(other))!r}, {tokens!r}, {volume!r}{profile})")
             blob += other
         elif optional:
-            name = "postcards.py" if cards else "routes.py" if routes else "app_frames.py"
+            name = "sends.py" if sends else "postcards.py" if cards else "routes.py" if routes else "app_frames.py"
             call = trusted(pin, name) + "\n" + call
         if scenario in ("pair", "offline", "decline", "silent", "unpaired", "lostreceipt",
                         "localtimeout", "offertimeout"):

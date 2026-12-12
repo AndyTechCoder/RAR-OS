@@ -77,11 +77,26 @@ impl Layout {
         let x = panel.x + 16;
         let w = width - 32;
         let base = panel.bottom() - 60;
-        let cancel = Rect::new(x, base, (w - 8) / 2, 46);
-        let primary = Rect::new(cancel.right() + 8, base, w - cancel.w - 8, 46);
-        let earlier = Rect::new(x, base - 50, 56, 44);
+        // Separate rows for selection and approval. A second tap in
+        // place must not save, including one stamped for the new frame.
+        let (cancel, primary) = if offer.state == State::Picker {
+            (Rect::new(x, base, w, 46), Rect::new(x, base - 54, w, 46))
+        } else {
+            let cancel = Rect::new(x, base, (w - 8) / 2, 46);
+            (
+                cancel,
+                Rect::new(cancel.right() + 8, base, w - cancel.w - 8, 46),
+            )
+        };
+        let earlier = Rect::new(x, primary.y - 50, 56, 44);
         let later = Rect::new(x + w - 56, earlier.y, 56, 44);
-        let preview = Rect::new(x, panel.y + 94, w, earlier.y - panel.y - 98);
+        let top = panel.y
+            + if offer.state == State::Review {
+                120
+            } else {
+                94
+            };
+        let preview = Rect::new(x, top, w, earlier.y - top - 4);
         let content = preview.inset(12, 10);
         let rows = (content.h / style.body.line()) as usize;
         if rows == 0 {
@@ -239,6 +254,16 @@ impl Offer {
             ..row
         };
         g.label(c, byline, caption, st.meta, p.muted, false)?;
+        if self.state == State::Review {
+            g.label(
+                c,
+                area(88, 26),
+                "Both profiles can read it",
+                st.label,
+                p.ink,
+                false,
+            )?;
+        }
         let r = g.preview;
         c.rounded(r, st.item_corner, p.rule);
         c.rounded(r.inset(1, 1), st.item_corner - 1, p.pane);
@@ -292,7 +317,7 @@ impl Offer {
                 g.label(c, nav, meta.as_str(), st.meta, p.muted, true)?;
             }
             g.button(c, g.cancel, "Cancel", Target::Cancel, self.focus)?;
-            if self.state == State::Picker && g.primary.w >= 116 {
+            if self.state == State::Picker {
                 let a = g.primary;
                 g.button(c, a, "", Target::Next, self.focus)?;
                 let off = a.x + (a.w - st.label.measure("Notes") - 40) / 2;
@@ -300,17 +325,7 @@ impl Offer {
                 let label = Rect::new(off + 40, a.y, a.right() - off - 40, a.h);
                 g.label(c, label, "Notes", st.label, p.on_accent, false)?;
             } else {
-                g.button(
-                    c,
-                    g.primary,
-                    if self.state == State::Picker {
-                        "Notes"
-                    } else {
-                        "Save"
-                    },
-                    Target::Next,
-                    self.focus,
-                )?;
+                g.button(c, g.primary, "Save", Target::Next, self.focus)?;
             }
         } else {
             let (first, second) = match self.state {
@@ -493,7 +508,13 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
         offer.finish(State::Busy);
         match result {
             Ok(id) => {
-                if let Err(error) = self.workspace.save(commit) {
+                // No failed handoff is retryable, even if a sink reports
+                // a definite error. Preserve the approved in-memory copy
+                // and apply the workspace's sticky write quarantine.
+                if let Err(error) = self
+                    .workspace
+                    .save(|docs| commit(docs).map_err(|_| FileError::Uncertain))
+                {
                     self.problem(Error::Uncertain);
                     self.show(Page::Native);
                     return Err(error);
@@ -508,6 +529,12 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
         Ok(())
     }
     /// For synthetic lab digests. No application can read this projection.
+    pub(crate) fn approved_document(&self) -> Option<u32> {
+        match self.offer.as_ref()?.state {
+            State::Saved(id) => Some(id),
+            _ => None,
+        }
+    }
     pub(crate) fn offer_status(&self) -> Result<(u8, u16, u8, &[u8])> {
         self.validate_offer()?;
         let offer = self.offer.as_ref().ok_or(Error::State)?;

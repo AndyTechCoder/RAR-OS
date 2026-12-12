@@ -22,7 +22,8 @@ LAB = "tools/rar-lab/adaptive/"
 MIB = 1024 * 1024
 ROUTES = ("routes_arm64", "routes_x64")
 CARDS = ("cards_arm64", "cards_x64")
-APPS = ("apps_arm64", "apps_x64", *ROUTES, *CARDS)
+SENDS = ("send_arm64", "send_x64")
+APPS = ("apps_arm64", "apps_x64", *ROUTES, *CARDS, *SENDS)
 PAIRS = ("pair", "offline", "decline", "unpaired", "silent", "lostreceipt", "localtimeout", "offertimeout")
 FIRST_REVIEW = "b0875443ff91acb2f63eb7a5b016ff72189c9119"
 FIRST_RENDERER = "e30ef37923f07b77a07c2f9b6aeef41963c5c1641060f1874f5cdf03f743dc81"
@@ -174,7 +175,7 @@ def program(r, scripts, record, primary_length):
             args.append(mode)
         return header + scripts["pair.py"] + "\npair(" + ", ".join(map(repr, args)) + ")"
     if mode in APPS:
-        header += scripts["postcards.py" if mode in CARDS else "routes.py" if mode in ROUTES else "app_frames.py"] + "\n"
+        header += scripts["sends.py" if mode in SENDS else "postcards.py" if mode in CARDS else "routes.py" if mode in ROUTES else "app_frames.py"] + "\n"
     return header + "launch(" + ",".join(map(repr, args)) + ")"
 
 
@@ -203,6 +204,8 @@ class Audit:
         check(r["images"] == self.images and r["runner"]["system"] == "Linux", "lab identity")
         audit = {"controller_sha256": self.controller, "input_tar_sha256": self.source_hash,
                  "journal_sha256": digest(journal), "phases": {}}
+        if scenario in SENDS:
+            self.scripts["sends.py"] = git("cat-file","blob",self.pin+":"+LAB+"sends.py").decode()
         if scenario in CARDS:
             self.scripts["postcards.py"] = git("cat-file","blob",self.pin+":"+LAB+"postcards.py").decode()
         if scenario in ROUTES:
@@ -234,7 +237,7 @@ class Audit:
                                       "elapsed_seconds": rec["elapsed"]}
         fixture = None
         if scenario in APPS:
-            name = "postcards.py" if scenario in CARDS else "routes.py" if scenario in ROUTES else "app_frames.py"
+            name = "sends.py" if scenario in SENDS else "postcards.py" if scenario in CARDS else "routes.py" if scenario in ROUTES else "app_frames.py"
             fixture = self.scripts[name].encode()
             # The previous gesture stream is reviewed and separately pinned.
             # Never execute arbitrary code from a source under evaluation.

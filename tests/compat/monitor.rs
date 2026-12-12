@@ -70,6 +70,12 @@ impl Monitor {
             .unwrap();
         self.hash.update(bytes).unwrap();
     }
+    fn document(&mut self, item: super::services::tree::Item<'_>) {
+        for value in [item.id, item.parent, item.version] {
+            self.field(&value.to_le_bytes());
+        }
+        self.field(item.name.as_bytes());
+    }
     pub fn observe<S: Store, C: Channel>(
         &mut self,
         ui: &mut Front<'_, '_, S, C>,
@@ -133,6 +139,9 @@ impl Monitor {
         let mut stats = Stats::default();
         let page = match ui.page() {
             Page::Native => {
+                if let Ok(item) = ui.workspace.docs().get(ui.workspace.note.document()) {
+                    self.document(item);
+                }
                 self.field(ui.workspace.note.text().as_bytes());
                 self.field(&ui.workspace.preferences.encode());
                 #[cfg(rar_pad)]
@@ -155,6 +164,9 @@ impl Monitor {
                 self.field(&offset.to_le_bytes());
                 self.field(&[focus]);
                 self.field(text);
+                if let Some(id) = ui.approved_document() {
+                    self.document(ui.workspace.docs().get(id).map_err(|_| Error::Integrity)?);
+                }
                 stage
             }
             Page::Problem(e) => return Err(e),

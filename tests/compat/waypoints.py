@@ -109,6 +109,8 @@ def component(kind,version,case):
     click+=call(EDIT,"getText",[],[1],EDITABLE,2)+call(OBJECT,"toString",[],[2],STRING,2)
     if detail:
         click+=d.new(0,INTENT)+call(INTENT,"<init>",[],[0],mode="direct")
+        if case=="waysend":
+            click+=call(ACT,"startActivity",[INTENT],[7,0])
         click+=key("choice" if version==1 else "revised")+put()
         click+=constant(5,7 if case=="wayresult" else -1)+call(ACT,"setResult",["I",INTENT],[7,5,0])
         if case=="waycopy":
@@ -183,7 +185,7 @@ def application(signer,version=1,case=""):
 def vectors(key):
     for version,label in enumerate(["waypoints","waypoints2","waypoints3"],1):
         yield label,application(key,version)
-    for case in ["waytarget","wayinvalid","wayalias","wayremote","waypublic","wayfilter",
+    for case in ["waysend","waytarget","wayinvalid","wayalias","wayremote","waypublic","wayfilter",
                  "wayabsent","wayextra","wayzero","waymax","wayneg","waybig","wayresult",
                  "waycopy","wayrepeat","wayexhaust","waytwo","wayempty","waylong","wayprivate","waystaged"]:
         yield case,application(key,3 if case in ("wayinvalid","wayresult") else 1,case)

@@ -129,11 +129,14 @@ def boot(arch, scenario, nonce, episode, volume):
     # No host paths, filenames, guest commands or shell are accepted.
     routes = scenario in ("routes_arm64","routes_x64")
     cards = scenario in ("cards_arm64","cards_x64")
-    optional = routes or cards or scenario in ("apps_arm64", "apps_x64")
+    sends = scenario in ("send_arm64","send_x64")
+    optional = routes or cards or sends or scenario in ("apps_arm64", "apps_x64")
     clients = scenario == "clients"
     detach = clients or scenario == "removal"
     mode = {"removal": {1:b"E",2:b"N",3:b"e"}.get(episode),
             "clients": {1:b"E",2:b"N",3:b"e"}.get(episode),
+            "send_arm64": b"Q" if episode == 1 else b"q",
+            "send_x64": b"Z" if episode == 1 else b"z",
             "cards_arm64": b"F" if episode == 1 else b"f",
             "cards_x64": b"O" if episode == 1 else b"o",
             "routes_arm64": b"I" if episode == 1 else b"i",
@@ -173,7 +176,7 @@ def boot(arch, scenario, nonce, episode, volume):
         if clients or episode != 2:
             exchanges.append((b"RAR-LAB:RETURN", b"Y"))
     if optional:
-        generate = postcard_frames if cards else route_frames if routes else app_frames
+        generate = send_frames if sends else postcard_frames if cards else route_frames if routes else app_frames
         frames, snapshots, _, _ = generate(nonce, episode)
         check(len(frames) <= (576 if cards else 96), "bounded input")
         exchanges.extend((b"RAR-LAB:NEXT" if index < 96 else b">", payload)
@@ -261,7 +264,8 @@ def launch(arch, scenario, expected, nonce, second, volume):
     resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024**2,) * 2)
     check(re.fullmatch("[0-9a-f]{8}", second) and second != nonce, "second challenge")
     check(scenario in ("boot", "workspace", "persistence", "session", "recovery", "apps_arm64", "apps_x64",
-                       "routes_arm64", "routes_x64", "cards_arm64", "cards_x64"), "fixed scenario")
+                       "routes_arm64", "routes_x64", "cards_arm64", "cards_x64",
+                       "send_arm64", "send_x64"), "fixed scenario")
     check(re.fullmatch("[0-9a-f]{8}", nonce), "nonce")
     blob = sys.stdin.buffer.read(16777217)
     artifact(arch, blob, expected)
@@ -271,6 +275,7 @@ def launch(arch, scenario, expected, nonce, second, volume):
         f.truncate(8388608)
     results = [boot(arch, scenario, nonce.encode(), 1, volume.encode())]
     if scenario in ("persistence","session","recovery","apps_arm64","apps_x64",
-                    "routes_arm64","routes_x64","cards_arm64","cards_x64") and results[0]["complete"]:
+                    "routes_arm64","routes_x64","cards_arm64","cards_x64",
+                    "send_arm64","send_x64") and results[0]["complete"]:
         results.append(boot(arch, scenario, second.encode(), 2, volume.encode()))
     print(json.dumps(results))

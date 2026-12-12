@@ -75,6 +75,7 @@ enum Trace {
     Library,
     Routes,
     Postcards,
+    Sends,
 }
 
 fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
@@ -87,6 +88,7 @@ fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
         let mut home = Vec::new();
         let mut lines = match trace {
             Trace::Routes => include_str!("routes.hex"),
+            Trace::Sends => include_str!("sends.hex"),
             Trace::Postcards => include_str!("postcards.hex"),
             Trace::Library => include_str!("session.hex"),
         }
@@ -207,6 +209,10 @@ fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
                     "pass {pass}, step {step}, {frame_event:?}, {:?}",
                     ui.page()
                 );
+                if trace == Trace::Sends {
+                    sends::check(&mut ui, pass, step, mark, &a, &b);
+                    continue;
+                }
                 if trace == Trace::Postcards {
                     postcards::check(&mut ui, pass, step, mark, &a, &b);
                     continue;
@@ -379,7 +385,7 @@ fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
             assert_eq!(ui.page(), Page::Library);
             assert_eq!(
                 ui.workspace.note.text().contains(&a),
-                trace == Trace::Library
+                matches!(trace, Trace::Library | Trace::Sends)
             );
             println!("MODEL {pass} {}", hex(model));
             assert!(draws.partial > 0 && draws.pixels < draws.total);
@@ -426,6 +432,13 @@ fn replay_routes() {
 fn replay_postcards() {
     replay("RAR_POSTCARD_REPLAY", Trace::Postcards);
 }
+#[test]
+fn replay_sends() {
+    replay("RAR_SEND_REPLAY", Trace::Sends);
+}
+#[path = "sends.rs"]
+mod sends;
+
 fn replay(variable: &str, trace: Trace) {
     if let Ok(list) = std::env::var(variable) {
         for job in list.split(' ') {

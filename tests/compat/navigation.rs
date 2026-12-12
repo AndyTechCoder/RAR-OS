@@ -99,6 +99,7 @@ fn unsupported_child_influences_fallback_but_cannot_mask_invalid_code() {
         for (src, expected) in [
             (include_str!("wayinvalid.hex"), Error::InvalidCode),
             (include_str!("waytarget.hex"), Error::InvalidCode),
+            (include_str!("waysend.hex"), Error::Unsupported),
             (include_str!("wayabsent.hex"), Error::InvalidCode),
             (include_str!("wayalias.hex"), Error::Format),
             (include_str!("wayextra.hex"), Error::Format),
@@ -604,5 +605,34 @@ fn staged_parent_editor_survives_while_abandoned_child_editors_are_reclaimed() {
                 assert_eq!(field(&a), "held 23");
             }
         });
+    }
+}
+
+#[test]
+fn mixed_send_refuses_before_activation_and_the_next_release_still_opens() {
+    for cpu in CPUS {
+        let pin = bytes(include_str!("pinned.hex")).try_into().unwrap();
+        let mut dex = [0; 16384];
+        let mut scratch = [0; 16384];
+        let rights = Cell::new(Rights::ALL);
+        let mut host = Host::new(&rights);
+        let mut plan = Plan::EMPTY;
+        for (index, pref) in ROUTES.into_iter().enumerate() {
+            let bad = bytes(include_str!("waysend.hex"));
+            assert_eq!(
+                Program::admit(&bad, &pin, cpu, &mut dex, &mut scratch).err(),
+                Some(Error::Unsupported)
+            );
+            assert_eq!(host.opened.len(), index);
+            let good = bytes(include_str!("pocket2.hex"));
+            let p = Program::admit(&good, &pin, cpu, &mut dex, &mut scratch).unwrap();
+            let mut a = p
+                .start(pref, &mut host, &mut [], &mut plan, Limits::MAX)
+                .unwrap();
+            assert_eq!(a.view().title.as_str(), "Pocket card");
+            a.finish().unwrap();
+            drop(a);
+            assert_eq!(host.closed.len(), index + 1);
+        }
     }
 }

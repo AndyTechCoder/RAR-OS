@@ -119,14 +119,14 @@ def build(arch, packer, optional=False, interrupted=False, clients=False):
         users.append(("apps/adaptive/calc_main.rs", "calculator.elf"))
     for source, name in users:
         flags = elf.copy()
-        if clients and optional:
-            if name == "calculator.elf":
+        if optional:
+            if clients and name == "calculator.elf":
                 # The same application binary must run on either system.
                 cfg = flags.index("rar_compat")
                 check(flags[cfg-1] == "--cfg", "compatibility flag")
                 del flags[cfg-1:cfg+1]
             elif name == "application.elf":
-                # Keep the combined shell within the fixed two MiB ELF
+                # Keep every optional shell within the fixed two MiB ELF
                 # mapping. Preserve code generation for both app workers.
                 flags[flags.index("-Copt-level=2")] = "-Copt-level=s"
         run([*flags, source, "-o", name])

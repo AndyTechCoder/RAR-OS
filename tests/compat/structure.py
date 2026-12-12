@@ -99,7 +99,7 @@ def inspect_apk(work,name):
 
 if __name__=="__main__":
     with tempfile.TemporaryDirectory() as path:
-        for sample in ("trail","trail2","trail3","pages","pocket","waypoints","waypoints2","waypoints3","wayinvalid",
+        for sample in ("trail","trail2","trail3","pages","pocket","waypoints","waypoints2","waypoints3","wayinvalid","waysend",
                        "postcard","postcard2","poststring","postxml","postwide","postowner","posttouch","dormant","pocket2",
                        *sorted(p.stem for p in ROOT.glob("send*.hex") if p.stem!="sends")):
             inspect_apk(Path(path),sample)

@@ -411,6 +411,7 @@ enum Exercise {
     Library,
     Routes,
     Postcards,
+    Sends,
     Detach,
 }
 
@@ -479,7 +480,30 @@ fn run<'a>(
     fix(p.catalog());
     signal(format_args!("RAR-CPU:{}", cpu.machine()));
     interact(&mut Front::new(&mut workspace, &mut p, cpu));
-    if exercise == Exercise::Postcards {
+    if exercise == Exercise::Sends {
+        // Read the delivered documents from the workspace. The shell
+        // cannot use the application's private state as a substitute.
+        let docs = workspace.docs();
+        let first = docs.get(docs.find(0, "Shared card").unwrap()).unwrap();
+        assert_eq!(first.version, 1);
+        assert!(first.data.starts_with("Café ".as_bytes()));
+        assert_eq!(first.data.len(), "Café ".len() + 8);
+        let shown = if resume {
+            let next = docs.get(docs.find(0, "Shared card 2").unwrap()).unwrap();
+            assert_eq!(next.version, 1);
+            assert!(next.data.starts_with(first.data));
+            assert_eq!(&next.data[first.data.len()..first.data.len() + 3], b" + ");
+            assert_eq!(next.data.len(), first.data.len() + 11);
+            next
+        } else {
+            assert!(docs.find(0, "Shared card 2").is_err());
+            first
+        };
+        assert_eq!(workspace.note.document(), shown.id);
+        assert_eq!(workspace.note.text().as_bytes(), shown.data);
+        floor(&mut p, cpu, Item::Card, 2);
+        line(b"RAR-CHECK:CARD-FLOOR");
+    } else if exercise == Exercise::Postcards {
         floor(&mut p, cpu, Item::Postcard, 2);
         line(b"RAR-CHECK:POSTCARD-FLOOR");
     } else if exercise == Exercise::Routes {
@@ -511,10 +535,11 @@ pub fn session(mode: u8, token: u32) {
         b'E' => Exercise::Detach,
         b'I' | b'K' => Exercise::Routes,
         b'F' | b'O' => Exercise::Postcards,
+        b'Q' | b'Z' => Exercise::Sends,
         b'G' | b'X' => Exercise::Library,
         _ => panic!(),
     };
-    let cpu = if matches!(mode.to_ascii_uppercase(), b'G' | b'I' | b'F')
+    let cpu = if matches!(mode.to_ascii_uppercase(), b'G' | b'I' | b'F' | b'Q')
         || (exercise == Exercise::Detach && cfg!(target_arch = "x86_64"))
     {
         Cpu::Arm64

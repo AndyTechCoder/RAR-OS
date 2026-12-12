@@ -243,6 +243,12 @@ impl Bindings {
                     Op::Call(kind, mid, _) => {
                         let target = table.resolve(mid, kind)?;
                         match target {
+                            // A result timeline and a plain text send
+                            // cannot share a v0 response. Refuse linkage
+                            // before opening a lease on either engine.
+                            Target::Service(Api::Send) if detail.is_some() => {
+                                return Err(Error::Unsupported);
+                            }
                             Target::Service(Api::Base) => check(id == component.init)?,
                             Target::Service(Api::Open | Api::LocalIntent) => {
                                 check(is_caller && detail.is_some())?

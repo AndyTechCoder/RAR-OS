@@ -138,7 +138,7 @@ pub extern "C" fn _start(id:u64)->! {
     assert!(if cfg!(rar_compat){matches!(mode,b'E'|b'e')}else{mode==b'N'});
     match mode {
         #[cfg(rar_compat)]
-        b'G'|b'X'|b'g'|b'x'|b'E'|b'e'|b'I'|b'i'|b'K'|b'k'|b'F'|b'f'|b'O'|b'o'=>optional::session(mode,value),
+        b'G'|b'X'|b'g'|b'x'|b'E'|b'e'|b'I'|b'i'|b'K'|b'k'|b'F'|b'f'|b'O'|b'o'|b'Q'|b'q'|b'Z'|b'z'=>optional::session(mode,value),
         #[cfg(not(rar_compat))]
         b'N'=>video::continued(value),
         b'B'=>(),

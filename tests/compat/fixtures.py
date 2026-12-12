@@ -38,7 +38,7 @@ def main():
     else:
         for name,data in known.items():
             assert (ROOT/(name+".hex")).read_bytes() == data.encode("ascii")+b"\n", name
-        assert set(p.stem for p in ROOT.glob("*.hex")) == set(known) | {"session", "removal", "routes", "postcards", "clients"}  # connector traces checked by the lab tests
+        assert set(p.stem for p in ROOT.glob("*.hex")) == set(known) | {"session", "removal", "routes", "postcards", "clients", "sends"}  # connector traces checked by the lab tests
         print(len(known),"public vectors regenerated and compared")
 
 

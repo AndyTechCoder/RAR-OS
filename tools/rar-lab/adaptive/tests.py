@@ -5,7 +5,7 @@ import unittest
 
 HERE = Path(__file__).parent
 scope = {"__name__": "data_only"}
-for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "pair", "removal", "controller", "verify"):
+for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "sends", "pair", "removal", "controller", "verify"):
     path = HERE / (name + ".py")
     exec(compile(path.read_text(), str(path), "exec"), scope)
 
@@ -45,7 +45,8 @@ class Lab(unittest.TestCase):
         limits=scope["CAPTURES"]
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair",
                                       "recovery","apps_arm64","apps_x64","removal","clients",
-                                      "routes_arm64","routes_x64","cards_arm64","cards_x64","offline","decline",
+                                      "routes_arm64","routes_x64","cards_arm64","cards_x64","send_arm64","send_x64",
+                                      "offline","decline",
                                       "silent","unpaired","lostreceipt","localtimeout","offertimeout"})
         for token in [b"12345678",b"deadbeef"]:
             frames=tuple(len(scope["app_frames"](token,n)[1])+1 for n in (1,2))
@@ -147,6 +148,46 @@ class Lab(unittest.TestCase):
         for token, episode in [(b"00",1),("deadbeef",2),(b"1234\0def",1),(b"12345678",0),(b"12345678",3)]:
             with self.assertRaises(ValueError):
                 make(token,episode)
+
+    def test_send_requires_separate_consent_and_an_independent_note(self):
+        self.assertEqual(scope["send_fixture"](),
+                         (HERE.parents[2] / "tests/compat/sends.hex").read_text())
+        make = scope["send_frames"]
+        for token,episode in [(b"fff",1),(b"FFFFFFFF",1),("12345678",1),(b"12345678",True),
+                              (b"1234 567",2),(b"12345678",0),(b"12345678",3)]:
+            with self.assertRaises(ValueError):
+                make(token,episode)
+        for n,total,count in [(1,32,13),(2,23,9)]:
+            events,names,pages,opens = make(b"feedc0de",n)
+            other,labels,views,grant = make(b"badc1a55",n)
+            self.assertEqual((len(events),len(names)+1),(total,count))
+            self.assertEqual((names,pages,opens),(labels,views,grant))
+            for mode in ("send_arm64","send_x64"):
+                self.assertEqual(scope["CAPTURES"][mode][n-1],count)
+            launch = [dict(step=i,code=mark,rights=rights) for i,(mark,rights) in opens.items()]
+            scope["send_states"](n,pages,launch)
+            for attack in [pages.replace("]","["),pages.replace("+","]"),pages[:-1]]:
+                with self.assertRaisesRegex(ValueError, "handoff decision"):
+                    scope["send_states"](n,attack,launch)
+            with self.assertRaisesRegex(ValueError, "handoff launch"):
+                scope["send_states"](n,pages,[dict(row,rights=15) for row in launch])
+            previous = None
+            changed = stale = stamp = 0
+            for a,b in zip(events,other,strict=True):
+                self.assertTrue(2 <= len(a) <= 11 and a[0] in b"BTPCSIZKDU")
+                if a != b:
+                    self.assertIn(a[0],b"IK")
+                    self.assertEqual((a[2:],b[2:]),(b"\x08feedc0de",b"\x08badc1a55"))
+                    changed += 1
+                if a[1] == stamp:
+                    self.assertEqual(a,previous)
+                    self.assertEqual(pages[stamp],"]")
+                    stale += 1
+                else:
+                    stamp += 1
+                    self.assertEqual(a[1],stamp)
+                previous = a
+            self.assertEqual((changed,stale,stamp),(1,int(n==1),len(pages)))
 
     def test_postcard_challenges_and_extended_generation(self):
         self.assertEqual(scope["postcard_fixture"](),
@@ -663,6 +704,11 @@ class Lab(unittest.TestCase):
                       audit["program"](test,scripts,record,0))
         self.assertEqual(audit["program"](test,scripts,dict(record,phase="build-a"),0),
                          "g\nmake\nguard({})\nbuild('arm64','pack',True)")
+        test=dict(r,scenario="send_x64")
+        scripts["sends.py"]="notes"
+        self.assertEqual(audit["profile"](test,pin,source),("arm64","send_x64"))
+        self.assertIn("\nnotes\nlaunch('arm64','send_x64',",
+                      audit["program"](test,scripts,record,0))
         scripts["pair.py"]="linked"
         for mode in scope["PAIRED_CASES"]:
             different=dict(r,scenario=mode,peer="x86_64",third="22222222",other_volume="3"*32,paired_review=1,

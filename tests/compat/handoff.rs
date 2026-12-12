@@ -38,7 +38,9 @@ impl Display<'_, '_, '_> {
     fn send_request(&mut self) {
         self.button();
         self.offer(b'[');
-        assert_eq!(self.step(Event::Touch(226, 398)), Change::View);
+        assert_eq!(self.step(Event::Touch(160, 346)), Change::View);
+        // A genuine second tap with a new stamp cannot consent.
+        assert_eq!(self.step(Event::Touch(160, 346)), Change::View);
         self.offer(b']');
     }
     fn save_copy(&mut self) -> Change {
@@ -64,7 +66,7 @@ fn separate_note_needs_two_decisions_and_survives_a_fresh_mount() {
                 d.offer(b'[');
                 let before = d.client.portal.exchanges();
                 d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
-                d.step(Event::Click(411, 400));
+                d.step(Event::Click(320, 346));
                 d.offer(b']');
                 let old = d.client.sequence();
                 d.step(Event::Scale(125));
@@ -184,30 +186,36 @@ fn separate_note_refuses_a_dirty_editor_and_quarantines_a_failed_commit() {
         assert_eq!(d.label(2), CARD);
         d.close();
     });
-    interact(Cpu::X64, |d| {
-        d.prepare_send(false);
-        d.send_request();
-        let save = d.save_copy();
-        assert_eq!(
-            d.client.checkpoint(save, |_| Err(FileError::Uncertain)),
-            Err(Failure::Offline)
-        );
-        assert_eq!(d.client.page(), Page::Native);
-        d.paint();
-        assert_eq!(d.client.workspace.save_error, Some(Failure::Offline));
-        let docs = d.client.workspace.docs();
-        assert_eq!(
-            docs.get(docs.find(ROOT, "Shared card").unwrap())
-                .unwrap()
-                .data,
-            CARD.as_bytes()
-        );
-        assert_eq!(d.client.autosave(2000, |_| panic!()), Ok(false));
-        assert_eq!(
-            d.client.checkpoint(save, |_| panic!()),
-            Err(Failure::Offline)
-        );
-    });
+    for failure in [FileError::Uncertain, FileError::Full, FileError::Conflict] {
+        interact(Cpu::X64, move |d| {
+            d.prepare_send(false);
+            d.send_request();
+            let save = d.save_copy();
+            assert_eq!(
+                d.client.checkpoint(save, |_| Err(failure)),
+                Err(Failure::Offline)
+            );
+            assert_eq!(d.client.page(), Page::Native);
+            d.paint();
+            assert_eq!(d.client.workspace.save_error, Some(Failure::Offline));
+            let docs = d.client.workspace.docs();
+            assert_eq!(
+                docs.get(docs.find(ROOT, "Shared card").unwrap())
+                    .unwrap()
+                    .data,
+                CARD.as_bytes()
+            );
+            assert_eq!(d.client.autosave(2000, |_| panic!()), Ok(false));
+            assert_eq!(
+                d.client.checkpoint(save, |_| panic!()),
+                Err(Failure::Offline)
+            );
+            assert_eq!(
+                d.client.checkpoint(Change::Finish, |_| panic!()),
+                Err(Failure::Offline)
+            );
+        });
+    }
 }
 
 #[test]
@@ -236,15 +244,15 @@ fn separate_note_pages_the_full_value_and_refuses_the_wrong_length_locally() {
             d.step(Event::Scale(125));
             if n == 256 {
                 for _ in 0..3 {
-                    d.step(Event::Touch(264, 378));
+                    d.step(Event::Touch(264, 284));
                 }
                 let (stage, offset, _, value) = d.client.offer_status().unwrap();
                 assert_eq!(stage, b'[');
                 assert!(offset > 0);
                 assert_eq!(value, text.as_bytes());
-                d.step(Event::Touch(64, 378));
+                d.step(Event::Touch(64, 284));
                 assert!(d.client.offer_status().unwrap().1 < offset);
-                d.step(Event::Touch(235, 418));
+                d.step(Event::Touch(160, 350));
                 assert_eq!(d.client.offer_status().unwrap().0, b']');
                 d.step(Event::Touch(62, 418));
             } else {
