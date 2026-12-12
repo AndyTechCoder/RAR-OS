@@ -510,3 +510,17 @@ The 28 opens include four adapted, twelve direct and twelve fallback.
 These numbers include installation, updates and fresh opens on a
 100 Hz guest clock. Stack samples are lower bounds on actual peaks.
 Logical repaint areas count submissions, before any physical scaling.
+
+### Editing after the selection repaint change
+
+[Repeat on d361ff62](postcard-selection.json) with the same reviewed
+launcher, keyboard sequence and four processor combinations. All 88
+captures, eight model hashes and eight damage summaries again matched
+their respective complete reference renders, including the fresh boots.
+Nonces and the glyph widths of their corresponding edits vary between
+runs. In the first boot of each pair, the 18 complete, 506 partial and two
+skipped updates now submit 18,383,552 to 18,408,960 logical pixels out of
+158,822,400. The baseline submitted 75,676,718. This saves at least 75.6%
+of the submitted area. Guest composition took 16 to 19 ticks in aggregate
+against 15 to 23 previously. These timing ranges overlap. The proven
+saving is in area and excludes backend scale conversion and transfers.
