@@ -20,6 +20,10 @@ static PROGRAM:&[u8]=include_bytes!("/tmp/application.elf");
 static WORKER:Option<&[u8]>=Some(include_bytes!("/tmp/runtime.elf"));
 #[cfg(not(rar_compat))]
 static WORKER:Option<&[u8]>=None;
+#[cfg(rar_pad)]
+static PAD:Option<&[u8]>=Some(include_bytes!("/tmp/calculator.elf"));
+#[cfg(not(rar_pad))]
+static PAD:Option<&[u8]>=None;
 static mut STATE:Option<Runtime>=None;
 struct Runtime {
     cpu:common::Scheduler, images:shared::Images<'static>, io:Hardware,
@@ -50,7 +54,7 @@ extern "C" fn bad_vector()->!{fatal("EL1-VECTOR")}
 #[unsafe(no_mangle)]
 extern "C" fn rust_entry()->! {
     virt::record("RAR-BOOT:AARCH64");
-    let images=shared::Images::parse(PROGRAM,WORKER,183).unwrap_or_else(|_|fatal("ELF"));
+    let images=shared::Images::parse(PROGRAM,WORKER,PAD,183).unwrap_or_else(|_|fatal("ELF"));
     let io=virt::init();
     for id in 0..common::TASKS {
         // SAFETY: QEMU owns a disposable guest RAM allocation from 0x40000000
@@ -83,7 +87,7 @@ extern "C" fn dispatch(irq:u64,address:u64)->u64 {
     let frame=unsafe{&mut *(address as *mut Frame)};
     if frame.psr & 31 !=0 {fatal("TRAP-ORIGIN");}
     let valid=r.images.arm_frame(id,frame.pc,frame.sp);
-    #[cfg(rar_compat)]
+    #[cfg(any(rar_compat,rar_pad))]
     if valid {r.cpu.sample(frame.sp);}
     let mut reschedule=true;
     if irq==1 {
@@ -106,6 +110,9 @@ extern "C" fn dispatch(irq:u64,address:u64)->u64 {
             } else if cfg!(rar_compat) && id==shared::APP_SLOT && esr>>26==0x24 &&
                 esr&0xfc==4 && far==EXCHANGE {
                 virt::record("RAR-ISOLATION:APP-STORAGE");
+            } else if cfg!(rar_pad) && id==shared::PAD_SLOT && esr>>26==0x24 &&
+                esr&0xfc==4 && far==FRAMEBUFFER {
+                virt::record("RAR-ISOLATION:NATIVE-DISPLAY");
             } else {virt::record("RAR-PANIC:APP-FAULT");}
             r.cpu.retire();
         }

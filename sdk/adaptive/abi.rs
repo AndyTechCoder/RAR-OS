@@ -36,5 +36,7 @@ pub const SERVICE_MAC:[u8;6]=[2,0x52,0x41,0x52,7,2];
 pub const APP_EXCHANGE:u64=0x1800000;
 #[cfg(rar_compat)]
 pub const APP_BYTES:u64=65536;
-#[cfg(rar_compat)]
+#[cfg(rar_pad)]
+pub const CALCULATOR:u64=4+cfg!(rar_compat) as u64;
+#[cfg(any(rar_compat,rar_pad))]
 pub const STACK_SAMPLE:u64=16;

@@ -82,6 +82,10 @@ static PROGRAM:&[u8]=include_bytes!("/tmp/application.elf");
 static WORKER:Option<&[u8]>=Some(include_bytes!("/tmp/runtime.elf"));
 #[cfg(not(rar_compat))]
 static WORKER:Option<&[u8]>=None;
+#[cfg(rar_pad)]
+static PAD:Option<&[u8]>=Some(include_bytes!("/tmp/calculator.elf"));
+#[cfg(not(rar_pad))]
+static PAD:Option<&[u8]>=None;
 struct Runtime {
     pool:u64, cpu:Scheduler, images:shared::Images<'static>, io:BootHardware,
 }
@@ -171,7 +175,7 @@ pub unsafe fn start(info:&boot::BootInfo)->! {
         mem::size_of::<arch::Trap>()!=208 || POOL+STRIDE*TASKS as u64>boot::ARENA_PAGES as u64*PAGE {
         fatal("RAR-PANIC:LAYOUT");
     }
-    let images=shared::Images::parse(PROGRAM,WORKER,62).unwrap_or_else(|_|fatal("RAR-PANIC:ELF"));
+    let images=shared::Images::parse(PROGRAM,WORKER,PAD,62).unwrap_or_else(|_|fatal("RAR-PANIC:ELF"));
     let pool=info.arena+POOL;
     let mut bootstrap=unsafe{Tables::resume(info.arena,info.table_used)};
     for id in 0..TASKS {
@@ -210,7 +214,7 @@ pub extern "sysv64" fn trap(frame:*mut arch::Trap,saved:u64)->u64 {
     let f=unsafe{&mut *frame};
     if f.cs!=0x1b || f.ss!=0x23 {fatal("RAR-PANIC:TRAP-ORIGIN");}
     let valid=r.images.x86_frame(id,f.rip,f.rsp,[f.ds,f.es,f.fs,f.gs]);
-    #[cfg(rar_compat)]
+    #[cfg(any(rar_compat,rar_pad))]
     if valid {r.cpu.sample(f.rsp);}
     let mut reschedule=true;
     match f.vector {
@@ -228,6 +232,8 @@ pub extern "sysv64" fn trap(frame:*mut arch::Trap,saved:u64)->u64 {
                 record("RAR-ISOLATION:STACK-GUARD");
             } else if cfg!(rar_compat)&&id==APP_SLOT&&f.vector==14&&f.error==4&&address==EXCHANGE{
                 record("RAR-ISOLATION:APP-STORAGE");
+            } else if cfg!(rar_pad)&&id==PAD_SLOT&&f.vector==14&&f.error==4&&address==FRAMEBUFFER{
+                record("RAR-ISOLATION:NATIVE-DISPLAY");
             } else {record("RAR-PANIC:APP-FAULT");}
             r.cpu.retire();
         }

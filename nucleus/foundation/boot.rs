@@ -5,7 +5,9 @@ pub const MAGIC:u64=0x5241525f424f4f31;
 #[cfg(not(rar_platform))]
 pub const ARENA_PAGES:usize=1024;
 #[cfg(all(rar_platform,not(rar_modern)))]
-pub const ARENA_PAGES:usize=if cfg!(all(rar_adaptive,rar_compat)){11264}else{9216};
+pub const ARENA_PAGES:usize=9216
+    + 2048 * cfg!(all(rar_adaptive,rar_compat)) as usize
+    + 2048 * cfg!(all(rar_adaptive,rar_pad)) as usize;
 #[cfg(all(rar_platform,rar_modern))]
 pub const ARENA_PAGES:usize=crate::platform::staging::ARENA_PAGES;
 pub const STACK_GUARD:u64=0x100000;

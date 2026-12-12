@@ -326,7 +326,7 @@ printf '%s\n' 'Fixed closed-peer fault/expiry adapters and integrated journey he
 # Private adaptive profile. Same isolated host scratch and budget as above.
 # No launcher entry, device access or cross-architecture execution.
 /usr/bin/python3 -I -B tools/rar-lab/adaptive/tests.py
-for source in core/adaptive/memory.rs nucleus/adaptive/shared.rs services/adaptive/lib.rs services/connected/lib.rs tests/connected/nic.rs services/compat/lib.rs tests/compat/views.rs; do
+for source in core/adaptive/memory.rs nucleus/adaptive/shared.rs tests/adaptive/calculator.rs services/adaptive/lib.rs services/connected/lib.rs tests/connected/nic.rs services/compat/lib.rs tests/compat/views.rs; do
     /usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --test -D warnings -C strip=symbols -C debuginfo=0 -C opt-level=1 -C debug-assertions=yes -C overflow-checks=yes "$source" -o "$work/focused-tests"
     "$work/focused-tests" --test-threads=1
     /usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --crate-type lib -D warnings -C opt-level=s -C overflow-checks=yes -C panic=abort "$source" -o "$work/focused.rlib"
@@ -334,9 +334,14 @@ for source in core/adaptive/memory.rs nucleus/adaptive/shared.rs services/adapti
     [ "$1" -le 8192 ]
 done
 
-# Check the optional slot as well as the four-task defaults.
-/usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --cfg rar_compat --test -D warnings -C strip=symbols -C debuginfo=0 -C opt-level=1 -C debug-assertions=yes -C overflow-checks=yes nucleus/adaptive/shared.rs -o "$work/focused-tests"
-"$work/focused-tests" --test-threads=1
+# Exercise each task inventory, including the configuration with both
+# independent native and compatibility executables.
+for flags in '--cfg rar_compat' '--cfg rar_pad' '--cfg rar_pad --cfg rar_compat'; do
+    /usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 $flags --test -D warnings -C strip=symbols -C debuginfo=0 -C opt-level=1 -C debug-assertions=yes -C overflow-checks=yes nucleus/adaptive/shared.rs -o "$work/focused-tests"
+    "$work/focused-tests" --test-threads=1
+    set -- $(/usr/bin/du -sk "$work")
+    [ "$1" -le 8192 ]
+done
 
 # The combined mobile/runtime/volume harness reuses the same two bounded
 # outputs. Optimize the combined suite for size and retain overflow and debug

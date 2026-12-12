@@ -10,10 +10,16 @@ pub mod elf;
 #[path="wire_gate.rs"] pub mod wire_gate;
 use abi::*;
 
-pub const TASKS: usize = if cfg!(rar_compat) {5} else {4};
 pub const APP_SLOT:usize=4;
+pub const PAD_SLOT:usize=APP_SLOT+cfg!(rar_compat) as usize;
+pub const TASKS:usize=PAD_SLOT+cfg!(rar_pad) as usize;
+#[cfg(rar_pad)]
+const _:()=assert!(CALCULATOR==PAD_SLOT as u64 && TASKS<=8);
+fn app(id:u64)->bool{
+    (cfg!(rar_compat)&&id==APP_SLOT as u64)||(cfg!(rar_pad)&&id==PAD_SLOT as u64)
+}
 pub fn application_peer(from:usize,to:u64)->bool{
-    cfg!(rar_compat) && matches!((from,to),(0,4)|(4,0))
+    (from==0&&app(to))||(to==0&&app(from as u64))
 }
 
 /// The loader and return gate share one selection. The supervisor sees
@@ -23,15 +29,18 @@ pub struct Images<'a>{
     plans:[elf::Image;TASKS],
 }
 impl<'a> Images<'a>{
-    pub fn parse(workspace:&'a[u8],worker:Option<&'a[u8]>,machine:u16)->Result<Self,elf::Error>{
+    pub fn parse(workspace:&'a[u8],worker:Option<&'a[u8]>,pad:Option<&'a[u8]>,machine:u16)->Result<Self,elf::Error>{
         let primary=elf::parse(workspace,machine)?;
         let mut bytes=[workspace;TASKS];
         let mut plans=[primary;TASKS];
-        if worker.is_some()!=cfg!(rar_compat){return Err(elf::Error::Unsupported);}
-        if let Some(data)=worker{
-            if data==workspace{return Err(elf::Error::Unsupported);}
-            *plans.get_mut(APP_SLOT).ok_or(elf::Error::Bounds)?=elf::parse(data,machine)?;
-            *bytes.get_mut(APP_SLOT).ok_or(elf::Error::Bounds)?=data;
+        if worker.is_some()!=cfg!(rar_compat) || pad.is_some()!=cfg!(rar_pad)
+            || worker.is_some() && worker==pad {return Err(elf::Error::Unsupported);}
+        for (slot,source) in [(APP_SLOT,worker),(PAD_SLOT,pad)]{
+            if let Some(data)=source{
+                if data==workspace{return Err(elf::Error::Unsupported);}
+                *plans.get_mut(slot).ok_or(elf::Error::Bounds)?=elf::parse(data,machine)?;
+                *bytes.get_mut(slot).ok_or(elf::Error::Bounds)?=data;
+            }
         }
         Ok(Self{bytes,plans})
     }
@@ -100,7 +109,7 @@ pub struct Scheduler {
     live: u8,
     queues: [[Mailbox; TASKS]; TASKS],
     preemptions: [u64; TASKS],
-    #[cfg(rar_compat)]
+    #[cfg(any(rar_compat,rar_pad))]
     samples:[u64;TASKS],
     ticks: u64,
     idle:u64,
@@ -113,15 +122,15 @@ impl Scheduler {
     pub const fn new() -> Self {
         Self {
             current:0, live:(1 << TASKS) - 1, queues:[[Mailbox::EMPTY; TASKS]; TASKS],
-            #[cfg(rar_compat)]
+            #[cfg(any(rar_compat,rar_pad))]
             samples:[0;TASKS],
             preemptions:[0;TASKS], ticks:0, idle:0, wake:[0;TASKS], remaining:4096,link:wire_gate::Gate::new(),
         }
     }
 
-    #[cfg(rar_compat)]
+    #[cfg(any(rar_compat,rar_pad))]
     pub fn sample(&mut self,sp:u64){
-        if (STACK..=TOP).contains(&sp)&&matches!(self.current,0|APP_SLOT){
+        if (STACK..=TOP).contains(&sp)&&(self.current==0||app(self.current as u64)){
             let high=&mut self.samples[self.current];
             *high=(*high).max(TOP-sp);
         }
@@ -171,8 +180,8 @@ impl Scheduler {
                 0
             }
             PREEMPTIONS => self.preemptions[from],
-            #[cfg(rar_compat)]
-            STACK_SAMPLE if from==0&&matches!(a,0|4)&&b==0=>self.samples[a as usize],
+            #[cfg(any(rar_compat,rar_pad))]
+            STACK_SAMPLE if from==0&&(a==0||app(a))&&b==0=>self.samples[a as usize],
             LIVE if from == 0 => u64::from(self.live),
             EXIT => { self.retire(); 0 }
             SEND | RECV if matches!((from,a), (0,1|3)|(1|3,0)) || application_peer(from,a) => {
@@ -221,17 +230,34 @@ mod tests {
         for offset in [24,80]{
             other[offset..offset+8].copy_from_slice(&start.to_le_bytes());
         }
-        assert!(Images::parse(&workspace,Some(&workspace),183).is_err());
-        assert!(Images::parse(&workspace,Some(&other[..120]),183).is_err());
-        assert!(Images::parse(&workspace,Some(&other),62).is_err());
-        assert_eq!(Images::parse(&workspace,None,183).is_ok(),!cfg!(rar_compat));
-        assert_eq!(Images::parse(&workspace,Some(&other),183).is_ok(),cfg!(rar_compat));
-        let selected=Images::parse(&workspace,cfg!(rar_compat).then_some(&other[..]),183).unwrap();
+        let mut independent=workspace.clone();
+        let native=elf::BASE+4*elf::PAGE;
+        for offset in [24,80]{independent[offset..offset+8].copy_from_slice(&native.to_le_bytes());}
+        let worker=cfg!(rar_compat).then_some(&other[..]);
+        let pad=cfg!(rar_pad).then_some(&independent[..]);
+        for invalid in [Some(&workspace[..]),Some(&other[..120])]{
+            assert!(Images::parse(&workspace,worker,invalid,183).is_err());
+        }
+        assert!(Images::parse(&workspace,Some(&other),Some(&other),183).is_err());
+        assert!(Images::parse(&workspace,Some(&workspace),pad,183).is_err());
+        assert!(Images::parse(&workspace,Some(&other[..120]),pad,183).is_err());
+        assert!(Images::parse(&workspace,worker,pad,62).is_err());
+        for has_compat in [false,true]{
+            for has_pad in [false,true]{
+                let result=Images::parse(&workspace,has_compat.then_some(&other[..]),
+                                         has_pad.then_some(&independent[..]),183);
+                assert_eq!(result.is_ok(),has_compat==cfg!(rar_compat)&&has_pad==cfg!(rar_pad));
+            }
+        }
+        let selected=Images::parse(&workspace,worker,pad,183).unwrap();
         for id in 0..TASKS{
             let (source,image)=selected.task(id);
-            assert_eq!(source,if id==APP_SLOT{&other}else{&workspace});
-            assert_eq!(selected.executable(id,elf::BASE),id!=APP_SLOT);
-            assert_eq!(selected.executable(id,start),id==APP_SLOT);
+            let compat=cfg!(rar_compat)&&id==APP_SLOT;
+            let is_pad=cfg!(rar_pad)&&id==PAD_SLOT;
+            assert_eq!(source,if compat{&other}else if is_pad{&independent}else{&workspace});
+            assert_eq!(selected.executable(id,elf::BASE),!compat&&!is_pad);
+            assert_eq!(selected.executable(id,start),compat);
+            assert_eq!(selected.executable(id,native),is_pad);
             assert!(selected.arm_frame(id,image.entry+60,TOP));
             assert!(!selected.arm_frame(id,image.entry+61,TOP));
             assert!(!selected.arm_frame(id,image.entry,TOP+16));
@@ -249,21 +275,23 @@ mod tests {
         assert_eq!(elf::parse(&other,183),Err(elf::Error::Entry));
     }
     #[test]
-    #[cfg(rar_compat)]
+    #[cfg(any(rar_compat,rar_pad))]
     fn sample_is_a_read_only_shell_diagnostic(){
         let mut s=Scheduler::new();let mut board=Probe(0);
         s.sample(TOP-128);
         s.sample(TOP+1);s.sample(STACK-1);
         assert_eq!(s.call(STACK_SAMPLE,0,0,&mut board),128);
-        s.current=APP_SLOT;
-        s.sample(TOP-2048);s.sample(TOP-128);
         for id in 1..TASKS{
             s.current=id;
-            for target in [0,4]{assert_eq!(s.call(STACK_SAMPLE,target,0,&mut board),DENIED);}
+            s.sample(TOP-2048-id as u64);
+            s.sample(TOP-128);
+            for target in [0,4,5]{assert_eq!(s.call(STACK_SAMPLE,target,0,&mut board),DENIED);}
         }
         s.retire();s.current=0;
-        assert_eq!(s.call(STACK_SAMPLE,4,0,&mut board),2048);
-        for other in [1,2,3,5,u64::MAX]{assert_eq!(s.call(STACK_SAMPLE,other,0,&mut board),DENIED);}
+        for i in APP_SLOT..TASKS{
+            assert_eq!(s.call(STACK_SAMPLE,i as u64,0,&mut board),2048+i as u64);
+        }
+        for other in [1,2,3,TASKS as u64,u64::MAX]{assert_eq!(s.call(STACK_SAMPLE,other,0,&mut board),DENIED);}
         assert_eq!(s.call(STACK_SAMPLE,0,1,&mut board),DENIED);
         assert_eq!(board.0,0);
     }
@@ -271,44 +299,49 @@ mod tests {
     #[test]
     fn optional_channel_owner_wakeup_and_purge(){
         let mut io=Probe(0);
-        for owner in [0,APP_SLOT]{
-            let mut s=Scheduler::new();
-            for id in 0..TASKS{
-                s.current=id;
-                for op in [SEND,RECV]{
-                    if !application_peer(id,4){
-                        assert_eq!(s.call(op,4,0,&mut io),DENIED);
-                    }
-                    if id==APP_SLOT{
-                        for target in [1,2,3,4,5,u64::MAX]{
-                            assert_eq!(s.call(op,target,0,&mut io),DENIED);
-                        }
-                    }
+        for id in 0..TASKS{
+            for op in [SEND,RECV]{
+                for target in [0,1,2,3,4,5,6,u64::MAX] {
+                    let mut s=Scheduler::new();
+                    s.current=id;
+                    let expected=matches!((id,target),(0,1|3)|(1|3,0))
+                        || (id==0&&(4..TASKS as u64).contains(&target))
+                        || (id>=4&&target==0);
+                    let status=s.call(op,target,0,&mut io);
+                    assert_eq!(status,if !expected{DENIED}else if op==SEND{0}else{RETRY},
+                               "from {id} to {target}, op {op}");
                 }
             }
-            if !cfg!(rar_compat){continue;}
-            for op in [INPUT,OUTPUT,DISPLAY,MODE,LIVE,IDLE,DISK,LINK,WIRE]{
-                assert_eq!(s.call(op,0,0,&mut io),DENIED);
+        }
+        for endpoint in APP_SLOT..TASKS{
+            for owner in [0,endpoint]{
+                let mut s=Scheduler::new();
+                s.current=endpoint;
+                for op in [INPUT,OUTPUT,DISPLAY,MODE,LIVE,IDLE,DISK,LINK,WIRE]{
+                    assert_eq!(s.call(op,0,0,&mut io),DENIED);
+                }
+                assert_eq!(s.call(PARK,99,0,&mut io),0);
+                assert_eq!(s.wake[endpoint],99);
+                s.current=0;
+                for n in 0..4 { assert_eq!(s.call(SEND,endpoint as u64,n,&mut io),0); }
+                assert_eq!(s.call(SEND,endpoint as u64,4,&mut io),RETRY);
+                assert_eq!(s.wake[endpoint],0);
+                s.current=endpoint;
+                assert_eq!(s.call(RECV,0,0,&mut io),0);
+                assert_eq!(s.call(SEND,0,5,&mut io),0);
+                s.current=owner;
+                s.retire();
+                assert!(!s.alive(owner));
+                assert!(!s.alive(usize::MAX));
+                s.current=endpoint-owner;
+                assert!(s.alive(s.current));
+                for op in [SEND,RECV]{assert_eq!(s.call(op,owner as u64,0,&mut io),DEAD);}
+                assert!(s.queues.iter().flatten().all(|q|q.count==0&&q.words==[0;4]));
             }
-            assert_eq!(s.call(PARK,99,0,&mut io),0);
-            s.current=0;
-            for n in 0..4 { assert_eq!(s.call(SEND,4,n,&mut io),0); }
-            assert_eq!(s.call(SEND,4,4,&mut io),RETRY);
-            assert_eq!(*s.wake.last().unwrap(),0);
-            s.current=APP_SLOT;
-            assert_eq!(s.call(RECV,0,0,&mut io),0);
-            assert_eq!(s.call(SEND,0,5,&mut io),0);
-            s.current=owner;
-            s.retire();
-            assert!(!s.alive(owner));
-            assert!(!s.alive(usize::MAX));
-            s.current=APP_SLOT-owner;
-            assert!(s.alive(s.current));
-            for op in [SEND,RECV]{assert_eq!(s.call(op,owner as u64,0,&mut io),DEAD);}
-            assert!(s.queues.iter().flatten().all(|q|q.count==0&&q.words==[0;4]));
         }
         assert_eq!(io.0,0);
     }
+
     #[test]
     fn bounded_channels_revocation_and_preemption() {
         let mut io=Probe(0);
