@@ -7,7 +7,7 @@ use super::{
     editor::Movement,
     input::{self, Dispatch, Key},
     report::*,
-    ui::App,
+    ui::{Action, App},
     workspace::{Dialog, Failure, Focus, Workspace},
 };
 
@@ -120,6 +120,14 @@ impl Desktop {
             self.cancel(w);
         }
         Ok(())
+    }
+
+    pub fn pending(&self, w: &Workspace<'_>, now: u64) -> Option<Action> {
+        if self.live && self.left && self.same(w) && self.capture?.current(w, now) {
+            w.captured[10]?.pending()
+        } else {
+            None
+        }
     }
 
     pub fn submit(
@@ -263,6 +271,15 @@ impl Desktop {
         let result = input::contact(w, c, now);
         if result.is_err() {
             self.cancel(w);
+        } else if phase == Phase::Move
+            && w.app() == App::Notes
+            && w.focus == Focus::Editor
+            && w.captured[10].is_some_and(|press| press.selecting())
+            && let Some(capture) = &mut self.capture
+        {
+            // The selection itself moved focus from the toolbar. Preserve
+            // only this transition and never renew the original deadline.
+            capture.focus = Focus::Editor;
         }
         result
     }

@@ -25,7 +25,8 @@ impl Batch {
         if self.head != 0 || self.len == CAPACITY {
             return None;
         }
-        value.pack()?;
+        let word = value.pack()?;
+        debug_assert_eq!(Report::parse(word), Some(value));
         self.reports[self.len] = value;
         self.len += 1;
         Some(())

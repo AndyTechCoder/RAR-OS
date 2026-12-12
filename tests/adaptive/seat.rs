@@ -176,6 +176,7 @@ fn journey(nonce: &str) {
                 "saved" => assert!(!w.dirty()),
                 "held" => {
                     assert!(left && w.dirty() && w.captured[10].is_some());
+                    assert_eq!(d.pending(&w, i as u64 + 4), Some(Action::Save));
                     assert_eq!(Scene::new(&w).hit(584, 64), Some(Action::Save));
                 }
                 _ => panic!("unknown observation"),

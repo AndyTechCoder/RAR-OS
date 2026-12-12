@@ -64,6 +64,18 @@ fn word(text: &str, offset: usize) -> (usize, usize) {
 }
 
 impl Press {
+    #[cfg(rar_seat)]
+    pub fn selecting(self) -> bool {
+        matches!(self.mode, Mode::Selection(_))
+    }
+    #[cfg(rar_seat)]
+    pub fn pending(self) -> Option<Action> {
+        if matches!(self.mode, Mode::Pending) {
+            self.target
+        } else {
+            None
+        }
+    }
     pub fn begin(w: &Workspace<'_>, start: Point, since: u64) -> Self {
         let s = Scene::new(w);
         let (x, y) = (i32::from(start.x), i32::from(start.y));

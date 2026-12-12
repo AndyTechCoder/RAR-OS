@@ -155,7 +155,9 @@ fn desktop(surface: &mut Surface<'_>, w: &mut Workspace<'_>) {
     assert_eq!(saves, 1);
     assert!(w.dirty());
     let peak = call(SEAT, 3, 0);
-    assert!((1..=32).contains(&peak));
+    if !(1..=32).contains(&peak) {
+        surface.lost(w, &mut d, b"RAR-SEAT:COUNTERS");
+    }
     times.sort_unstable();
     let mut info = Text::<160>::new();
     write!(
@@ -167,6 +169,9 @@ fn desktop(surface: &mut Surface<'_>, w: &mut Workspace<'_>) {
     )
     .unwrap();
     line(info.as_str().as_bytes());
+    if d.pending(w, ticks()) != Some(crate::services::ui::Action::Save) {
+        surface.lost(w, &mut d, b"RAR-SEAT:CAPTURE");
+    }
     d.retire(w);
     surface.send(w, b"RAR-LAB:UNDOCK");
     for op in [2, 3, 1, 0] {

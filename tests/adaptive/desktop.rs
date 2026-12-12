@@ -182,3 +182,35 @@ fn stop_stale_or_invalid_input_does_not_affect_touch_or_later_capture() {
         assert_eq!(w.cursor, Some(Point { x: 330, y: 240 }));
     }
 }
+
+#[test]
+fn selection_can_take_focus_and_continue_without_renewing_capture() {
+    let (mut docs, mut scratch) = ([0; 8192], [0; 8192]);
+    let (mut w, mut d) = setup(&mut docs, &mut scratch);
+    tap(&mut d, &mut w, TAB);
+    assert!(matches!(w.focus, Focus::Control(_)));
+    let scene = Scene::new(&w);
+    let body = scene.g.body;
+    let font = scene.style.body;
+    let first = font.measure("Ro");
+    let last = font.measure("Route");
+    pointer(
+        &mut d,
+        &mut w,
+        (body.x - 320) as i16,
+        (body.y + 5 - 240) as i16,
+        true,
+        10,
+    );
+    assert_eq!(d.pending(&w, 10), Some(Action::Edit));
+    pointer(&mut d, &mut w, first as i16, 0, true, 11);
+    assert_eq!(w.focus, Focus::Editor);
+    assert_eq!(d.pending(&w, 11), None);
+    assert_eq!(&w.note.text()[w.note.position().selection()], "Ro");
+    pointer(&mut d, &mut w, (last - first) as i16, 0, true, 100);
+    assert_eq!(&w.note.text()[w.note.position().selection()], "Route");
+    pointer(&mut d, &mut w, -20, 0, true, 10 + CAPTURE_TICKS);
+    assert_eq!(&w.note.text()[w.note.position().selection()], "Route");
+    pointer(&mut d, &mut w, 0, 0, false, 11 + CAPTURE_TICKS);
+    assert!(d.capture.is_none() && w.captured[10].is_none());
+}
