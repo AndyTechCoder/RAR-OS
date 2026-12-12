@@ -29,16 +29,34 @@ impl<const N:usize> Write for Text<N>{
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Effect { View, Open(u32), Modified(u32) }
 
+// Each bin row has a decimal u32, two spaces, a name and a newline.
+// Both directory listings and a full path fit in the same buffer.
+const RESPONSE:usize=CAP*(10+2+62+1);
 pub struct Terminal{
     cwd:u32,
-    pub output:Text<4096>,
+    pub output:Text<RESPONSE>,
+    document:Option<(u32,u32)>,
     pub input:Text<512>,
     last:Text<512>,
+    pub(super) top:usize,
 }
 impl Terminal {
-    pub const fn new()->Self{Self{cwd:ROOT,output:Text::new(),input:Text::new(),last:Text::new()}}
+    pub const fn new()->Self{Self{cwd:ROOT,output:Text::new(),input:Text::new(),last:Text::new(),top:0,document:None}}
     pub fn directory(&self)->u32{self.cwd}
-    pub fn recall(&mut self){self.input=self.last.clone();}
+    pub fn view<'a>(&'a self,t:&'a Tree<'_>)->(&'a str,usize){
+        let text=if let Some((id,revision))=self.document{
+            let Some(data)=t.get(id).ok().filter(|f|f.version==revision)
+                .and_then(|f|str::from_utf8(f.data).ok()) else{
+                    return ("File changed or unavailable. Run cat again.",0);
+                };
+            data
+        }else{self.output.as_str()};
+        (text,if self.top<text.len()&&text.is_char_boundary(self.top){self.top}else{0})
+    }
+    pub fn can_recall(&self)->bool{self.input.as_str().is_empty()&&!self.last.as_str().is_empty()}
+    pub fn recall(&mut self){
+        if self.can_recall(){self.input=self.last.clone();}
+    }
     pub fn submit(&mut self,t:&mut Tree<'_>,writable:bool)->Result<Effect,Error>{
         let input=core::mem::replace(&mut self.input,Text::new());
         let result=self.execute(t,input.as_str(),writable);
@@ -46,6 +64,8 @@ impl Terminal {
         result
     }
     pub fn execute(&mut self,t:&mut Tree<'_>,line:&str,writable:bool)->Result<Effect,Error>{
+        self.top=0;
+        self.document=None;
         self.output.clear();
         let result=self.run(t,line,writable);
         if let Err(e)=result {
@@ -113,7 +133,8 @@ impl Terminal {
                 if data.chars().any(|c|c.is_control() && !matches!(c,'\n'|'\t'|'\r')){
                     return Err(Error::Invalid);
                 }
-                self.output.push(data)?;
+                if data.len()<=RESPONSE{self.output.push(data)?;}
+                else{self.document=Some((f.id,f.version));}
             }
             ["stat",path]=>{
                 let f=t.get(t.resolve(dir,path)?)?;
@@ -204,6 +225,32 @@ mod tests{
             assert_eq!(input.len,0);
         }
     }
+    #[test]
+    fn full_listings_and_large_document_views_do_not_truncate_or_switch_revisions(){
+        let mut storage=vec![0u8;super::super::tree::MAX];
+        let mut tree=Tree::fresh(&mut storage).unwrap();
+        let content="é".repeat(super::super::tree::FILE_MAX/2);
+        let id=tree.create(ROOT,"long",content.as_bytes()).unwrap();
+        let mut term=Terminal::new();
+        term.execute(&mut tree,"cat long",false).unwrap();
+        term.top=600;
+        assert_eq!(term.view(&tree),(content.as_str(),600));
+        tree.rename(id,ROOT,"renamed").unwrap();
+        assert_eq!(term.view(&tree),("File changed or unavailable. Run cat again.",0));
+        let mut ids=vec![id];
+        for i in 1..CAP{
+            let name=format!("{i:03}{}x","é".repeat(29));
+            assert_eq!(name.len(),62);
+            ids.push(tree.create(ROOT,&name,b"").unwrap());
+        }
+        term.execute(&mut tree,"ls",false).unwrap();
+        assert_eq!(term.top,0);
+        assert_eq!(term.view(&tree).0.lines().count(),CAP);
+        for id in ids{tree.trash(id).unwrap();}
+        term.execute(&mut tree,"bin",false).unwrap();
+        assert_eq!(term.view(&tree).0.lines().count(),CAP);
+    }
+
     #[test]
     fn commands_share_one_tree(){
         let mut storage=[0;4096];

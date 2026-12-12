@@ -28,6 +28,11 @@ fn symbol(c:&mut Canvas<'_>,r:Rect,action:Action,ink:Ink){
             c.disc(a,b,13,ink);
             c.path((a,b),&[(-5,0),(-1,4),(6,-4)],2,if ink<0x666666{0xffffff}else{0x102e30});
         }
+        Action::Recall=>{
+            path(c,&[(-8,-2),(-6,-6),(-2,-8),(3,-8),(7,-5),(8,-2),(8,3),(5,7),(0,8),(-5,6)]);
+            path(c,&[(-9,-6),(-8,-1),(-3,-2)]);
+            path(c,&[(0,-4),(0,1),(3,3)]);
+        }
         Action::Keyboard=>{
             path(c,&[(-9,-6),(9,-6),(9,6),(-9,6),(-9,-6)]);
             for i in -1..=1{c.fill(Rect::new(a+4*i-1,b-3,2,2),ink);}
@@ -141,6 +146,41 @@ fn document(c:&mut Canvas<'_>,s:&Scene<'_,'_>){
     });
 }
 
+// Keep both ends of long names visible. Suffixes often carry the
+// extension, revision number or the only difference between two copies.
+fn filename(c:&mut Canvas<'_>,r:Rect,name:&str,face:Face,ink:Ink){
+    if face.measure(name)<=r.w{
+        c.label(r,name,face,ink,false);
+        return;
+    }
+    let mut budget=r.w-face.advance('…');
+    let mut right=0;
+    let mut end=name;
+    while !end.is_empty(){
+        let before=super::editor::without_last(end);
+        let width=face.measure(&end[before.len()..]);
+        if right+width>(budget*3)/5{break;}
+        right+=width;
+        end=before;
+    }
+    let tail=&name[end.len()..];
+    budget-=right;
+    let mut rest=end;
+    while let Some(ch)=rest.chars().next(){
+        let width=face.advance(ch);
+        if width>budget{break;}
+        budget-=width;
+        rest=&rest[super::editor::cluster_len(rest)..];
+    }
+    let prefix=&end[..end.len()-rest.len()];
+    let y=r.y+(r.h-face.height())/2;
+    c.clip(r,|c|{
+        let x=c.text(r.x,y,prefix,face,ink);
+        let x=c.text(x,y,"…",face,ink);
+        c.text(x,y,tail,face,ink);
+    });
+}
+
 fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
     let node=cell.node;
     let r=node.bounds;
@@ -166,7 +206,11 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
                     c.label(Rect::new(tx+if s.g.wide{0}else{13},r.y,r.w-27,r.h),name,f,
                         if s.g.wide{p.muted}else{p.accent},false);
                 }
-            }else{c.label(r.inset(14,0),name,st.label,p.accent,false);}
+            }else{
+                let area=r.inset(14,0);
+                let label=if s.w.app()==App::Terminal && st.label.measure(name)>area.w{"Local"}else{name};
+                c.label(area,label,st.label,p.accent,false);
+            }
         }
         Look::Icon=>{
             if node.selected{c.rounded(r.inset(3,3),st.item_corner,p.selected);}
@@ -188,7 +232,11 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
             if wide{
                 if node.selected{c.disc(x,r.bottom()-3,2,p.accent);}
             }else{
-                let face=if st.large{Face::strong(12)}else{Face::regular(11)};
+                let mut face=if st.large{Face::strong(12)}else{Face::regular(11)};
+                for px in [11,10,9]{
+                    if face.measure(name)<=r.w-2{break;}
+                    face=if st.large{Face::strong(px)}else{Face::regular(px)};
+                }
                 c.label(Rect::new(r.x+1,r.bottom()-21,r.w-2,18),name,face,if node.selected{p.accent}else{p.ink},true);
             }
         }
@@ -243,7 +291,7 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
                 for i in [-4,0,4]{c.fill(Rect::new(a-4,y+i,8,1),p.on_accent);}
             }
             let restore=matches!(node.action,Action::Restore(_));
-            c.label(Rect::new(r.x+38,r.y,r.w-if restore{116}else{44},r.h),name,st.body,ink,false);
+            filename(c,Rect::new(r.x+38,r.y,r.w-if restore{116}else{44},r.h),name,st.body,ink);
             if restore{c.label(Rect::new(r.right()-78,r.y,78,r.h),"Restore",st.label,accent,true);}
         }
         Look::Output=>{
@@ -257,10 +305,23 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
             let area=r.inset(10,4);
             c.clip(area,|c|{
                 let mut start=area.x;
-                if cell.look==Look::Command{start=c.text(start,y-st.body.height()/2,"> ",st.body,accent);}
-                let left=start.min(area.right()-st.body.measure(name)-2);
-                let end=c.text(left,y-st.body.height()/2,name,st.body,ink);
-                c.fill(Rect::new(end+1,y-st.body.height()/2,2,st.body.height()+1),accent);
+                let width=st.body.measure(name)+3;
+                let line=y-st.body.height()/2;
+                if cell.look==Look::Command && width+st.body.measure("> ")<=area.w{
+                    start=c.text(start,line,"> ",st.body,accent);
+                }
+                let mut tail=name;
+                if width>area.w{
+                    start=c.text(start,line,"…",st.body,muted);
+                    let mut remaining=width;
+                    while remaining>area.right()-start && !tail.is_empty(){
+                        let n=super::editor::cluster_len(tail);
+                        remaining-=st.body.measure(&tail[..n]);
+                        tail=&tail[n..];
+                    }
+                }
+                let end=c.text(start,line,tail,st.body,ink);
+                c.fill(Rect::new(end+1,line,2,st.body.height()+1),accent);
             });
         }
         Look::Hint=>c.label(r,name,st.meta,if s.w.field.as_str().is_empty(){p.muted}else{p.warning},false),

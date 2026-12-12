@@ -222,8 +222,8 @@ pub fn key(w:&mut Workspace<'_>,epoch:u64,k:Key,now:u64)->Result<Dispatch,Failur
         }
         Key::Scroll(up)=>if up{Action::Up}else{Action::Down},
         Key::Recall if w.focus==Focus::Command=>{
-            w.terminal.recall();
-            return Ok(Dispatch::Redraw(Scene::new(w).g.footer));
+            if !w.terminal.can_recall(){return Ok(Dispatch::Ignored);}
+            Action::Recall
         }
         Key::Delete if w.focus==Focus::Editor && !w.read_only()=>{
             w.may_edit()?;
@@ -443,6 +443,110 @@ mod tests{
             assert!(!w.terminal.output.as_str().is_empty());
             assert!(!w.keyboard&&w.keys==Keys::Letters);
             assert!(w.note.text().is_empty());
+        }
+    }
+
+    #[test]
+    fn only_the_visible_file_is_an_action_target(){
+        for scale in [100,110,125]{
+            let (mut docs,mut buf)=([0;16384],[0;4096]);
+            let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+            w.switch(App::Terminal).unwrap();
+            for i in 0..20{w.command(&format!("touch Journal/File{i}"),1).unwrap();}
+            w.switch(App::Files).unwrap();
+            order(&mut w,Event::Scale(scale),2).unwrap();
+            assert_eq!(w.selected,2);
+            assert!(Scene::new(&w).shows_file(2));
+            for _ in 0..30{w.perform(Action::Down,3).unwrap();}
+            let (start,limit,n)=Scene::new(&w).file_window();
+            assert_eq!((start,start+n),(limit,24));
+            assert_eq!(Scene::new(&w).index_of(Action::Down),None);
+            for a in [Action::Rename,Action::Trash,Action::Copy]{
+                assert_eq!(Scene::new(&w).index_of(a),None);
+                assert_eq!(w.perform(a,4),Err(Failure::Busy));
+            }
+            assert_eq!(w.docs().get(2).unwrap().name,"Coast path");
+            assert_eq!(w.docs().list(w.folder).unwrap().count(),24);
+            order(&mut w,Event::Change(Change::Dock(EXTERNAL,KEYBOARD|POINTER)),5).unwrap();
+            let (start,_,n)=Scene::new(&w).file_window();
+            assert_eq!(start+n,24);
+            for _ in 0..30{order(&mut w,Event::Key(16),6).unwrap();}
+            assert_eq!(Scene::new(&w).index_of(Action::Up),None);
+            let name="é".repeat(31);
+            w.perform(Action::Rename,7).unwrap();
+            w.field.clear();
+            order(&mut w,Event::Text(KEYBOARD,&name),7).unwrap();
+            w.perform(Action::Submit,8).unwrap();
+            for end in [" copy"," copy 2"]{
+                w.perform(Action::Select(2),9).unwrap();
+                w.perform(Action::Copy,10).unwrap();
+                assert!(Scene::new(&w).shows_file(w.selected));
+                let file=w.docs().get(w.selected).unwrap();
+                assert!(file.name.ends_with(end));
+                assert_eq!(file.data,w.docs().get(2).unwrap().data);
+                assert_eq!(w.docs().get(2).unwrap().name,name);
+                for _ in 0..30{w.perform(Action::Up,11).unwrap();}
+            }
+            w.perform(Action::NewFolder,12).unwrap();
+            order(&mut w,Event::Text(KEYBOARD,"New folder"),12).unwrap();
+            w.perform(Action::Submit,12).unwrap();
+            assert!(Scene::new(&w).shows_file(w.selected));
+            w.perform(Action::Trash,13).unwrap();
+            assert_eq!(Scene::new(&w).index_of(Action::Down),None);
+            w.perform(Action::ToggleTrash,14).unwrap();
+            let (start,limit,_)=Scene::new(&w).file_window();
+            assert_eq!((start,limit),(0,0));
+            for a in [Action::Rename,Action::Trash,Action::Copy,Action::Up,Action::Down]{
+                assert!(Scene::new(&w).index_of(a).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn terminal_scroll_recall_and_edit_cross_displays(){
+        for scale in [100,110,125]{
+            let (mut docs,mut buf)=([0;16384],[0;4096]);
+            let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+            w.switch(App::Terminal).unwrap();
+            for i in 0..21 {w.command(&format!("touch Journal/résumé-{i}"),1).unwrap();}
+            order(&mut w,Event::Scale(scale),2).unwrap();
+            order(&mut w,Event::Text(TOUCH,"ls Journal"),2).unwrap();
+            w.perform(Action::Submit,2).unwrap();
+            assert!(w.terminal.can_recall());
+            let mut starts=vec![];
+            while Scene::new(&w).index_of(Action::Down).is_some(){
+                starts.push(w.terminal.top);
+                w.perform(Action::Down,3).unwrap();
+                assert!(w.terminal.output.as_str().is_char_boundary(w.terminal.top));
+                assert!(starts.len()<26);
+            }
+            assert!(starts.len()>8);
+            let mut text=None;
+            Scene::new(&w).visit(|c|if c.look==super::super::layout::Look::Output{text=Some(c.node.name)});
+            let s=Scene::new(&w);
+            let text=text.unwrap();
+            assert!(text.ends_with("résumé-20\n"));
+            let last=super::super::layout::Rows::new(text,0,s.g.body,s.style.body).last().unwrap();
+            assert_eq!(&text[last],"résumé-20");
+            while let Some(prior)=starts.pop(){
+                w.perform(Action::Up,4).unwrap();
+                assert_eq!(w.terminal.top,prior);
+            }
+            w.perform(Action::Down,4).unwrap();
+            let prior=w.terminal.top;
+            order(&mut w,Event::Change(Change::Dock(EXTERNAL,KEYBOARD|POINTER)),5).unwrap();
+            order(&mut w,Event::Key(19),6).unwrap();
+            assert_eq!(w.terminal.input.as_str(),"ls Journal");
+            assert_eq!(w.terminal.top,prior);
+            assert!(Scene::new(&w).index_of(Action::Recall).is_none());
+            order(&mut w,Event::Text(KEYBOARD,"/"),7).unwrap();
+            assert_eq!(order(&mut w,Event::Key(19),8).unwrap(),Dispatch::Ignored);
+            assert_eq!(w.terminal.input.as_str(),"ls Journal/");
+            order(&mut w,Event::Key(5),9).unwrap();
+            order(&mut w,Event::Key(1),10).unwrap();
+            assert_eq!(w.terminal.top,0);
+            assert_eq!(w.terminal.input.as_str(),"");
+            assert!(w.terminal.can_recall());
         }
     }
 

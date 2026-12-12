@@ -194,7 +194,12 @@ impl<'a> Workspace<'a>{
         Ok(())
     }
     pub fn change(&mut self,epoch:u64,change:Change)->Result<(),Failure>{
+        let at_end=if self.app==App::Files && self.dialog.is_none(){
+            let (start,limit,n)=super::layout::Scene::new(self).file_window();
+            n>0&&start>0&&start==limit
+        }else{false};
         self.seat.change(epoch,change)?;
+        if at_end{self.first_visible=super::layout::Scene::new(self).file_window().1;}
         self.cursor=None;
         self.captured.fill(None);
         if self.seat.inputs()&TOUCH==0{self.keyboard=false;self.keys=Keys::Letters;}
@@ -304,6 +309,34 @@ impl<'a> Workspace<'a>{
             Err(_)=>Some("Folder unavailable"),
         }
     }
+    fn show_selection(&mut self){
+        if self.app!=App::Files||self.trash{return;}
+        let (start,_,n)=super::layout::Scene::new(self).file_window();
+        if n==0{return;}
+        if let Some(at)=self.docs.list(self.folder).ok()
+            .and_then(|mut files|files.position(|f|f.id==self.selected)){
+            self.first_visible=start.clamp((at+1).saturating_sub(n),at);
+        }
+    }
+    fn copy_selected(&mut self)->Result<u32,FileError>{
+        let source=self.docs.get(self.selected)?;
+        let mut base=source.name;
+        for index in 1..=super::tree::CAP{
+            let mut suffix=Text::<12>::new();
+            suffix.push(" copy")?;
+            if index>1{write!(&mut suffix," {index}").map_err(|_|FileError::Full)?;}
+            while base.len()+suffix.as_str().len()>62{base=super::editor::without_last(base);}
+            let mut name=Text::<62>::new();
+            name.push(if base.is_empty(){"File"}else{base.trim_end()})?;
+            name.push(suffix.as_str())?;
+            match self.docs.destination(source.parent,name.as_str(),ROOT){
+                Err(FileError::Conflict)=>continue,
+                Err(error)=>return Err(error),
+                Ok(())=>return self.docs.copy(source.id,source.parent,name.as_str()),
+            }
+        }
+        Err(FileError::Full)
+    }
     fn confirm(&mut self,dialog:Dialog,now:u64)->Result<(),Failure>{
         self.may_write()?;
         let name=self.field.as_str();
@@ -321,6 +354,7 @@ impl<'a> Workspace<'a>{
         };
         self.dismiss();
         self.selected=id;
+        self.show_selection();
         self.changed(now);
         if dialog==Dialog::NewNote{self.open(id)?;}
         Ok(())
@@ -352,7 +386,10 @@ impl<'a> Workspace<'a>{
             Select(id) if self.app==App::Files=>{self.docs.get(id)?;self.selected=id;}
             New=>self.begin(Dialog::NewNote)?,
             NewFolder if self.app==App::Files=>self.begin(Dialog::Folder)?,
-            Rename if self.app==App::Files=>self.begin(Dialog::Rename)?,
+            Rename if self.app==App::Files=>{
+                if !super::layout::Scene::new(self).shows_file(self.selected){return Err(Failure::Busy);}
+                self.begin(Dialog::Rename)?;
+            }
             Dismiss=>self.dismiss(),
             Submit=>{
                 if let Some(dialog)=self.dialog {self.confirm(dialog,now)?;}
@@ -379,12 +416,13 @@ impl<'a> Workspace<'a>{
             Copy|Trash|Restore(_) if self.app==App::Files=>{
                 self.may_write()?;
                 if self.note.dirty(){return Err(Failure::Busy);}
+                if matches!(action,Copy|Trash) && !super::layout::Scene::new(self).shows_file(self.selected){
+                    return Err(Failure::Busy);
+                }
                 match action{
                     Copy=>{
-                        let source=self.docs.get(self.selected)?;
-                        let mut name=Text::<62>::new();
-                        write!(&mut name,"{} copy",source.name).map_err(|_|FileError::Full)?;
-                        self.selected=self.docs.copy(source.id,source.parent,name.as_str())?;
+                        self.selected=self.copy_selected()?;
+                        self.show_selection();
                     }
                     Trash=>{
                         self.docs.trash(self.selected)?;
@@ -416,9 +454,15 @@ impl<'a> Workspace<'a>{
                 self.note.scroll_to(at)?;
             }
             Up|Down if self.app==App::Files=>{
-                let count=if self.trash{self.docs.trash_items().count()}else{self.docs.list(self.folder)?.count()};
-                self.first_visible=if action==Up {self.first_visible.saturating_sub(1)}
-                                   else{(self.first_visible+1).min(count.saturating_sub(1))};
+                let (start,limit,_)=super::layout::Scene::new(self).file_window();
+                self.first_visible=if action==Up {start.saturating_sub(1)}else{(start+1).min(limit)};
+            }
+            Up|Down if self.app==App::Terminal=>{
+                self.terminal.top=super::layout::Scene::new(self).step(action==Down);
+            }
+            Recall if self.app==App::Terminal&&self.terminal.can_recall()=>{
+                self.terminal.recall();
+                self.focus=Focus::Command;
             }
             Undo|Redo if self.app==App::Notes=>{
                 self.may_edit()?;

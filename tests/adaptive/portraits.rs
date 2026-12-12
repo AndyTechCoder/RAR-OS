@@ -21,6 +21,28 @@ fn main(){
     let mut cache=Cache::new();
     let (mut docs,mut buf)=([0;8192],[0;8192]);
     let mut w=Workspace::sample(123,&mut docs,&mut buf).unwrap();
+    if std::env::args().nth(2).as_deref()==Some("--lists"){
+        w.switch(App::Terminal).unwrap();
+        for i in 0..20{w.command(&format!("touch Journal/résumé-{i}"),1).unwrap();}
+        w.commit_text(1,TOUCH,"ls Journal",1).unwrap();
+        w.perform(Action::Submit,1).unwrap();
+        w.perform(Action::Down,1).unwrap();
+        snapshot(&w,&mut cache);
+        frame(&mut w,Frame{epoch:1,event:Event::Scale(125)},2).unwrap();
+        w.switch(App::Settings).unwrap();
+        w.perform(Action::ToggleSize,2).unwrap();
+        w.switch(App::Terminal).unwrap();
+        w.perform(Action::FocusCommand,2).unwrap();
+        w.perform(Action::Recall,2).unwrap();
+        snapshot(&w,&mut cache);
+        w.switch(App::Files).unwrap();
+        w.perform(Action::Down,3).unwrap();
+        snapshot(&w,&mut cache);
+        w.perform(Action::Up,3).unwrap();
+        w.perform(Action::Copy,3).unwrap();
+        snapshot(&w,&mut cache);
+        return;
+    }
     let events=[Event::Touch(277,208),Event::Text(TOUCH,&token),Event::Change(Change::Dock(EXTERNAL,KEYBOARD|POINTER)),
                 Event::Pointer(526,219),Event::Text(KEYBOARD," ·"),Event::Change(Change::Undock(2,TOUCH))];
     for (i,event) in events.into_iter().enumerate(){

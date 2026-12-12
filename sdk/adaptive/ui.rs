@@ -64,7 +64,7 @@ impl App {
 pub enum Action {
     Applications, Switch(App), Open(u32), Select(u32), Back, New, NewFolder, Save, Copy, Rename, Trash, Restore(u32),
     ToggleTrash, Up, Down, ToggleTheme, ToggleContrast, ToggleSize, ToggleMotion, ToggleArt,
-    Undo, Redo, Edit, FocusCommand, FocusField, Submit, Dismiss, Key(char), Erase, Keyboard, Shift, Layer, More, None,
+    Undo, Redo, Edit, FocusCommand, FocusField, Submit, Dismiss, Key(char), Erase, Keyboard, Shift, Layer, Recall, More, None,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub struct Node<'a>{

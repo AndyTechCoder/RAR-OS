@@ -145,3 +145,22 @@ All input fields use the editor's documented cluster boundaries when
 erasing text. The filename dialog and keyboard both disable Done and
 present a shared reason for an empty, invalid or occupied destination.
 Creation and rename still verify the destination at mutation time.
+
+## Native lists and long text
+
+Stop forward scrolling on the last visible page. Expose the same state
+to touch and keyboard users. Files must not enable copy, rename or trash
+for an off-screen target. Recompute the visible list and command targets
+after a resize, trash, restore or move. The stored scroll position may
+survive a switch to a larger viewport. Terminal output and Notes share
+the same wrapping and visual-row navigation. Starting a new command
+resets the output position. The recall action may fill an empty command
+line and never silently replaces a draft. Recall never executes a command.
+
+Files scrolls to a new copy or folder. Copy generates an unoccupied
+destination within the filename byte limit, shortening only the proposed
+name at cluster boundaries. The source name and contents stay unchanged.
+Terminal directory and trash listings cover the full tree limit. For a
+larger text file, cat borrows the checked contents by document ID and
+revision on each presentation. If that version becomes unavailable it
+shows a prompt to repeat the command. It never substitutes newer data.

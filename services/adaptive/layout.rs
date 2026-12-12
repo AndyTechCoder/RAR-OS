@@ -169,31 +169,37 @@ impl<'a,'b> Scene<'a,'b>{
                 push(button("New note",top(0),Action::New).enabled(writable&&!w.trash&&!w.note.dirty()));
                 push(cell(w.directory(),Role::Heading,g.title,Action::None,Look::Title));
                 let h=hit.max(41);
-                let n=(g.body.h/h)as usize;
+                let (start,limit,n)=self.file_window();
+                let mut visible=false;
                 if w.trash{
-                    for (i,item) in w.docs().trash_items().skip(w.first_visible).take(n).enumerate(){
+                    for (i,item) in w.docs().trash_items().skip(start).take(n).enumerate(){
                         let row=Rect::new(g.body.x,g.body.y+i as i32*h,g.body.w,h);
                         push(cell(item.name,Role::Button,row,Action::Restore(item.id),Look::Item).enabled(writable));
                     }
                 }else if let Ok(files)=w.docs().list(w.folder){
-                    for (i,item) in files.skip(w.first_visible).take(n).enumerate(){
+                    for (i,item) in files.skip(start).take(n).enumerate(){
+                        visible|=item.id==w.selected;
                         let row=Rect::new(g.body.x,g.body.y+i as i32*h,g.body.w-hit,h);
                         push(cell(item.name,Role::Item,row,Action::Select(item.id),Look::Item).selected(w.selected==item.id));
                         push(button("Open",Rect::new(row.right(),row.y,hit,h),Action::Open(item.id)));
                     }
                 }
                 let selected=w.docs().get(w.selected).ok().filter(|item|item.parent==w.folder);
-                let active=selected.is_some()&&writable&&!w.trash&&!w.note.dirty();
+                let active=visible&&selected.is_some()&&writable&&!w.trash&&!w.note.dirty();
                 push(button("Copy",bottom(4),Action::Copy).enabled(active&&selected.is_some_and(|f|!f.directory)));
                 push(button("Rename",bottom(3),Action::Rename).enabled(active));
                 push(button("Move to trash",bottom(2),Action::Trash).enabled(active));
-                push(button("Scroll up",bottom(1),Action::Up).enabled(w.first_visible>0));
-                push(button("Scroll down",bottom(0),Action::Down));
+                push(button("Scroll up",bottom(1),Action::Up).enabled(start>0));
+                push(button("Scroll down",bottom(0),Action::Down).enabled(start<limit));
             }
             App::Terminal=>{
-                push(cell("Workspace",Role::Heading,head(1),Action::None,Look::Label));
+                push(cell("Workspace",Role::Heading,head(3),Action::None,Look::Label));
+                push(button("Recall command",top(2),Action::Recall).enabled(w.terminal.can_recall()));
+                let (output,at)=w.terminal.view(w.docs());
+                push(button("Scroll up",top(1),Action::Up).enabled(at>0));
+                push(button("Scroll down",top(0),Action::Down).enabled(self.row_step(output,at,true)!=at));
                 push(cell("Terminal",Role::Heading,g.title,Action::None,Look::Title));
-                push(cell(w.terminal.output.as_str(),Role::Text,g.body,Action::None,Look::Output));
+                push(cell(&output[at..],Role::Text,g.body,Action::None,Look::Output));
                 let touch=w.seat.inputs()&TOUCH!=0;
                 push(cell(w.terminal.input.as_str(),Role::TextField,Rect::new(g.footer.x+5,g.footer.y,
                      g.footer.w-12-hit*if touch{2}else{1},g.footer.h),Action::FocusCommand,Look::Command));
@@ -303,12 +309,40 @@ impl<'a,'b> Scene<'a,'b>{
         }
         last
     }
+    /// Visible start, last start and capacity. Fill the final page even
+    /// after a resize or removal changes its length.
+    pub(super) fn file_window(&self)->(usize,usize,usize){
+        let w=self.w;
+        let count=if w.trash{w.docs().trash_items().count()}
+                  else{w.docs().list(w.folder).map_or(0,|files|files.count())};
+        let row=self.g.hit.max(if self.g.wide{41}else{44});
+        let n=(self.g.body.h/row).max(0) as usize;
+        let limit=count.saturating_sub(n);
+        (w.first_visible.min(limit),limit,n)
+    }
+    pub(super) fn shows_file(&self,id:u32)->bool{
+        if self.w.app()!=App::Files||self.w.trash{return false;}
+        let (start,_,n)=self.file_window();
+        self.w.docs().list(self.w.folder).is_ok_and(|items|items.skip(start).take(n).any(|item|item.id==id))
+    }
     pub fn step(&self,down:bool)->usize{
-        let text=self.w.note.text();
-        let top=self.w.note.position().top;
+        let (text,top)=if self.w.app()==App::Terminal{
+            self.w.terminal.view(self.w.docs())
+        }else{(self.w.note.text(),self.w.note.position().top)};
+        self.row_step(text,top,down)
+    }
+    fn row_step(&self,text:&str,top:usize,down:bool)->usize{
+        if !text.is_char_boundary(top){return 0;}
         if down{
-            let mut rows=Rows::through(text,top,self.g.body,self.style.body);
-            return rows.nth(1).map_or(top,|r|r.start);
+            let mut rows=Rows::new(text,top,self.g.body,self.style.body);
+            if rows.next().is_none(){return top;}
+            let candidate=rows.at;
+            // A trailing newline can add exactly one empty row.
+            while rows.next().is_some(){}
+            let end=if self.w.app()==App::Terminal && text.ends_with('\n'){
+                text.len()-1
+            }else{text.len()};
+            return if rows.at<=end{candidate}else{top};
         }
         if top==0{return 0;}
         let previous=text[..top].strip_suffix('\n').unwrap_or(&text[..top]);
