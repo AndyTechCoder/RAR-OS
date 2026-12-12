@@ -5,7 +5,7 @@ import unittest
 
 HERE = Path(__file__).parent
 scope = {"__name__": "data_only"}
-for name in ("guard", "build", "launch", "app_frames", "pair", "removal", "controller", "verify"):
+for name in ("guard", "build", "launch", "app_frames", "routes", "pair", "removal", "controller", "verify"):
     path = HERE / (name + ".py")
     exec(compile(path.read_text(), str(path), "exec"), scope)
 
@@ -31,7 +31,8 @@ class Lab(unittest.TestCase):
     def test_reviewed_capture_limits_match_the_input_fixtures(self):
         limits=scope["CAPTURES"]
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair",
-                                      "recovery","apps_arm64","apps_x64","removal"})
+                                      "recovery","apps_arm64","apps_x64","removal",
+                                      "routes_arm64","routes_x64"})
         for token in [b"12345678",b"deadbeef"]:
             frames=tuple(len(scope["app_frames"](token,n)[1])+1 for n in (1,2))
             self.assertEqual(frames,(17,9))
@@ -57,6 +58,50 @@ class Lab(unittest.TestCase):
         self.assertEqual(limits["boot"],(0,))
         self.assertEqual(limits["recovery"],(1,1))
         self.assertEqual(limits["persistence"],(0,0))
+
+    def test_route_challenges_and_bounded_capture_list(self):
+        self.assertEqual(scope["route_fixture"](),
+                         (HERE.parents[2] / "tests/compat/routes.hex").read_text())
+        make=scope["route_frames"]
+        budget=0
+        for episode,(count,seen) in enumerate(((63,12),(53,10)),1):
+            events, names, pages, opens = make(b"feedc0de",episode)
+            other, labels, states, order = make(b"aabb2398",episode)
+            self.assertEqual((labels,states,order),(names,pages,opens))
+            self.assertEqual((len(events),len(names)+1,len(opens)), (count,seen,6))
+            for mode in ("routes_arm64","routes_x64"):
+                self.assertEqual(scope["CAPTURES"][mode][episode-1],seen)
+            self.assertEqual((pages[0],pages[-1]),(".","."))
+            self.assertEqual(events[-1],b"S"+bytes([len(pages)]))
+            self.assertEqual(pages.count("!"),0 if episode==1 else 2)
+            self.assertEqual(len(set(names.values())),len(names))
+            self.assertTrue(all(label.isalpha() and label.islower() for label in names.values()))
+            self.assertTrue(all(pages[i]==v[0] and v[1]&1 for i,v in opens.items()))
+            width=320
+            accepted=0
+            changed=0
+            for i,(a,b) in enumerate(zip(events,other,strict=True)):
+                if i in names:
+                    budget+=4*width*480+32
+                self.assertTrue(2<=len(a)<=11 and a[:1] in (b"B",b"T",b"S",b"K",b"I",b"C",b"D",b"U"))
+                if b!=a:
+                    changed+=1
+                    self.assertTrue(a[:1] in (b"I",b"K") and len(a)==11 and a[2]==8)
+                    self.assertEqual(b,a[:3]+b"aabb2398")
+                if a[1]==accepted:
+                    self.assertTrue(i>0 and a==events[i-1] and a[:1]==b"T")
+                    continue
+                accepted+=1
+                self.assertEqual(a[1],accepted)
+                if a[:1] in (b"D",b"U"):
+                    width=640 if a[:1]==b"D" else 320
+            self.assertEqual(width,320)
+            self.assertEqual((accepted,changed),(len(pages),5-episode))
+            budget+=4*width*480+32
+        self.assertLess(budget,19*1024*1024)
+        for token, episode in [(b"00",1),("deadbeef",2),(b"1234\0def",1),(b"12345678",0),(b"12345678",3)]:
+            with self.assertRaises(ValueError):
+                make(token,episode)
 
     def test_application_frames(self):
         path = HERE.parents[2] / "tests/compat/session.hex"
@@ -325,6 +370,14 @@ class Lab(unittest.TestCase):
         self.assertEqual(audit["program"](dict(r,scenario="boot"),scripts,
                                           dict(record,phase="build-b"),0),
                          "g\nmake\nguard({})\nbuild('arm64','pack',False)")
+
+        test=dict(r,scenario="routes_x64")
+        self.assertEqual(audit["profile"](test,pin,source),("arm64","routes_x64"))
+        self.assertEqual(audit["program"](test,scripts,dict(record,phase="build-a"),0),
+                         "g\nmake\nguard({})\nbuild('arm64','pack',True)")
+        scripts["routes.py"]="journey"
+        self.assertIn("\njourney\nlaunch('arm64','routes_x64',",
+                      audit["program"](test,scripts,record,0))
 
         test=dict(r,scenario="recovery")
         self.assertEqual(audit["profile"](test,pin,source),("arm64","recovery"))

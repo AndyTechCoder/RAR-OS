@@ -62,6 +62,7 @@ pub enum Target {
     Profiles,
     Choose(Profile),
     EndAccess,
+    Discard,
     Toggle(Rights),
     Route,
     Cancel,

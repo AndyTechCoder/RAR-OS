@@ -45,6 +45,7 @@ pub struct Window {
     pub route: Route,
     pub wide: bool,
     pub upgrade: bool,
+    pub unsaved: bool,
 }
 pub fn name(item: Item) -> &'static str {
     match item {
@@ -73,7 +74,10 @@ impl Window {
         }
         let style = Style::from(prefs);
         let screen = Rect::new(0, 0, width.into(), height.into());
-        let wide = width >= 500;
+        // The floating frame spends 120 vertical units on desktop chrome.
+        // At 110% and 125% it would obscure a primary action and status.
+        // Keep the two-column artwork but use the full height instead.
+        let wide = width >= 500 && height >= 460;
         let frame = if wide {
             Rect::new(38, 42, screen.w - 76, screen.h - 120)
         } else {
@@ -111,7 +115,7 @@ impl Window {
                 Item::Trail | Item::Update | Item::Card | Item::Waypoints | Item::WayUpdate
             )
         {
-            if wide && screen.w >= 550 {
+            if screen.w >= 500 && content.w >= 472 {
                 let w = (content.w * 41 / 100).min(content.w - 256);
                 cover = Rect { w, ..content };
                 viewport = Rect {
@@ -157,6 +161,7 @@ impl Window {
             route,
             wide,
             upgrade: item.upgrade().is_some(),
+            unsaved: false,
         })
     }
     /// The trusted keyboard uses the bottom of the physical surface.

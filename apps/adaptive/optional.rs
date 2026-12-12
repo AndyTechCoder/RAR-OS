@@ -339,17 +339,45 @@ fn native_return(w: &mut Workspace<'_>) {
     line(b"RAR-APP:NATIVE-RESUMED");
 }
 
-#[inline(never)]
-fn run<'a>(
+fn floor<S: Store, C: Channel>(p: &mut Portal<S, C>, cpu: Cpu, item: Item, version: u32) {
+    let old = Start {
+        item,
+        cpu,
+        preference: Preference::Direct,
+    };
+    assert_eq!(
+        p.catalog().installed(library::review(old).unwrap()),
+        Ok(Some(version))
+    );
+    assert_eq!(
+        p.start(old, Rights::VIEW, ticks() + 5000, 1),
+        Ok(Delivery::Refused(Error::Rollback))
+    );
+    assert_eq!(p.catalog().invocation(), None);
+}
+
+struct Journey {
     cpu: Cpu,
-    token: u32,
     resume: bool,
     detach: bool,
+    routes: bool,
+}
+
+#[inline(never)]
+fn run<'a>(
+    journey: Journey,
+    token: u32,
     docs: &'a mut [u8],
     size: usize,
     apps: &mut [u8],
     n: usize,
 ) {
+    let Journey {
+        cpu,
+        resume,
+        detach,
+        routes,
+    } = journey;
     let mut editor = [0; 128 * 1024];
     let session = u64::from(token) + 1;
     let (mut workspace, private) = if resume {
@@ -392,21 +420,14 @@ fn run<'a>(
     fix(p.catalog());
     signal(format_args!("RAR-CPU:{}", cpu.machine()));
     interact(&mut Front::new(&mut workspace, &mut p, cpu));
-    let old = Start {
-        item: Item::Trail,
-        cpu,
-        preference: Preference::Direct,
-    };
-    assert_eq!(
-        p.catalog().installed(library::review(old).unwrap()),
-        Ok(Some(2))
-    );
-    assert_eq!(
-        p.start(old, Rights::VIEW, ticks() + 5000, 1),
-        Ok(Delivery::Refused(Error::Rollback))
-    );
-    assert_eq!(p.catalog().invocation(), None);
-    line(b"RAR-CHECK:ROLLBACK");
+    if routes {
+        floor(&mut p, cpu, Item::Waypoints, if resume { 3 } else { 2 });
+        floor(&mut p, cpu, Item::Sum, 2);
+        line(b"RAR-CHECK:BOTH-FLOORS");
+    } else {
+        floor(&mut p, cpu, Item::Trail, 2);
+        line(b"RAR-CHECK:ROLLBACK");
+    }
     if detach {
         p.shutdown().unwrap();
         assert!(p.retired() && p.session().is_none());
@@ -423,13 +444,28 @@ fn run<'a>(
 }
 pub fn session(mode: u8, token: u32) {
     let detach = mode.eq_ignore_ascii_case(&b'E');
-    let cpu = if mode.eq_ignore_ascii_case(&b'G') || (detach && cfg!(target_arch = "x86_64")) {
+    let routes = matches!(mode.to_ascii_uppercase(), b'I' | b'K');
+    let cpu = if matches!(mode.to_ascii_uppercase(), b'G' | b'I')
+        || (detach && cfg!(target_arch = "x86_64"))
+    {
         Cpu::Arm64
     } else {
         Cpu::X64
     };
     let resume = mode.is_ascii_lowercase();
     storage::volumes(resume, |docs, size, apps, n| {
-        run(cpu, token, resume, detach, docs, size, apps, n)
+        run(
+            Journey {
+                cpu,
+                resume,
+                detach,
+                routes,
+            },
+            token,
+            docs,
+            size,
+            apps,
+            n,
+        )
     });
 }

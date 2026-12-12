@@ -70,7 +70,7 @@ impl Draws {
     }
 }
 
-fn sample(cpu: Cpu, token: &str, second: &str) {
+fn sample(cpu: Cpu, token: &str, second: &str, routes: bool) {
     let a = token.to_owned();
     let b = second.to_owned();
     for value in [&a, &b] {
@@ -78,7 +78,12 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
     }
     lab(move |p| {
         let mut home = Vec::new();
-        let mut lines = include_str!("session.hex").lines();
+        let mut lines = if routes {
+            include_str!("routes.hex")
+        } else {
+            include_str!("session.hex")
+        }
+        .lines();
         for (pass, nonce) in [(1, a.as_str()), (2, b.as_str())] {
             let expected = lines.next().unwrap();
             if pass == 2 {
@@ -94,7 +99,7 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                 let id = t.resolve(0, "Journal/Coast path").unwrap();
                 let mut w = Workspace::new(2, t, &mut edit, id, false).unwrap();
                 w.gallery = id;
-                assert!(w.note.text().contains(&a));
+                assert_eq!(w.note.text().contains(&a), !routes);
                 w
             };
             let mut ui = Front::new(&mut workspace, p, cpu);
@@ -111,7 +116,11 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
             let mut stale = 0;
             loop {
                 let (input, info) = lines.next().unwrap().split_once(' ').unwrap();
-                let (label, byte_index) = info.split_once(' ').unwrap();
+                let (label, byte_index) = if routes {
+                    (info, "-")
+                } else {
+                    info.split_once(' ').unwrap()
+                };
                 if label != "-" {
                     let d = ui.workspace.seat.active();
                     let mut pixels = format!("P6\n{} {}\n255\n", d.width, d.height).into_bytes();
@@ -185,6 +194,10 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                     "pass {pass}, step {step}, {frame_event:?}, {:?}",
                     ui.page()
                 );
+                if routes {
+                    routes::check(&mut ui, pass, step, mark, &a, &b);
+                    continue;
+                }
                 if pass == 1 && step == 10 {
                     assert!(ui.workspace.keyboard && ui.workspace.note.text().starts_with(&a));
                 }
@@ -328,11 +341,11 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                 }
             }
             assert_eq!(stale, usize::from(pass == 1));
-            assert_eq!(obs.notifications, usize::from(pass == 1));
+            assert_eq!(obs.notifications, usize::from(!routes && pass == 1));
             let (pages, model) = obs.result();
             assert_eq!(pages, expected);
             assert_eq!(ui.page(), Page::Library);
-            assert!(ui.workspace.note.text().contains(&a));
+            assert_eq!(ui.workspace.note.text().contains(&a), !routes);
             println!("MODEL {pass} {}", hex(model));
             assert!(draws.partial > 0 && draws.pixels < draws.total);
             println!(
@@ -368,7 +381,14 @@ fn hex(v: [u8; 32]) -> String {
 
 #[test]
 fn replay_app_session() {
-    if let Ok(list) = std::env::var("RAR_TEST_REPLAY") {
+    replay("RAR_TEST_REPLAY", false);
+}
+#[test]
+fn replay_routes() {
+    replay("RAR_ROUTE_REPLAY", true);
+}
+fn replay(variable: &str, routes: bool) {
+    if let Ok(list) = std::env::var(variable) {
         for job in list.split(' ') {
             let fields = job.split(',').collect::<Vec<_>>();
             assert_eq!(fields.len(), 3);
@@ -378,14 +398,16 @@ fn replay_app_session() {
                 _ => panic!(),
             };
             println!("JOB {job}");
-            sample(cpu, fields[1], fields[2]);
+            sample(cpu, fields[1], fields[2], routes);
         }
     } else {
         for cpu in CPUS {
-            sample(cpu, "feedc0de", "decafbad");
+            sample(cpu, "feedc0de", "decafbad", routes);
         }
     }
 }
 
 #[path = "removal.rs"]
 mod removal;
+#[path = "routes.rs"]
+mod routes;

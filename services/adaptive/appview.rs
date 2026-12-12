@@ -437,7 +437,14 @@ fn chrome(c: &mut Canvas<'_>, w: Window, paused: bool, finished: bool) {
         Route::Direct => "Direct",
         _ => "Original",
     };
-    let body = w.badge();
+    let mut body = w.badge();
+    if w.unsaved {
+        let tag = Rect::new(body.x, body.bottom() - 26, body.w, 23);
+        c.label(tag, "Unsaved", st.label, p.warning, true);
+        body.h = 27;
+        body.y += 2;
+    }
+    let y = body.center().1;
     let update = w.upgrade && !paused;
     let shift = if update { 20 } else { 0 };
     let face = if st.meta.measure(label) + shift + 24 <= body.w {

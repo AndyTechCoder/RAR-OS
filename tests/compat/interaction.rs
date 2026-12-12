@@ -1347,9 +1347,126 @@ fn a_return_or_a_denied_save_cannot_advertise_a_safe_update() {
             d.commit_trip();
             assert_eq!(d.label(5), "Storage is off");
             assert!(!d.client.window().unwrap().upgrade);
-            d.close();
+            assert!(d.client.window().unwrap().unsaved);
+            d.tap(d.client.window().unwrap().library);
+            assert_eq!(d.client.page(), Page::Discard);
+            d.pick(Target::Discard);
             d.begin(Item::Waypoints, true);
             assert_eq!(d.label(2), "");
+            d.close();
+        });
+    }
+}
+
+#[test]
+fn saved_then_changed_cannot_disappear_from_the_last_release_without_explicit_choice() {
+    use crate::services::ui::Action::{Key, Submit};
+    for cpu in CPUS {
+        for direct in [false, true] {
+            interact(cpu, move |d| {
+                d.pick(Target::Browse);
+                d.begin(Item::Waypoints, direct);
+                d.update_trip(Item::WayUpdate, direct);
+                d.update_trip(Item::WayProgress, direct);
+                d.step(Event::Text(TOUCH, "Port"));
+                d.commit_trip();
+                assert_eq!(d.label(5), "Trip saved");
+                assert!(!d.client.window().unwrap().unsaved);
+                d.open_entry();
+                d.type_key(Key('o'));
+                d.type_key(Submit);
+                assert_eq!(d.label(2), "Porto");
+                assert!(d.client.window().unwrap().unsaved);
+                d.tap(d.client.window().unwrap().back);
+                assert_eq!(d.client.page(), Page::Discard);
+                d.pick(Target::Cancel);
+                assert_eq!(d.label(2), "Porto");
+                d.step(Event::Change(Device::Dock(EXTERNAL, POINTER | KEYBOARD)));
+                d.step(Event::Scale(125));
+                d.step(Event::Key(19));
+                d.step(Event::Key(2));
+                assert_eq!(d.client.page(), Page::Discard);
+                d.step(Event::Key(2));
+                d.step(Event::Key(1));
+                assert_eq!(d.label(2), "Porto");
+                d.tap(d.client.window().unwrap().close);
+                d.pick(Target::Discard);
+                d.pick(Target::Package(Item::Waypoints));
+                assert!(
+                    matches!(d.client.page(),Page::Sheet(r) if !r.update && r.start.item==Item::WayProgress)
+                );
+                if !direct {
+                    d.pick(Target::Route);
+                }
+                d.pick(Target::Confirm);
+                assert_eq!(d.label(2), "Port");
+                assert_eq!(d.client.active().unwrap().item, Item::WayProgress);
+                d.step(Event::Text(KEYBOARD, "o"));
+                d.tap(d.client.window().unwrap().library);
+                assert_eq!(d.client.page(), Page::Discard);
+                // Ending authority never waits for a destructive UI decision.
+                let id = d.client.portal.command(Action::Finish).invocation;
+                d.client.portal.catalog().revoke(id, Rights::VIEW).unwrap();
+                assert!(d.client.tick(d.clock + 1).unwrap());
+                d.paint();
+                assert_eq!(d.client.page(), Page::Library);
+                assert!(d.client.active().is_none());
+            });
+        }
+    }
+}
+#[test]
+fn both_waypoint_screens_fit_all_logical_sizes_and_text_scales() {
+    use crate::services::ui::{Preferences, Theme};
+    use crate::surface::Window;
+    for direct in [false, true] {
+        interact(Cpu::Arm64, move |d| {
+            d.pick(Target::Browse);
+            d.begin(Item::Waypoints, direct);
+            for item in [Item::Waypoints, Item::WayUpdate, Item::WayProgress] {
+                if item != Item::Waypoints {
+                    d.update_trip(item, direct);
+                }
+                for child in [false, true] {
+                    if child {
+                        d.button();
+                    }
+                    let route = d.client.portal.selected().unwrap().route;
+                    let surface = &d.client.portal.picture().unwrap().controls;
+                    for (width, height) in [
+                        (256, 384),
+                        (290, 436),
+                        (320, 480),
+                        (512, 384),
+                        (581, 436),
+                        (640, 480),
+                    ] {
+                        for large_text in [false, true] {
+                            for theme in [Theme::Paper, Theme::Contrast] {
+                                let prefs = Preferences {
+                                    theme,
+                                    large_text,
+                                    ..Preferences::STANDARD
+                                };
+                                let w = Window::new(width, height, prefs, item, route).unwrap();
+                                let view = Layout::new(w, surface, 0, true).unwrap();
+                                assert_eq!(
+                                    view.max_scroll, 0,
+                                    "{width}x{height}, {item:?}, {route:?}, child {child}, large {large_text}"
+                                );
+                                for cell in view.cells() {
+                                    let n = view.node(*cell);
+                                    assert_eq!(cell.area.clip(w.viewport), cell.area, "{n:?}");
+                                    if n.interactive() {
+                                        assert!(cell.area.h >= 44);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                d.tap(d.client.window().unwrap().back);
+            }
             d.close();
         });
     }

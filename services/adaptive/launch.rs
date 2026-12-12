@@ -45,6 +45,7 @@ pub enum Page {
     Sheet(Review),
     Profiles,
     Access,
+    Discard,
     Application,
     Problem(Error),
 }
@@ -168,6 +169,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             w.upgrade = self.draft.is_empty() && self.portal.waiting_for_line();
         } else if library::multiple(self.portal.selected()?) {
             w.upgrade &= self.keys.is_none() && self.portal.editor_ready();
+            w.unsaved = self.portal.editor_dirty();
         }
         if self.keys.is_some() {
             w.editing()
@@ -200,6 +202,10 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         }
         let panel = match self.page {
             Page::Profiles => Some(Panel::Profiles),
+            Page::Discard if self.portal.editor_dirty() => {
+                Some(Panel::Discard(self.active.ok_or(Error::Closed)?.item))
+            }
+            Page::Discard => return Err(Error::Stale),
             Page::Access => {
                 let start = self.active.ok_or(Error::Closed)?;
                 let choice = self.portal.selected()?;
@@ -217,7 +223,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             _ => None,
         };
         let review = match self.page {
-            Page::Library | Page::Access | Page::Profiles => None,
+            Page::Library | Page::Access | Page::Profiles | Page::Discard => None,
             Page::Sheet(r) => Some(r),
             _ => return Err(Error::State),
         };
@@ -447,7 +453,10 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 self.retire();
             }
             (Page::Profiles, Target::Cancel) => self.show(Page::Library),
-            (Page::Access, Target::Cancel) => self.return_to_app()?,
+            (Page::Access | Page::Discard, Target::Cancel) => self.return_to_app()?,
+            (Page::Discard, Target::Discard) if self.portal.editor_dirty() => {
+                self.invoke(Action::Finish)?
+            }
             (Page::Access, Target::EndAccess) => {
                 self.portal.discard()?;
                 self.retire();
@@ -548,9 +557,17 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 self.show(Page::Access);
                 Ok(())
             }
+            Hit::Close | Hit::Library if w.unsaved => {
+                self.show(Page::Discard);
+                Ok(())
+            }
             Hit::Close | Hit::Library => self.invoke(Action::Finish),
             Hit::Back if self.keys.is_some() => {
                 self.dismiss_keys();
+                Ok(())
+            }
+            Hit::Back if w.unsaved && (!foreground || !self.portal.detail()) => {
+                self.show(Page::Discard);
                 Ok(())
             }
             Hit::Back if !foreground || self.portal.picture()?.state().is_some() => {
@@ -724,7 +741,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             return Ok(());
         }
         match self.page {
-            Page::Library | Page::Sheet(_) | Page::Profiles | Page::Access => {
+            Page::Library | Page::Sheet(_) | Page::Profiles | Page::Access | Page::Discard => {
                 if let Some(target) = self.drawer()?.hit(x, y) {
                     self.focus = None;
                     self.select(target, now)?;
@@ -788,23 +805,26 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             return Ok(());
         }
         match self.page {
-            Page::Library | Page::Sheet(_) | Page::Profiles | Page::Access => match key {
-                1 => {
-                    if let Some(target) = self.focus {
-                        self.select(target, now)?;
+            Page::Library | Page::Sheet(_) | Page::Profiles | Page::Access | Page::Discard => {
+                match key {
+                    1 => {
+                        if let Some(target) = self.focus {
+                            self.select(target, now)?;
+                        }
                     }
+                    2 if self.page != Page::Library => self.select(Target::Cancel, now)?,
+                    2 if self.all_apps => self.select(Target::Browse, now)?,
+                    21 if self.page == Page::Library => self.select(Target::Browse, now)?,
+                    20 if self.page == Page::Library && self.profile().is_some() => {
+                        self.select(Target::Profiles, now)?
+                    }
+                    3 | 4 | 10..=13 => {
+                        self.focus =
+                            Some(self.drawer()?.focus(self.focus, matches!(key, 3 | 11 | 13)))
+                    }
+                    _ => (),
                 }
-                2 if self.page != Page::Library => self.select(Target::Cancel, now)?,
-                2 if self.all_apps => self.select(Target::Browse, now)?,
-                21 if self.page == Page::Library => self.select(Target::Browse, now)?,
-                20 if self.page == Page::Library && self.profile().is_some() => {
-                    self.select(Target::Profiles, now)?
-                }
-                3 | 4 | 10..=13 => {
-                    self.focus = Some(self.drawer()?.focus(self.focus, matches!(key, 3 | 11 | 13)))
-                }
-                _ => (),
-            },
+            }
             Page::Application => {
                 let visible = self.portal.phase() == Phase::Foreground;
                 match key {
@@ -1016,7 +1036,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     return Err(Error::Bounds);
                 }
             }
-            Page::Library | Page::Sheet(_) | Page::Profiles | Page::Access => {
+            Page::Library | Page::Sheet(_) | Page::Profiles | Page::Access | Page::Discard => {
                 let mut c = Canvas::physical(pixels, display, cache).ok_or(Error::Bounds)?;
                 let drawer = self.drawer()?;
                 c.clip(area, |c| drawer.draw(c, self.focus));

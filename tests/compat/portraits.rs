@@ -163,13 +163,15 @@ fn main() {
                         (320, 480, Theme::Paper),
                         (640, 480, Theme::Ink),
                         (256, 384, Theme::Contrast),
+                        (512, 384, Theme::Paper),
+                        (581, 436, Theme::Ink),
                     ] {
                         let mut w = Window::new(
                             width,
                             height,
                             Preferences {
                                 theme,
-                                large_text: width == 256,
+                                large_text: matches!(width, 256 | 512 | 581),
                                 ..Preferences::STANDARD
                             },
                             item,
@@ -178,6 +180,10 @@ fn main() {
                         .unwrap();
                         w.upgrade = false;
                         let layout = Layout::new(w, a.view(), 0, true).unwrap();
+                        assert_eq!(
+                            layout.max_scroll, 0,
+                            "{width}x{height}, {item:?}, top {top}"
+                        );
                         paint(w, Content::Controls(&layout));
                     }
                 }

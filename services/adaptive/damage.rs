@@ -22,6 +22,7 @@ struct Selection {
     body: Body,
     rights: Rights,
     upgrade: bool,
+    unsaved: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -127,12 +128,14 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
                     Body::Controls
                 }
             };
+            let w = self.window()?;
             Some(Selection {
                 app: self.active.ok_or(Error::Closed)?,
                 route: self.portal.selected()?.route,
                 body,
                 rights: self.grants,
-                upgrade: self.window()?.upgrade,
+                upgrade: w.upgrade,
+                unsaved: w.unsaved,
             })
         } else {
             None

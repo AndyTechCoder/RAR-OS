@@ -121,7 +121,7 @@ impl Monitor {
         }
         if matches!(
             ui.page(),
-            Page::Library | Page::Profiles | Page::Access | Page::Sheet(_)
+            Page::Library | Page::Profiles | Page::Access | Page::Discard | Page::Sheet(_)
         ) {
             let (grid, position) = ui.picker()?;
             self.field(&[u8::from(grid), position]);
@@ -136,6 +136,7 @@ impl Monitor {
             Page::Library => b'.',
             Page::Profiles => b'%',
             Page::Access => b'&',
+            Page::Discard => b'!',
             Page::Problem(e) => return Err(e),
             Page::Sheet(r) => {
                 let release = super::library::review(r.start)?.release;
@@ -151,7 +152,8 @@ impl Monitor {
                 let selection = ui.portal.selected()?;
                 self.field(&[route(selection.route)]);
                 self.field(&selection.release.source);
-                self.field(&[u8::from(ui.window()?.upgrade)]);
+                let w = ui.window()?;
+                self.field(&[u8::from(w.upgrade), u8::from(w.unsaved)]);
                 let picture = ui.portal.picture()?;
                 stats = picture.stats;
                 if let Some(t) = stats.timeline {

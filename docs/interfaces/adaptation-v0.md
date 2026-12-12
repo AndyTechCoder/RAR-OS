@@ -393,3 +393,30 @@ alone does not make a new destination durable. Stop using the snapshot
 when the invocation ends. Recheck the foreground lease on activation
 and never infer a grant from a label, counter or callback. Resolve the
 installed version from the authenticated profile on later opens.
+
+### Registered editor checks
+
+The trusted catalog can attach a small validator to an exact reviewed
+release. For the three Waypoints releases, bind the launch text to the
+RAR private store returned in the lease. No files means an empty draft.
+The only other representation is one file in the Home preference namespace.
+The bytes are RARPREF0, one entry, a four-byte key named stop, string tag 2,
+a little-endian u16 byte count and the exact visible UTF-8. The RAR name
+is prefs- followed by the first 20 SHA-256 bytes in lowercase hex over
+the activity preference domain and Home descriptor. The verifier never
+reads executable formats or accesses another package or namespace.
+
+Accept a single change only during activation of the current Home save
+button. Check the candidate and the previously displayed text before
+writing. Require the same destination and a successful receipt before
+advancing the checkpoint. Expiry, denial, forged content or an ambiguous
+reply cannot establish a new checkpoint. Validate one outstanding request
+37 per child and require matching callback order, result, counter and
+field values on return. Reject a changed previous screen, callback on
+resize or unsolicited write even when the framing is valid.
+
+The trusted navigation bar identifies an unsaved destination independently
+of application labels or upgrade availability. Closing with a changed
+destination asks whether to keep editing or discard the changes.
+Returning from a child with Back still cancels that child. Forced
+revocation always takes precedence over this confirmation.

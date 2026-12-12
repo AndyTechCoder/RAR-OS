@@ -20,7 +20,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 LAB = "tools/rar-lab/adaptive/"
 MIB = 1024 * 1024
-APPS = ("apps_arm64", "apps_x64")
+ROUTES = ("routes_arm64", "routes_x64")
+APPS = ("apps_arm64", "apps_x64", *ROUTES)
 
 
 def check(condition, message):
@@ -159,7 +160,7 @@ def program(r, scripts, record, primary_length):
                 (r["volume"], r["other_volume"])]
         return header + scripts["pair.py"] + "\npair(" + ", ".join(map(repr, args)) + ")"
     if mode in APPS:
-        header += scripts["app_frames.py"] + "\n"
+        header += scripts["routes.py" if mode in ROUTES else "app_frames.py"] + "\n"
     return header + "launch(" + ",".join(map(repr, args)) + ")"
 
 
@@ -188,6 +189,8 @@ class Audit:
         check(r["images"] == self.images and r["runner"]["system"] == "Linux", "lab identity")
         audit = {"controller_sha256": self.controller, "input_tar_sha256": self.source_hash,
                  "journal_sha256": digest(journal), "phases": {}}
+        if scenario in ROUTES:
+            self.scripts["routes.py"] = git("cat-file","blob",self.pin+":"+LAB+"routes.py").decode()
         if scenario == "removal":
             script = git("cat-file","blob",self.pin+":"+LAB+"removal.py")
             self.scripts["removal.py"] = script.decode()
@@ -215,7 +218,8 @@ class Audit:
                                       "elapsed_seconds": rec["elapsed"]}
         fixture = None
         if scenario in APPS:
-            fixture = self.scripts["app_frames.py"].encode()
+            name = "routes.py" if scenario in ROUTES else "app_frames.py"
+            fixture = self.scripts[name].encode()
             # The previous gesture stream is reviewed and separately pinned.
             # Never execute arbitrary code from a source under evaluation.
             if self.pin == "c7163dec6999477d8952b2bd3560992e2f1d7f2e":
@@ -225,7 +229,7 @@ class Audit:
                 check(digest(fixture) == "fbb05ae948ecc8046b54c27c27dde66f37f8161fe2e4d6a871dfd0fe1883fe84",
                       "prior touch fixture drift")
             else:
-                check(fixture == read(HERE/"app_frames.py", 128*1024), "gesture fixture drift")
+                check(fixture == read(HERE/name, 128*1024), "gesture fixture drift")
             audit["gestures_sha256"] = digest(fixture)
             audit["reference_sha256"] = digest(read(path/"reference.txt", 4096))
         if scenario in ("workspace","recovery"):

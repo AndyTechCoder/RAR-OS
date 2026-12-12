@@ -25,6 +25,7 @@ MIB = 1024 * 1024
 CAPTURES = {
     "boot": (0,), "workspace": (3,), "persistence": (0, 0),
     "session": (6, 0), "pair": (1, 1, 0), "recovery": (1, 1),
+    "routes_arm64": (12, 10), "routes_x64": (12, 10),
     "apps_arm64": (17, 9), "apps_x64": (17, 9), "removal": (5, 6, 4),
 }
 GIT = ["/usr/bin/git", "--no-replace-objects"]
@@ -208,7 +209,8 @@ def main(controller, source, arch, scenario):
     try:
         src = sources(rev)
         packer = command([*GIT, "show", pin + ":tools/rar-lab/modern/boot_image.py"]).decode()
-        optional = scenario in ("apps_arm64", "apps_x64", "removal")
+        routes = scenario in ("routes_arm64","routes_x64")
+        optional = routes or scenario in ("apps_arm64", "apps_x64", "removal")
         extra = ",True" if scenario == "recovery" else ""
         images_out = [execute(pin, images, "build", f"build({arch!r},{packer!r},{optional!r}{extra})", src, directory,
                               "build-" + suffix, records) for suffix in ("a", "b")]
@@ -230,7 +232,7 @@ def main(controller, source, arch, scenario):
                 f"removal({arch!r}, {len(blob)}, {(sha(blob),sha(other))!r}, {tokens!r}, {volume!r})")
             blob += other
         elif optional:
-            call = trusted(pin, "app_frames.py") + "\n" + call
+            call = trusted(pin, "routes.py" if routes else "app_frames.py") + "\n" + call
         if scenario == "pair":
             peer = "arm64" if arch == "x86_64" else "x86_64"
             third, other_volume = secrets.token_hex(4), secrets.token_hex(16)

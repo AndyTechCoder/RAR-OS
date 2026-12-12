@@ -295,7 +295,7 @@ def host_measurements(path, run):
     """A single checked result for this exact pair of public tokens."""
     require(path.stat().st_size <= 4096, "replay cap")
     lines = path.read_text(encoding="ascii").splitlines()
-    cpu = run["scenario"].removeprefix("apps_")
+    cpu = run["scenario"].split("_")[1]
     require(lines[:2] == ["SOURCE " + run["source"], f'JOB {cpu},{run["nonce"]},{run["second"]}'],
             "replay source or challenges")
     result = {1:{},2:{}}
@@ -319,8 +319,9 @@ def host_measurements(path, run):
 
 def optional(run,boot,events,episodes,reference,frames):
     episode = len(episodes)+1
-    arch = run["scenario"].removeprefix("apps_")
+    arch = run["scenario"].split("_")[1]
     token = run["nonce"] if episode == 1 else run["second"]
+    routes = run["scenario"] in ("routes_arm64", "routes_x64")
     actions,names,pages,opens = frames(token.encode(),episode)
     sequence = iter(events[events.index("RAR-APP:IPC-OK")+1:-1])
     def expect(value):
@@ -372,14 +373,21 @@ def optional(run,boot,events,episodes,reference,frames):
             dispatch,paint,total,ops,native,calls,translated,peak,revision = map(int,values[3:])
             require(total >= dispatch+paint and total<6000 and ops > 0 and revision>0 and peak>0,
                     "launch metrics")
-            route = "adapted" if mark in "TUCFJ" else "fallback" if mark in "RG" else "direct"
+            route = "adapted" if mark in "TUCFJSHWY" else "fallback" if mark in "RGZ" else "direct"
             require((translated>0)==(route=="adapted"), "wrong execution engine")
             launches.append(dict(step=accepted,code=mark,route=route,rights=rights,revision=revision,
                                  dispatch_ticks=dispatch,paint_ticks=paint,open_ticks=total,
                                  instructions=ops,native_instructions=native,calls=calls,
                                  lowered_operations=translated,peak=peak))
     with_profiles = "profiles" in names.values() or "work" in names.values()
-    require(len(launches)==(8 if with_profiles else 7) and width==320, "incomplete app journey")
+    require(width == 320, "missing undock")
+    if routes:
+        expected_opens = [[("S",1),("s",1),("W",3),("y",3),("S",1),("H",1)],
+                          [("Y",3),("Z",3),("v",1),("v",3),("H",1),("h",1)]]
+        require([(row["code"],row["rights"]) for row in launches] == expected_opens[episode-1]
+                and pages.count("!") == (episode-1)*2, "incorrect application or grant")
+    else:
+        require(len(launches)==(8 if with_profiles else 7), "incomplete app journey")
     if with_profiles:
         check_work = launches[-1]
         require(check_work["code"]==("T" if episode==1 else "t") and
@@ -403,10 +411,11 @@ def optional(run,boot,events,episodes,reference,frames):
                                   max_partial_ticks=peak)
     count,replays,alerts,opening,event,resize,redraw,exchanges,scratch=map(int,
         read(r"RAR-COST:(\d+)"+r",(\d+)"*8))
-    require(count == accepted and count+replays == len(actions) and replays==alerts==int(episode==1)
+    require(count == accepted and count+replays == len(actions) and replays==int(episode==1)
+            and alerts==int(episode==1 and not routes)
             and opening==max(row["open_ticks"] for row in launches) and
             max(event,resize,redraw)<6000 and exchanges>20 and 640*480*4<=scratch<=2097152, "activity totals")
-    expect("RAR-CHECK:ROLLBACK")
+    expect("RAR-CHECK:BOTH-FLOORS" if routes else "RAR-CHECK:ROLLBACK")
     expect("RAR-ISOLATION:APP-STORAGE")
     shell,worker = map(int,read(r"RAR-SAMPLED:(\d+),(\d+)"))
     require(scratch <= shell < 3145728 and 0 < worker < 3145728, "stack samples")
@@ -565,7 +574,8 @@ def verify(directory, app_fixture=None, native_reference=None):
     require(run["images"] == json.loads(Path(__file__).with_name("images.json").read_bytes()), "images")
     records = run["records"]
     pair = run["scenario"] == "pair"
-    applications = run["scenario"] in ("apps_arm64","apps_x64")
+    routes = run["scenario"] in ("routes_arm64","routes_x64")
+    applications = routes or run["scenario"] in ("apps_arm64","apps_x64")
     removal = run["scenario"]=="removal"
     require(pair or applications or removal or run["scenario"] in ("session","boot","workspace","persistence","recovery"),
             "unknown scenario")
@@ -606,7 +616,7 @@ def verify(directory, app_fixture=None, native_reference=None):
         reference = host_measurements(directory/"reference.txt",run)
         # Use the local fixed fixture, never a path from the result record.
         scope = {}
-        fixture = (Path(__file__).with_name("app_frames.py").read_bytes()
+        fixture = (Path(__file__).with_name("routes.py" if routes else "app_frames.py").read_bytes()
                    if app_fixture is None else app_fixture)
         exec(compile(fixture, "app_frames", "exec"),scope)
     if pair:
@@ -648,7 +658,7 @@ def verify(directory, app_fixture=None, native_reference=None):
         extra = {}
         if applications:
             extra["applications"]=optional(run,boot,events,episodes,
-                                           reference[len(episodes)+1],scope["app_frames"])
+                                           reference[len(episodes)+1],scope["route_frames" if routes else "app_frames"])
         if pair:
             extra["connection"] = paired(run,boot,events,episodes)
         if removal:

@@ -49,6 +49,7 @@ pub struct Access {
 pub enum Panel {
     Profiles,
     Access(Access),
+    Discard(Item),
 }
 
 // Keep small labels legible at the narrowest large-text width. Avoid
@@ -94,6 +95,7 @@ impl Drawer {
         let h = match panel {
             Panel::Profiles => 306,
             Panel::Access(_) => 360,
+            Panel::Discard(_) => 226,
         };
         self.sheet = Rect::new((self.screen.w - w) / 2, (self.screen.h - h) / 2, w, h);
         let body = self.sheet.inset(14, 14);
@@ -108,8 +110,13 @@ impl Drawer {
                 }
                 self.add(row, Target::Cancel);
             }
-            Panel::Access(_) => {
-                let left = (row.w * 39) / 100;
+            Panel::Access(_) | Panel::Discard(_) => {
+                let discarding = matches!(panel, Panel::Discard(_));
+                let left = if discarding {
+                    (row.w - 8) / 2
+                } else {
+                    (row.w * 39) / 100
+                };
                 self.add(Rect { w: left, ..row }, Target::Cancel);
                 self.add(
                     Rect {
@@ -117,7 +124,11 @@ impl Drawer {
                         w: row.w - left - 8,
                         ..row
                     },
-                    Target::EndAccess,
+                    if discarding {
+                        Target::Discard
+                    } else {
+                        Target::EndAccess
+                    },
                 );
             }
         }
@@ -192,6 +203,14 @@ impl Drawer {
                     p.warning,
                     true,
                 );
+            }
+            Panel::Discard(item) => {
+                icon(c, item, Rect::new(s.center().0 - 18, s.y + 13, 36, 36));
+                fit(c, row(56, 36), "Discard draft?", st.heading, p.ink, true);
+                let mut info = Text::<64>::EMPTY;
+                let _ = write!(&mut info, "Changes in {}", name(item));
+                fit(c, row(96, 26), info.as_str(), st.body, p.ink, true);
+                fit(c, row(122, 24), "will be lost.", st.body, p.ink, true);
             }
             Panel::Access(app) => {
                 let title = row(8, 36);
@@ -309,9 +328,11 @@ impl Drawer {
                         false,
                     );
                 }
-                Target::Cancel | Target::EndAccess => {
+                Target::Cancel | Target::EndAccess | Target::Discard => {
                     let (label, bg, fg) = if control.target == Target::Cancel {
                         ("Back", p.pane, p.ink)
+                    } else if control.target == Target::Discard {
+                        ("Discard", p.warning, p.paper)
                     } else {
                         ("End access", p.warning, p.paper)
                     };

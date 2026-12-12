@@ -284,3 +284,28 @@ two AREA and three TREE lines in emission order with LF endings. The
 strict audit requires 24 lines total. It checks all three boot artifact
 choices, both reproducible build pairs and the private region invariant
 in addition to the input, timing, model, image and disk evidence.
+
+### Compiled and two-screen programs
+
+The optional routes_arm64 and routes_x64 profiles share the application
+disks, offline device inventory, per-run limits and two-boot lifecycle of
+the apps profiles. They use a separate fixed gesture list in routes.py,
+with I and K as first-boot selectors and lowercase for the second boot.
+No new I/O, executable or runtime permissions are granted. The number of
+input frames is 63 and 53. Only the challenge bytes inside complete input
+packets vary. Replay covers checksum v1 on both execution paths, its v2
+upgrade and a 40-byte line spanning the program's input buffer. Waypoints
+goes from v1 to v2 and v3 across the two boots. It exercises a private
+child and Back, interrupted and restored focus, a denied save, an explicit
+discard and a fresh reopen with access. Both version floors are enforced
+by refusing a v1 launch at the end of each boot.
+
+For each result run the same isolated host harness as for apps, selecting
+only conversations::replay::replay_routes with the same test options and
+RAR_ROUTE_REPLAY in place of RAR_TEST_REPLAY. Use the SOURCE line, JOB,
+22 RASTER lines (12 and 10), two MODEL and two DAMAGE lines. The harness
+checks FNV-1a arithmetic, callback order, counters, returned text, fresh
+open, grants, storage state and retained drawing before publishing its
+results. Keep different challenge pairs in separate records. Tests in
+tests.py independently constrain the launcher frames, capture budget,
+profile selection and Rust fixture.

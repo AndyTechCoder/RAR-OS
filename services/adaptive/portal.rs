@@ -8,27 +8,18 @@ use super::{
         protocol::{
             Action, Channel, Command, Console, Item, Message, SCREEN_BYTES, Start, State, Stats,
         },
-        types::{Error, Origin, Result, Rights, Text},
-        view::{Event, Phase, Role, Surface},
+        types::{Error, Origin, Result, Rights},
+        view::{Event, Phase, Surface},
     },
     library,
 };
 
 const EXCHANGES: usize = 512;
 
-/// Only the registered two-screen editor has this contract. Retain the
-/// launch value until its home screen receives a durable save receipt.
-/// A hidden parent and a denied write cannot establish a new checkpoint.
-struct Editor {
-    id: u32,
-    value: Text<384>,
-}
-impl Drop for Editor {
-    fn drop(&mut self) {
-        self.value.clear();
-        core::hint::black_box(&self.value);
-    }
-}
+#[path = "trip.rs"]
+mod trip;
+use trip::Editor;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Delivery {
     Visible,
@@ -195,18 +186,13 @@ impl<S: Store, C: Channel> Portal<S, C> {
         self.phase == Phase::Foreground && self.picture.state == Some(State::Input)
     }
     pub(crate) fn editor_ready(&self) -> bool {
-        self.phase == Phase::Foreground
-            && self.checkpoint.as_ref().is_some_and(|marker| {
-                self.picture
-                    .stats
-                    .timeline
-                    .is_some_and(|t| t.pending.is_none())
-                    && self
-                        .picture
-                        .controls
-                        .find(marker.id)
-                        .is_some_and(|edit| edit.role == Role::Edit && edit.text == marker.value)
-            })
+        self.phase == Phase::Foreground && self.checkpoint.as_ref().is_some_and(Editor::ready)
+    }
+    pub(crate) fn editor_dirty(&self) -> bool {
+        self.checkpoint.as_ref().is_some_and(Editor::dirty)
+    }
+    pub(crate) fn detail(&self) -> bool {
+        self.checkpoint.as_ref().is_some_and(Editor::pending)
     }
     pub fn picture(&mut self) -> Result<&Picture> {
         if self.phase != Phase::Foreground {
@@ -441,6 +427,9 @@ impl<S: Store, C: Channel> Portal<S, C> {
                     Ok(lease) => {
                         self.id = lease.invocation;
                         self.revision = lease.revision;
+                        if library::multiple(self.selected()?) {
+                            self.checkpoint = Some(Editor::load(release.version, &lease.files)?);
+                        }
                         self.channel.send(&Message::Lease(lease))?;
                     }
                     Err(e) => {
@@ -485,7 +474,13 @@ impl<S: Store, C: Channel> Portal<S, C> {
                     .map(|_| Message::Ok),
                 Message::Commit(owner, before, files) if owner == id => {
                     writes += 1;
-                    let receipt = if writes > 2 {
+                    let receipt = if self
+                        .checkpoint
+                        .as_ref()
+                        .is_some_and(|e| !e.permits(request, &files, writes))
+                    {
+                        Err(Error::Policy)
+                    } else if writes > 2 {
                         Err(Error::Budget)
                     } else {
                         self.gate.commit(id, before, &files)
@@ -531,31 +526,10 @@ impl<S: Store, C: Channel> Portal<S, C> {
                         continue;
                     }
                     if let Some(t) = stats.timeline {
-                        let mut edits = s.nodes().iter().filter(|n| n.role == Role::Edit);
-                        let field = edits.next().ok_or(Error::State)?;
-                        if edits.next().is_some() {
-                            return Err(Error::State);
-                        }
-                        if expected == Expect::Opening {
-                            if t.pending.is_some() || t.returns != 0 || t.delivered.is_some() {
-                                return Err(Error::State);
-                            }
-                            self.checkpoint = Some(Editor {
-                                id: field.id,
-                                value: field.text,
-                            });
-                        } else {
-                            let prior = self.checkpoint.as_mut().ok_or(Error::State)?;
-                            if (prior.id == field.id) != t.pending.is_none() {
-                                return Err(Error::State);
-                            }
-                            if writes != 0 {
-                                if t.pending.is_some() || t.delivered.is_some() {
-                                    return Err(Error::State);
-                                }
-                                prior.value = field.text;
-                            }
-                        }
+                        self.checkpoint
+                            .as_mut()
+                            .ok_or(Error::State)?
+                            .observe(request, self.phase, &s, t, writes)?;
                     }
                     self.picture.controls = s;
                     self.picture.stats = stats;
