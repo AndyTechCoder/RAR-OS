@@ -39,6 +39,7 @@ pub mod archive;
 #[cfg(test)]
 #[path = "../../tests/compat/compression.rs"]
 mod compression;
+pub mod cpu;
 pub mod dex;
 pub mod dex_hash;
 #[cfg(test)]

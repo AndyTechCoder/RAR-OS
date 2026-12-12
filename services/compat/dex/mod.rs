@@ -717,6 +717,7 @@ mod tests {
             .unwrap();
             let input = a.extract("classes.dex", &mut out).unwrap();
             let dex = File::parse(input).unwrap();
+            verify::check_all(&dex).unwrap();
             let home = dex.find_type(manifest.descriptor.as_str()).unwrap();
             assert_eq!(home, dex.classes()[0].kind);
             let init = dex
@@ -730,6 +731,58 @@ mod tests {
                 assert!(record.native() && record.is_static() && record.code.is_none());
             } else {
                 assert_eq!(manifest.package.as_str(), "org.example.pages");
+            }
+        }
+    }
+    #[test]
+    fn verifier_rejects_retargeting_wrong_argument_and_uncalled_constructors() {
+        use instruction::{Op, decode};
+        let input = raw();
+        let file = File::parse(&input).unwrap();
+        let owner = file.classes()[0].kind;
+        let mid = file
+            .find_method(owner, "onCreate", "(Landroid/os/Bundle;)V")
+            .unwrap();
+        let code = file.method(mid).unwrap().code.unwrap();
+        let offset = code.words.as_ptr() as usize - input.as_ptr() as usize;
+        let mut start = 0;
+        let mut targets = 0;
+        let mut reject = |offset: usize, word: u16| {
+            let mut bytes = input.clone();
+            bytes[offset..offset + 2].copy_from_slice(&word.to_le_bytes());
+            checksum(&mut bytes);
+            let f = File::parse(&bytes).unwrap();
+            assert!(verify::check_all(&f).is_err(), "offset {offset}");
+            targets += 1;
+        };
+        while (start as usize) < code.units() {
+            let step = decode(code, start).unwrap();
+            let pos = offset + 2 * usize::from(start);
+            match step.op {
+                Op::If(..) => {
+                    reject(pos + 2, 1);
+                    reject(pos + 2, 0x7000);
+                }
+                Op::New(..) => reject(pos, 0x0013), // replace allocation with an integer
+                Op::Result { .. } => reject(pos, code.word(start as usize).unwrap() ^ 6),
+                Op::Field { .. } => reject(pos + 2, 0xffff),
+                Op::Call(..) => reject(pos + 4, 0xffff),
+                Op::Return(_) => reject(pos, 0x00),
+                _ => (),
+            }
+            start = step.next;
+        }
+        let init = file.find_method(owner, "<init>", "()V").unwrap();
+        let constructor = file.method(init).unwrap().code.unwrap();
+        let entry = constructor.words.as_ptr() as usize - input.as_ptr() as usize;
+        reject(entry, 0x000e);
+        assert!(targets > 30);
+        for i in (0..code.words.len()).step_by(2) {
+            let mut bytes = input.clone();
+            bytes[offset + i] ^= 0xb3;
+            checksum(&mut bytes);
+            if let Ok(f) = File::parse(&bytes) {
+                let _ = verify::check_all(&f);
             }
         }
     }
@@ -770,3 +823,5 @@ mod tests {
         }
     }
 }
+pub mod instruction;
+pub mod verify;
