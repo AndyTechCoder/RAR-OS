@@ -66,6 +66,14 @@ impl Monitor {
     ) -> Result<(char, Stats)> {
         let display = ui.workspace.seat.active();
         self.field(&ui.sequence().to_le_bytes());
+        // Fixed public profile labels only. No account identifier or
+        // session value is exported to the semantic transcript.
+        use super::drawer::Profile;
+        self.field(&[match ui.profile() {
+            Some(Profile::Personal) => 1,
+            Some(Profile::Work) => 2,
+            None => return Err(Error::Denied),
+        }]);
         for n in [
             display.width,
             display.height,
@@ -113,6 +121,8 @@ impl Monitor {
                 b'N'
             }
             Page::Library => b'.',
+            Page::Profiles => b'%',
+            Page::Access => b'&',
             Page::Problem(e) => return Err(e),
             Page::Sheet(r) => {
                 self.field(&[route(r.selected())]);

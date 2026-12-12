@@ -353,7 +353,12 @@ def optional(run,boot,events,episodes,reference,frames):
                                  dispatch_ticks=dispatch,paint_ticks=paint,open_ticks=total,
                                  instructions=ops,native_instructions=native,calls=calls,
                                  lowered_operations=translated,peak=peak))
-    require(len(launches)==7 and width==320, "incomplete app journey")
+    with_profiles = "profiles" in names.values() or "work" in names.values()
+    require(len(launches)==(8 if with_profiles else 7) and width==320, "incomplete app journey")
+    if with_profiles:
+        check_work = launches[-1]
+        require(check_work["code"]==("T" if episode==1 else "t") and
+                check_work["rights"]==3 and pages.count("&")==2, "app profile scope")
     expect("RAR-PAGES:"+pages)
     expect("RAR-MODEL:"+reference["model"])
     extras = {}

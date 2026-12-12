@@ -22,6 +22,7 @@ pub enum Hit {
     Close,
     Library,
     Upgrade,
+    Access,
     Pause,
     Body,
     Control(Command),
@@ -176,6 +177,9 @@ impl Window {
         self.viewport = self.content;
         Ok(self)
     }
+    pub fn access(&self) -> Rect {
+        self.header.inset(52, 3)
+    }
     pub fn badge(&self) -> Rect {
         Rect::new(
             self.library.right(),
@@ -203,6 +207,7 @@ impl Window {
         for (r, action) in [
             (self.close, Hit::Close),
             (self.back, Hit::Back),
+            (self.access(), Hit::Access),
             (self.library, Hit::Library),
             (self.pause, Hit::Pause),
             (self.viewport, Hit::Body),

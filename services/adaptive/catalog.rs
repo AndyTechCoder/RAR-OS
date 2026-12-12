@@ -306,6 +306,9 @@ impl<S: Store> Catalog<S> {
     fn ready(&mut self) -> Result<()> {
         self.time(self.clock.map_or(self.now, |clock| clock()))
     }
+    pub fn session(&self) -> Option<(usize, u64)> {
+        self.broker.session()
+    }
     pub fn account(&mut self, slot: usize) -> Result<()> {
         self.ready()?;
         self.lock();
@@ -323,6 +326,9 @@ impl<S: Store> Catalog<S> {
     }
     // A background lease permits private cleanup and lifecycle delivery.
     // Display, activation, mobile and notice delivery require separate focus.
+    pub fn consented(&mut self, id: u64) -> Result<Rights> {
+        Ok(self.current(id)?.ceiling)
+    }
     pub fn focus(&mut self, id: u64, visible: bool) -> Result<()> {
         let app = self.current(id)?;
         self.broker

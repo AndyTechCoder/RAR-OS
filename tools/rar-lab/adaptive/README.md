@@ -153,13 +153,17 @@ native profiles exclude this configuration and never build the runtime.
 
 The launcher reads the synthetic inputs from its own pinned app_frames.py.
 The source revision cannot supply a host command, a new script or a new
-boot profile. The 82-frame first episode and 58-frame second episode include
+boot profile. The 93-frame first episode and 71-frame second episode include
 one stale replay. Inputs use the same virtual connector as the native
 workspace. Boot a new guest on the same synthetic disk with a different
 challenge and no carried client state. At the end of each episode deliberately
 retire the optional service, present a real native Notes frame and acknowledge
 one further native disk commit. Keep the same per-boot and per-container
-budgets. The launcher accepts exactly 15 and 8 captures respectively.
+budgets. Check exactly 17 and 9 captures respectively. The first episode
+adds one mile in a separate Work account on Trail version 1 after Personal
+has used version 2. The second reopens both records, including a direct
+version 1 in Work. It terminates the session from the trusted Access panel
+and returns to Personal by keyboard. No active account number is logged.
 Touch entry uses no injected text. The fixed controller taps fresh hexadecimal
 characters on the keyboard in Notes, Pocket card and the direct terminal.
 It exercises the accent layer, dismissal, a 125% scale and migrating a draft
@@ -210,8 +214,9 @@ and RAR_TEST_REPLAY set to `arm64,aaaaaaaa,bbbbbbbb` or
 values in order. The application CPU is the scenario suffix. Check a
 successful test exit. For each JOB write one ASCII reference.txt in its
 run directory. Its first line is SOURCE, one space and the source ID.
-Append the exact JOB line, all 23 RASTER and two MODEL lines for that
-job with LF endings, plus both DAMAGE lines. The prior c7163de controller
+Append the exact JOB line, all 26 RASTER and two MODEL lines for that
+job with LF endings, plus both DAMAGE lines. Controller b0e72a1 has
+23 RASTER lines without app profiles. The prior c7163de controller
 uses 17 RASTER lines. Its sources before incremental composition omit
 DAMAGE. The two DAMAGE lines record the presentation work,
 including the counts of full, partial

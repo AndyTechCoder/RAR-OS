@@ -11,7 +11,7 @@ use super::{
         types::{Cpu, Error, Result, Rights, Text},
         view::{Input, Phase, Role, legible},
     },
-    drawer::{Drawer, Review, Target},
+    drawer::{Access, Drawer, Panel, Profile, Review, Target},
     library,
     portal::{Delivery, Portal},
     services::{
@@ -43,6 +43,8 @@ pub enum Page {
     Library,
     Native,
     Sheet(Review),
+    Profiles,
+    Access,
     Application,
     Problem(Error),
 }
@@ -56,6 +58,7 @@ pub enum Change {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Stamp {
+    owner: Option<(usize, u64)>,
     display: u64,
     invocation: u64,
     epoch: u64,
@@ -90,6 +93,7 @@ pub struct Front<'a, 'b, S, C> {
     active: Option<Start>,
     grants: Rights,
     page: Page,
+    owner: Option<(usize, u64)>,
     painted: Option<Stamp>,
     sequence: u16,
     native_damage: Option<[Rect; 4]>,
@@ -105,6 +109,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         workspace.app_library = true;
         Self {
             workspace,
+            owner: portal.session(),
             portal,
             cpu,
             focus: None,
@@ -163,18 +168,58 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             Ok(w)
         }
     }
+    pub fn profile(&self) -> Option<Profile> {
+        Profile::session(self.portal.session())
+    }
     pub fn drawer(&self) -> Result<Drawer> {
+        if self.owner != self.portal.session() && self.page != Page::Library {
+            return Err(Error::Stale);
+        }
+        let panel = match self.page {
+            Page::Profiles => Some(Panel::Profiles),
+            Page::Access => {
+                let start = self.active.ok_or(Error::Closed)?;
+                let choice = self.portal.selected()?;
+                if start.cpu != choice.release.cpu || !choice.release.request.allows(self.grants) {
+                    return Err(Error::Denied);
+                }
+                Some(Panel::Access(Access {
+                    item: start.item,
+                    cpu: choice.release.cpu,
+                    version: choice.release.version,
+                    route: choice.route,
+                    rights: self.grants,
+                }))
+            }
+            _ => None,
+        };
         let review = match self.page {
-            Page::Library => None,
+            Page::Library | Page::Access | Page::Profiles => None,
             Page::Sheet(r) => Some(r),
             _ => return Err(Error::State),
         };
         let d = self.workspace.seat.layout();
-        Drawer::new(d.width, d.height, self.workspace.preferences, review)
+        Drawer::new(d.width, d.height, self.workspace.preferences, review)?
+            .bind(self.profile(), panel)
+    }
+    fn validate(&mut self) -> Result<()> {
+        if self.active.is_some() {
+            let id = self.portal.command(Action::Finish).invocation;
+            if self.portal.catalog().consented(id)? != self.grants {
+                return Err(Error::Revoked);
+            }
+        }
+        if self.owner != self.portal.session()
+            && !matches!(self.page, Page::Library | Page::Native | Page::Problem(_))
+        {
+            return Err(Error::Stale);
+        }
+        Ok(())
     }
     fn stamp(&self) -> Stamp {
         let command = self.portal.command(Action::Finish);
         Stamp {
+            owner: self.portal.session(),
             display: self.workspace.seat.epoch(),
             invocation: command.invocation,
             epoch: command.epoch,
@@ -194,6 +239,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         self.notice = None;
     }
     fn retire(&mut self) {
+        self.owner = self.portal.session();
         self.active = None;
         self.grants = Rights::NONE;
         self.draft.clear();
@@ -250,10 +296,32 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     }
     /// Called while awaiting input, even when a confirmation is open.
     pub fn tick(&mut self, now: u64) -> Result<bool> {
+        // Cancel pending consent even on reactivation of the same account.
+        // A profile selected here updates its binding synchronously below.
+        if self.owner != self.portal.session() {
+            self.owner = self.portal.session();
+            if !matches!(self.page, Page::Native | Page::Problem(_)) {
+                self.sequence = self.sequence.checked_add(1).ok_or(Error::Budget)?;
+                if self.portal.discard().is_err() {
+                    self.portal.catalog().lock();
+                }
+                self.retire();
+                return Ok(true);
+            }
+            self.painted = None;
+        }
         if self.active.is_none() {
             return Ok(false);
         }
         let retired = match self.portal.tick(now) {
+            Ok(false) if self.validate().is_err() => {
+                // Discard cached contents and outstanding actions even if
+                // only one right was externally withdrawn.
+                if self.portal.discard().is_err() {
+                    self.portal.catalog().lock();
+                }
+                true
+            }
             Ok(v) => v,
             Err(e) => {
                 self.problem(e);
@@ -311,6 +379,30 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 self.show(Page::Native);
             }
             (Page::Library, Target::Package(item)) => self.review(item, false)?,
+            (Page::Library, Target::Profiles)
+                if self.profile().is_some() && self.active.is_none() =>
+            {
+                self.show(Page::Profiles)
+            }
+            (Page::Profiles, Target::Choose(choice)) => {
+                if self.active.is_some() || self.portal.catalog().invocation().is_some() {
+                    return Err(Error::State);
+                }
+                if self.profile().ok_or(Error::Denied)? != choice {
+                    self.portal.catalog().account(choice.slot())?;
+                    if self.profile() != Some(choice) {
+                        self.portal.catalog().lock();
+                        return Err(Error::State);
+                    }
+                }
+                self.retire();
+            }
+            (Page::Profiles, Target::Cancel) => self.show(Page::Library),
+            (Page::Access, Target::Cancel) => self.show(Page::Application),
+            (Page::Access, Target::EndAccess) => {
+                self.portal.discard()?;
+                self.retire();
+            }
             (Page::Sheet(r), Target::Cancel) => self.show(if r.update {
                 Page::Application
             } else {
@@ -340,7 +432,16 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     )?
                 };
                 self.active = Some(r.start);
-                self.grants = r.rights;
+                self.grants = if result == Delivery::Visible {
+                    let id = self.portal.command(Action::Finish).invocation;
+                    let approved = self.portal.catalog().consented(id)?;
+                    if !r.rights.allows(approved) {
+                        return Err(Error::Denied);
+                    }
+                    approved
+                } else {
+                    Rights::NONE
+                };
                 self.draft.clear();
                 self.show(Page::Application);
                 self.complete(result)?;
@@ -383,6 +484,10 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         let foreground = self.portal.phase() == Phase::Foreground;
         let w = self.window()?;
         match target {
+            Hit::Access => {
+                self.show(Page::Access);
+                Ok(())
+            }
             Hit::Close | Hit::Library => self.invoke(Action::Finish),
             Hit::Back if self.keys.is_some() => {
                 self.dismiss_keys();
@@ -558,7 +663,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             return Ok(());
         }
         match self.page {
-            Page::Library | Page::Sheet(_) => {
+            Page::Library | Page::Sheet(_) | Page::Profiles | Page::Access => {
                 if let Some(target) = self.drawer()?.hit(x, y) {
                     self.focus = None;
                     self.select(target, now)?;
@@ -622,13 +727,16 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             return Ok(());
         }
         match self.page {
-            Page::Library | Page::Sheet(_) => match key {
+            Page::Library | Page::Sheet(_) | Page::Profiles | Page::Access => match key {
                 1 => {
                     if let Some(target) = self.focus {
                         self.select(target, now)?;
                     }
                 }
-                2 if matches!(self.page, Page::Sheet(_)) => self.select(Target::Cancel, now)?,
+                2 if self.page != Page::Library => self.select(Target::Cancel, now)?,
+                20 if self.page == Page::Library && self.profile().is_some() => {
+                    self.select(Target::Profiles, now)?
+                }
                 3 | 4 | 10..=13 => {
                     self.focus = Some(self.drawer()?.focus(self.focus, matches!(key, 3 | 11 | 13)))
                 }
@@ -641,6 +749,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     1 => self.enter()?,
                     2 => self.press(Hit::Back, 0, 0)?,
                     19 => self.press(Hit::Pause, 0, 0)?,
+                    20 => self.press(Hit::Access, 0, 0)?,
                     _ if !visible => (),
                     3 | 4 if self.portal.picture()?.state().is_none() => {
                         self.invoke(Action::Event(if key == 3 {
@@ -817,6 +926,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     /// again just before handing a finished frame to the physical presenter.
     pub fn paint(&mut self, pixels: &mut [u32], cache: &mut Cache) -> Result<()> {
         self.painted = None;
+        self.validate()?;
         self.compose(pixels, cache, self.screen())?;
         self.painted = Some(self.stamp());
         Ok(())
@@ -830,7 +940,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     return Err(Error::Bounds);
                 }
             }
-            Page::Library | Page::Sheet(_) => {
+            Page::Library | Page::Sheet(_) | Page::Profiles | Page::Access => {
                 let mut c = Canvas::new(pixels, width, height, cache).ok_or(Error::Bounds)?;
                 let drawer = self.drawer()?;
                 c.clip(area, |c| drawer.draw(c, self.focus));

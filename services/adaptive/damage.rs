@@ -155,6 +155,7 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
             return Ok(full);
         };
         if old.stamp.display != now.stamp.display
+            || old.stamp.owner != now.stamp.owner
             || old.stamp.invocation != now.stamp.invocation
             || old.preferences != now.preferences
             || old.screen != screen
@@ -223,6 +224,7 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
         // buffer. Publish the next stamp only after the entire draw succeeds.
         self.painted = None;
         let old = buffer.last.take();
+        self.validate()?;
         let mut next = self.describe()?;
         let changes = self.repaint(old, next)?;
         for &rect in changes.regions() {

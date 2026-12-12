@@ -68,3 +68,27 @@ available only to trusted broker clients. They do not create a grant or
 substitute for consuming it at the service. Storage identity is SHA-256
 of ASCII "RAR private application data v0", a NUL, the 16-byte account
 identifier and the M7 package digest. It stays in the trusted store.
+
+## App profiles and session controls
+
+This experiment has two selectable app profiles, Personal and Work.
+Both are synthetic. A third account used for refusal tests is never a
+user choice. The active broker session is the sole source of identity.
+Only RAR can switch it. The shell observes a slot and a monotonically
+fresh session number, never the raw identifier. Include this session in
+presentation validation even when the app has yet to start. A sheet
+from an earlier session cannot authorize a new installation, including
+after reselecting the same account.
+
+A profile applies only to the optional application catalog, private
+data and mobile service grants. State the distinction in the picker.
+The native workspace, display and appearance stay shared. This demo
+has no user authentication. The selector does not secure data from
+another person who controls the device. A reboot selects Personal.
+
+Only offer switching from an idle library. Cancel or reselect the
+current profile without resetting its session. Switching to another
+enrolled profile closes the old session and invalidates its grants,
+location fix, queued work and provider state. Never copy a fix or a
+notice into the new session. The protected store continues to use
+separate durable identities across switches and restarts.

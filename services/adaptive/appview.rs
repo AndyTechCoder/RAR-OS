@@ -293,21 +293,38 @@ fn chrome(c: &mut Canvas<'_>, w: Window, paused: bool, finished: bool) {
     c.line((a - 5, b - 5), (a + 5, b + 5), 2, p.ink);
     c.line((a + 5, b - 5), (a - 5, b + 5), 2, p.ink);
     let title = name(w.item);
-    let zone = w.header.inset(52, 0);
-    let x = zone.x + ((zone.w - st.heading.measure(title) - 42) / 2).max(0);
-    let short = st.heading.measure(title) + 42 > zone.w;
-    if short {
-        c.label(zone, title, st.heading, p.ink, true);
-    } else {
-        icon(c, w.item, Rect::new(x, zone.y, 32, zone.h));
-        c.label(
-            Rect::new(x + 42, zone.y, zone.right() - x - 42, zone.h),
-            title,
-            st.heading,
-            p.ink,
-            false,
-        );
+    let area = w.access();
+    let available = area.w - 26;
+    let mut face = st.heading;
+    if face.measure(title) > available {
+        face = st.label;
     }
+    if face.measure(title) > available {
+        face = Face::strong(11);
+    }
+    let image = if face.measure(title) + 42 <= available {
+        42
+    } else {
+        0
+    };
+    let width = face.measure(title).min(available) + image + 26;
+    let x = area.x + (area.w - width) / 2;
+    if image > 0 {
+        icon(c, w.item, Rect::new(x, area.y, 32, area.h));
+    }
+    c.label(
+        Rect::new(x + image, area.y, width - image - 26, area.h),
+        title,
+        face,
+        p.ink,
+        false,
+    );
+    c.path(
+        (x + width - 12, area.center().1),
+        &[(-4, -2), (0, 2), (4, -2)],
+        2,
+        p.accent,
+    );
     let (x, y) = w.library.center();
     for dx in [-1, 1] {
         for dy in [-1, 1] {

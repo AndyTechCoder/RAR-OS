@@ -15,14 +15,18 @@ class Lab(unittest.TestCase):
         path = HERE.parents[2] / "tests/compat/session.hex"
         self.assertEqual(scope["frame_fixture"](), path.read_text())
         budget = 0
-        for n, expected in enumerate(((82, 14), (58, 7)), 1):
+        for n, expected in enumerate(((93, 16), (71, 8)), 1):
             indices = {}
             events, names, pages, opens = scope["app_frames"](b"deadbeef", n, placeholders=indices)
             self.assertEqual((len(events),len(names)),expected)
             self.assertEqual(pages[0],".")
             self.assertEqual(pages[-1],".")
             self.assertEqual(events[-1],b"S"+bytes([len(pages)]))
-            self.assertEqual(len(opens),7)
+            self.assertEqual(len(opens),8)
+            self.assertEqual(list(opens.values())[-1], ("T" if n == 1 else "t", 3))
+            self.assertTrue(pages.endswith("%.??tt&&.%%..") if n == 2 else
+                            pages.endswith("%.?TT&T&.%."))
+            self.assertEqual(pages.count("&"),2)
             self.assertTrue(all(pages[i]==v[0] and v[1]&1 for i,v in opens.items()))
             self.assertTrue(all(2<=len(packet)<=11 for packet in events))
             self.assertEqual(sum(e.endswith(b"deadbeef") for e in events),int(n==1))

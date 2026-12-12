@@ -209,6 +209,30 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                     assert_eq!(ui.draft(), b);
                     assert_eq!(ui.workspace.seat.active().scale, 125);
                 }
+                use crate::drawer::{Panel, Profile};
+                let work = match pass {
+                    1 => (82..=90).contains(&step),
+                    _ => (59..=68).contains(&step),
+                };
+                assert_eq!(
+                    ui.profile(),
+                    Some(if work {
+                        Profile::Work
+                    } else {
+                        Profile::Personal
+                    })
+                );
+                if ui.page() == Page::Access {
+                    let Some(Panel::Access(access)) = ui.drawer().unwrap().panel else {
+                        panic!()
+                    };
+                    assert!(work);
+                    assert_eq!(access.cpu, cpu);
+                    assert_eq!(access.version, 1);
+                    assert_eq!(access.item, Item::Trail);
+                    assert_eq!(access.rights.bits(), 3);
+                    assert_eq!(access.route.original(), pass == 2);
+                }
                 if ui.page() == Page::Application {
                     let active = ui.active().unwrap().item;
                     if let Ok(v) = ui.portal.picture() {
@@ -216,6 +240,13 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                             let n = v.controls.nodes();
                             let value = n[2].text.as_str();
                             match active {
+                                Item::Trail if work => {
+                                    assert_eq!(
+                                        value,
+                                        if pass == 1 && step == 84 { "0" } else { "1" }
+                                    );
+                                    assert_eq!(n[4].text.as_str(), "Location off");
+                                }
                                 Item::Trail => {
                                     assert_eq!(value, if step < 18 { "0" } else { "1" });
                                     assert_eq!(

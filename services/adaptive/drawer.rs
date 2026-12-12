@@ -18,6 +18,10 @@ use super::{
     surface::name,
 };
 
+#[path = "privacy.rs"]
+mod privacy;
+pub use privacy::{Access, Panel, Profile};
+
 const EXTRA: [Item; 6] = [
     Item::Trail,
     Item::Pages,
@@ -44,6 +48,9 @@ fn family(item: Item) -> &'static str {
 pub enum Target {
     Native(App),
     Package(Item),
+    Profiles,
+    Choose(Profile),
+    EndAccess,
     Toggle(Rights),
     Route,
     Cancel,
@@ -131,7 +138,9 @@ pub struct Drawer {
     pub sheet: Rect,
     pub review: Option<Review>,
     pub style: Style,
-    controls: [Control; 10],
+    pub profile: Option<Profile>,
+    pub panel: Option<Panel>,
+    controls: [Control; 11],
     count: usize,
 }
 impl Drawer {
@@ -163,7 +172,8 @@ impl Drawer {
         let native = if wide {
             Rect::new(14, list.bottom() - 184, list.x - 28, 174)
         } else {
-            Rect::new(2, list.y - 72, w - 4, 64)
+            let top = (list.y - 72).max(44);
+            Rect::new(2, top, w - 4, (list.y - top).min(64))
         };
         let mut ui = Self {
             screen: Rect::new(0, 0, w, h),
@@ -175,7 +185,9 @@ impl Drawer {
             controls: [Control {
                 area: Rect::default(),
                 target: Target::Cancel,
-            }; 10],
+            }; 11],
+            profile: None,
+            panel: None,
             count: 0,
         };
         if let Some(r) = review {
@@ -264,6 +276,10 @@ impl Drawer {
             self.review_sheet(c, r, focus);
             return;
         }
+        if let Some(panel) = self.panel {
+            self.draw_panel(c, panel, focus);
+            return;
+        }
         let list = self.list;
         c.outside(list.inset(0, st.corner + 4), |c| {
             art::backdrop(c, self.screen, st.high_contrast);
@@ -277,11 +293,12 @@ impl Drawer {
         c.text(x + 26, y, "RAR OS", Face::strong(13), ink);
         if wide {
             c.text(x, y + 34, "Apps", st.title, ink);
-            let r = Rect::new(x, y + 80, list.x - x * 2, self.native.y - y - 94);
+            let top = y + if self.profile.is_some() { 128 } else { 80 };
+            let r = Rect::new(x, top, list.x - x * 2, self.native.y - top - 14);
             if st.cover && r.h >= 42 {
                 art::coast(c, r, st.item_corner);
             }
-        } else {
+        } else if self.profile.is_none() {
             c.text(
                 self.screen.w - 16 - st.label.measure("Apps"),
                 y,
@@ -313,6 +330,7 @@ impl Drawer {
         for &Control { area: r, target } in self.controls() {
             let selected = Some(target) == focus;
             match target {
+                Target::Profiles => self.draw_profile(c, r, selected, ink),
                 Target::Native(app) => {
                     if selected {
                         c.rounded(r.inset(2, 0), 12, ink);
@@ -366,12 +384,10 @@ impl Drawer {
         }
     }
 
-    fn review_sheet(&self, c: &mut Canvas<'_>, review: Review, focus: Option<Target>) {
+    fn paper(&self, c: &mut Canvas<'_>) {
         let st = self.style;
         let p = st.color;
         let sheet = self.sheet;
-        let r = self.controls[0].area;
-        let item = review.start.item;
         c.outside(sheet.inset(0, st.corner), |c| {
             art::backdrop(c, self.screen, st.high_contrast);
             if st.high_contrast {
@@ -392,6 +408,14 @@ impl Drawer {
             }
         });
         c.rounded(sheet, st.corner, p.paper);
+    }
+    fn review_sheet(&self, c: &mut Canvas<'_>, review: Review, focus: Option<Target>) {
+        let st = self.style;
+        let p = st.color;
+        let sheet = self.sheet;
+        let r = self.controls[0].area;
+        let item = review.start.item;
+        self.paper(c);
         icon(c, item, Rect::new(r.x, sheet.y + 14, 40, 42));
         let title = Rect::new(r.x + 50, sheet.y + 12, r.w - 50, 27);
         c.label(title, name(item), st.heading, p.ink, false);
@@ -592,6 +616,25 @@ mod tests {
         assert!(Review::new(trail(), Route::Adapted, Rights::ALL, None).is_err());
     }
     #[test]
+    fn no_refusal_profile_or_unbound_controls() {
+        for invalid in [None, Some((0, 0)), Some((1, 1)), Some((2, 0)), Some((3, 5))] {
+            let profile = Profile::session(invalid);
+            assert_eq!(profile, None);
+            let d = Drawer::new(320, 480, Preferences::STANDARD, None).unwrap();
+            assert!(matches!(
+                d.bind(profile, Some(Panel::Profiles)),
+                Err(Error::Denied)
+            ));
+            assert!(
+                !d.bind(profile, None)
+                    .unwrap()
+                    .controls()
+                    .iter()
+                    .any(|c| c.target == Target::Profiles)
+            );
+        }
+    }
+    #[test]
     fn drawer_geometry_click_and_tab_order_match() {
         for (w, h) in [
             (256, 384),
@@ -601,9 +644,23 @@ mod tests {
             (581, 436),
             (640, 480),
         ] {
-            for review in [
-                None,
-                Some(Review::new(trail(), Route::Adapted, all(), None).unwrap()),
+            for (review, panel) in [
+                (None, None),
+                (
+                    Some(Review::new(trail(), Route::Adapted, all(), None).unwrap()),
+                    None,
+                ),
+                (None, Some(Panel::Profiles)),
+                (
+                    None,
+                    Some(Panel::Access(Access {
+                        item: Item::Trail,
+                        cpu: trail().cpu,
+                        version: 1,
+                        route: Route::Adapted,
+                        rights: all(),
+                    })),
+                ),
             ] {
                 for theme in [Theme::Ink, Theme::Contrast, Theme::Paper] {
                     let d = Drawer::new(
@@ -616,6 +673,8 @@ mod tests {
                         },
                         review,
                     )
+                    .unwrap()
+                    .bind(Some(Profile::Personal), panel)
                     .unwrap();
                     let mut focus = None;
                     for (i, c) in d.controls().iter().enumerate() {

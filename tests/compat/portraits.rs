@@ -165,9 +165,24 @@ fn main() {
             .with(Rights::DOCUMENT)
             .with(Rights::COARSE)
             .with(Rights::NOTIFY);
-        for review in [
-            None,
-            Some(drawer::Review::new(start, Route::Adapted, request, None).unwrap()),
+        use drawer::{Access, Panel, Profile};
+        for (review, panel) in [
+            (None, None),
+            (
+                Some(drawer::Review::new(start, Route::Adapted, request, None).unwrap()),
+                None,
+            ),
+            (None, Some(Panel::Profiles)),
+            (
+                None,
+                Some(Panel::Access(Access {
+                    item: start.item,
+                    version: 1,
+                    cpu: start.cpu,
+                    route: Route::Adapted,
+                    rights: request,
+                })),
+            ),
         ] {
             let mut pixels = vec![0; usize::from(width) * usize::from(height)];
             let prefs = Preferences {
@@ -175,7 +190,10 @@ fn main() {
                 large_text: width == 256,
                 ..Preferences::STANDARD
             };
-            let ui = drawer::Drawer::new(width, height, prefs, review).unwrap();
+            let ui = drawer::Drawer::new(width, height, prefs, review)
+                .unwrap()
+                .bind(Some(Profile::Personal), panel)
+                .unwrap();
             let mut cache = Cache::new();
             let mut c =
                 services::paint::Canvas::new(&mut pixels, width, height, &mut cache).unwrap();

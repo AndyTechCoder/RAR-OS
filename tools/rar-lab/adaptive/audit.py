@@ -201,6 +201,9 @@ class Audit:
             if self.pin == "c7163dec6999477d8952b2bd3560992e2f1d7f2e":
                 check(digest(fixture) == "d534a3dfee7d72bed73b1469724eb2d30044ac9c97dea49284e79f9dc3b2f881",
                       "historic gesture fixture drift")
+            elif self.pin == "b0e72a1c6cc6bac8bb37d79f9f68c365c5f80a74":
+                check(digest(fixture) == "fbb05ae948ecc8046b54c27c27dde66f37f8161fe2e4d6a871dfd0fe1883fe84",
+                      "prior touch fixture drift")
             else:
                 check(fixture == read(HERE/"app_frames.py", 128*1024), "gesture fixture drift")
             audit["gestures_sha256"] = digest(fixture)

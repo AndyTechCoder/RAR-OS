@@ -148,6 +148,9 @@ impl<S: Store, C: Channel> Portal<S, C> {
     pub fn catalog(&mut self) -> &mut Catalog<S> {
         &mut self.gate
     }
+    pub fn session(&self) -> Option<(usize, u64)> {
+        self.gate.session()
+    }
     pub fn exchanges(&self) -> u64 {
         self.exchanges
     }

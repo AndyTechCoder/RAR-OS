@@ -282,3 +282,26 @@ line or save an activity on dismissal, retirement or permission loss.
 Navigation uses Pause while work is running and Resume when it is hidden.
 A terminal exit code or signal changes this control to Done. It closes
 the completed invocation. The terminal field is inert on a finished task.
+
+## Inspect and stop an app
+
+The RAR header opens a trusted access panel. It identifies the running
+item, source platform, application CPU, signed version, route, profile
+and approved scopes. These are authorization limits. A listed scope
+does not promise an available provider or a remaining operation.
+Information comes from the verified selection and accepted consent.
+The app cannot draw this sheet or handle its taps, text or keys.
+
+An explicit Back returns to the previous view with the draft intact.
+Do not submit text, call an application button or reset the lease.
+The panel also offers End access, with a warning about lost edits.
+Close authority before requesting bounded worker quiescence. Do not
+call the application's finish handler or retry a save. Clear the draft,
+view, entry focus, notice and old commands. Expiry still closes an
+application while the panel is open. Also support a paused application
+and a display change with the panel open.
+
+Connector key 20 opens App profiles in the optional library or app
+information in the optional window. The native input path has no such
+action. The keyboard can navigate both sheets with Tab, reverse Tab,
+Enter and Escape. Touch and pointer activation use the same bounds.

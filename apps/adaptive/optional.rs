@@ -378,6 +378,8 @@ fn run<'a>(
     .unwrap();
     broker.enroll(now, [1; 16]).unwrap();
     broker.enroll(now, [2; 16]).unwrap();
+    // Slot 1 is reserved for lab refusal tests. Only 0 and 2 are visible.
+    assert_eq!(broker.enroll(now, [3; 16]).unwrap(), 2);
     broker.activate(now, 0).unwrap();
     let mut p = Portal::new(Catalog::new(store, broker, now).with_clock(ticks), link);
     if !resume {

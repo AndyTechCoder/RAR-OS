@@ -688,3 +688,184 @@ fn terminal_taps_remain_local_until_one_line_is_sent_and_retirement_drops_a_draf
         }
     }
 }
+
+#[test]
+fn trusted_profile_selection_keeps_storage_and_version_floors_separate() {
+    use crate::drawer::{Panel, Profile};
+    for cpu in CPUS {
+        interact(cpu, move |d| {
+            let note = d.client.workspace.note.text().to_owned();
+            let initial = d.client.portal.session();
+            assert_eq!(d.client.profile(), Some(Profile::Personal));
+            d.pick(Target::Profiles);
+            assert_eq!(d.client.drawer().unwrap().panel, Some(Panel::Profiles));
+            d.pick(Target::Choose(Profile::Personal));
+            assert_eq!(initial, d.client.portal.session());
+            d.begin(Item::Trail, false);
+            d.button();
+            d.tap(d.client.window().unwrap().badge());
+            d.pick(Target::Confirm);
+            assert_eq!(d.client.active().unwrap().item, Item::Update);
+            d.button();
+            assert_eq!(d.label(2), "3");
+            d.close();
+            let before = d.client.portal.exchanges();
+            d.pick(Target::Profiles);
+            d.pick(Target::Choose(Profile::Work));
+            assert_eq!(d.client.profile(), Some(Profile::Work));
+            assert_ne!(d.client.portal.session(), initial);
+            assert_eq!(before, d.client.portal.exchanges());
+            d.pick(Target::Package(Item::Trail));
+            d.pick(Target::Toggle(Rights::COARSE));
+            d.pick(Target::Route);
+            d.pick(Target::Confirm);
+            assert_eq!(d.client.active().unwrap().item, Item::Trail);
+            assert_eq!(d.label(2), "0");
+            assert_ne!(d.label(4), "Approximate location available");
+            d.button();
+            assert_eq!(d.label(2), "1");
+            d.close();
+            d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+            d.step(Event::Key(20));
+            d.step(Event::Key(3));
+            d.step(Event::Key(1));
+            assert_eq!(d.client.profile(), Some(Profile::Personal));
+            assert_ne!(initial, d.client.portal.session());
+            d.pick(Target::Package(Item::Trail));
+            d.pick(Target::Confirm);
+            assert_eq!(d.client.active().unwrap().item, Item::Update);
+            assert!(!d.client.access().allows(Rights::COARSE));
+            assert_eq!(d.label(2), "3");
+            d.close();
+            d.pick(Target::Profiles);
+            d.pick(Target::Choose(Profile::Work));
+            d.begin(Item::Trail, false);
+            assert_eq!(d.label(2), "1");
+            d.close();
+            d.pick(Target::Native(App::Notes));
+            assert_eq!(d.client.workspace.note.text(), note);
+        });
+    }
+}
+
+#[test]
+fn consent_does_not_cross_an_external_switch_or_reunlock() {
+    use crate::drawer::Profile;
+    for profile in [Profile::Personal, Profile::Work] {
+        interact(Cpu::Arm64, move |d| {
+            d.pick(Target::Package(Item::Card));
+            let drawer = d.client.drawer().unwrap();
+            let (x, y) = drawer
+                .controls()
+                .iter()
+                .find(|v| v.target == Target::Confirm)
+                .unwrap()
+                .area
+                .center();
+            let event = Frame {
+                epoch: d.client.sequence().into(),
+                event: Event::Touch(x as u16, y as u16),
+            };
+            let before = d.client.portal.exchanges();
+            d.client.portal.catalog().account(profile.slot()).unwrap();
+            assert!(d.client.refresh(&mut d.buffer).is_err());
+            assert_eq!(d.client.event(event, d.clock), Err(Error::Stale));
+            d.paint();
+            assert_eq!(d.client.portal.exchanges(), before);
+            assert_eq!(d.client.profile(), Some(profile));
+            assert_eq!(d.client.page(), Page::Library);
+            d.begin(Item::Card, false);
+            d.close();
+        });
+    }
+}
+
+#[test]
+fn access_is_trusted_and_can_discard_unsent_work_without_app_input() {
+    use crate::drawer::{Access, Panel};
+    for cpu in CPUS {
+        for direct in [false, true] {
+            interact(cpu, move |d| {
+                d.begin(Item::Journal, direct);
+                d.step(Event::Scale(125));
+                d.open_entry();
+                d.step(Event::Text(TOUCH, "Unsent"));
+                let calls = d.client.portal.exchanges();
+                d.tap(d.client.window().unwrap().access());
+                assert_eq!(d.client.keyboard(), None);
+                assert_eq!(
+                    d.client.drawer().unwrap().panel,
+                    Some(Panel::Access(Access {
+                        item: Item::Journal,
+                        cpu,
+                        version: 1,
+                        route: if direct {
+                            Route::Direct
+                        } else {
+                            Route::Adapted
+                        },
+                        rights: Rights::VIEW.with(Rights::DOCUMENT),
+                    }))
+                );
+                assert_eq!(d.step(Event::Text(TOUCH, "Other")), Change::Ignored);
+                d.pick(Target::Cancel);
+                assert_eq!(d.client.portal.exchanges(), calls);
+                assert_eq!(d.client.draft(), "Unsent");
+                d.tap(d.client.window().unwrap().access());
+                d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+                assert_eq!(d.client.page(), Page::Access);
+                d.step(Event::Key(2));
+                assert_eq!(d.client.draft(), "Unsent");
+                d.step(Event::Key(19));
+                assert_eq!(d.client.portal.phase(), Phase::Paused);
+                let stale = d.client.portal.command(Action::Resume);
+                d.step(Event::Key(20));
+                d.step(Event::Key(4));
+                d.step(Event::Key(1));
+                assert_eq!(d.client.page(), Page::Library);
+                assert!(d.client.draft().is_empty());
+                assert_eq!(d.client.access(), Rights::NONE);
+                assert_eq!(d.client.portal.deliver(stale), Err(Error::Stale));
+                d.begin(Item::Journal, !direct);
+                assert_eq!(
+                    d.client.portal.picture().unwrap().stdout(),
+                    b"Field journal\n> "
+                );
+                d.close();
+            });
+        }
+    }
+}
+
+#[test]
+fn expiry_or_loss_of_one_grant_drops_a_panel_and_an_unsaved_activity() {
+    for reason in [0, 1, 2] {
+        interact(Cpu::X64, move |d| {
+            d.begin(Item::Card, false);
+            d.step(Event::Text(TOUCH, "Private"));
+            d.tap(d.client.window().unwrap().access());
+            let command = d.client.portal.command(Action::Finish);
+            assert_eq!(d.client.page(), Page::Access);
+            match reason {
+                0 => d.clock += 60001,
+                1 => {
+                    d.client
+                        .portal
+                        .catalog()
+                        .revoke(command.invocation, Rights::DOCUMENT)
+                        .unwrap();
+                    assert_eq!(d.client.refresh(&mut d.buffer).err(), Some(Error::Revoked));
+                }
+                _ => d.client.portal.catalog().account(2).unwrap(),
+            }
+            assert!(d.client.tick(d.clock).unwrap());
+            d.paint();
+            assert_eq!(d.client.page(), Page::Library);
+            assert_eq!(d.client.portal.deliver(command), Err(Error::Stale));
+            assert!(d.client.portal.picture().is_err());
+            d.begin(Item::Card, true);
+            assert_eq!(d.label(2), "");
+            d.close();
+        });
+    }
+}

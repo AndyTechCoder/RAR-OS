@@ -139,6 +139,9 @@ impl Broker{
         self.active=Some(slot);
         Ok(())
     }
+    /// Trusted shell binding only. Slots never identify a person to an app.
+    /// A fresh activation changes the session even for the same slot.
+    pub fn session(&self)->Option<(usize,u64)>{self.active.map(|slot|(slot,self.session))}
     pub fn lock(&mut self){self.clear_session();}
     pub fn pair(&mut self,now:u64,provider:Provider,endpoint:Endpoint)->Result<()>{
         self.clock(now)?;

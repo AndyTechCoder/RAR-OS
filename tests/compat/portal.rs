@@ -58,6 +58,8 @@ mod tests {
         let mut broker = Broker::new([55; 32], 10).unwrap();
         broker.enroll(10, [1; 16]).unwrap();
         broker.enroll(10, [2; 16]).unwrap();
+        // Slot 1 is reserved for lab refusal tests. Only 0 and 2 are visible.
+        assert_eq!(broker.enroll(10, [3; 16]).unwrap(), 2);
         broker.activate(10, 0).unwrap();
         broker
             .set_fix(

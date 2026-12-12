@@ -43,7 +43,7 @@ pub fn parse(input:&[u8])->Result<Frame<'_>,Invalid>{
         b'T' if number(2)<PANEL.width && number(4)<PANEL.height=>Event::Touch(number(2),number(4)),
         b'P' if number(2)<EXTERNAL.width && number(4)<EXTERNAL.height=>Event::Pointer(number(2),number(4)),
         b'B' if number(2)<EXTERNAL.width && number(4)<EXTERNAL.height=>Event::Click(number(2),number(4)),
-        b'C' if matches!(input[2],1..=19|31..=34)=>Event::Key(input[2]),
+        b'C' if matches!(input[2],1..=20|31..=34)=>Event::Key(input[2]),
         b'Z' if matches!(input[2],100|110|125)=>Event::Scale(u16::from(input[2])),
         b'I'|b'K'=>{
             let text=str::from_utf8(&input[3..]).map_err(|_|Invalid::Encoding)?;
@@ -68,7 +68,7 @@ mod tests{
     fn exact_framing(){
         let good:&[&[u8]]=&[b"D\x01\x02\x80\x02\xe0\x01\x06",b"T\x01\x01\x00\x02\x00",
                          b"I\x01\x03\xe2\x82\xac",b"P\x02\x01\x00\x02\x00",b"K\x02\x01x",
-                         b"U\x02\x02\x01",b"S\x03"];
+                         b"U\x02\x02\x01",b"C\x04\x14",b"S\x03"];
         for &frame in good{
             assert!(parse(frame).is_ok());
             for n in 0..frame.len(){assert!(parse(&frame[..n]).is_err());}
@@ -77,7 +77,7 @@ mod tests{
             assert!(parse(&long).is_err());
         }
         for &bad in &[&b"U\x02\x01\x01"[..],b"I\x01\x01\xff",b"T\0\0\0\0\0",b"K\x01\x01\n",b"S\0",
-                      b"D\x01\x02\x80\x02\xe0\x01\x08",b"I\x01\xff",b"I\x01\0",b"P\x03\x80\x02\0\0"]{
+                      b"D\x01\x02\x80\x02\xe0\x01\x08",b"I\x01\xff",b"I\x01\0",b"C\x04\x15",b"P\x03\x80\x02\0\0"]{
             assert!(parse(bad).is_err());
         }
     }

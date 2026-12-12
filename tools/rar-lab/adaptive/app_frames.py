@@ -228,6 +228,35 @@ def app_frames(token, episode, *, placeholders=None):
         confirm(1, "p", 3)
         touch(160, 225, "p")
         close()
+    # Work has its own signed version floor, documents and grants. This
+    # is the same binary as the original Personal install on both boards.
+    touch(251, 30, "%")
+    if episode == 1:
+        capture("profiles")
+    touch(84, 258, ".")        # Work
+    select(0)
+    if episode == 1:
+        confirm(3, "T", 3)
+        touch(160, 337, "T")   # one mile on version 1
+        touch(160, 26, "&")
+        capture("access")
+        touch(82, 383, "T")    # Back retains the view
+        touch(160, 26, "&")
+        touch(220, 383, ".")   # End access
+        touch(251, 30, "%")
+        touch(84, 201, ".")    # Personal
+    else:
+        direct(3)
+        confirm(3, "t", 3)
+        capture("work")
+        switch("t")
+        send(b"C", b"\x14", "&")
+        send(b"C", b"\x04", "&")
+        send(b"C", b"\x01", ".")
+        send(b"C", b"\x14", "%")
+        send(b"C", b"\x03", "%")
+        send(b"C", b"\x01", ".")
+        switch(".")
     send(b"S", b"", ".")
     return events, snapshots, "".join(pages), opens
 
