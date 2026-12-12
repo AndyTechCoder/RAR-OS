@@ -444,7 +444,7 @@ fn question(review: &mut Review, trigger: &[u8]) -> Outcome<bool> {
     Err(Error::Budget)
 }
 
-fn proposal(review: &mut Review, lease: u64) -> Outcome<()> {
+fn proposal(review: &mut Review, lease: u64, token: u32) -> Outcome<Option<keys::Hash>> {
     let end = recv_time(3, lease)?;
     if end > lease {
         return Err(Error::Expired);
@@ -464,7 +464,16 @@ fn proposal(review: &mut Review, lease: u64) -> Outcome<()> {
         } else {
             b"RAR-LINK:DECLINE"
         });
-        send(3, if yes { YES } else { NO }, end)
+        send(3, if yes { YES } else { NO }, end)?;
+        // Lab observation only. Keep the raw offer out of the trace.
+        Ok((!yes).then(|| {
+            keys::digest(&[
+                b"RAR-LAB-DECLINE-1",
+                &token.to_be_bytes(),
+                &size.to_be_bytes(),
+                &digest,
+            ])
+        }))
     })();
     keys::clear(&mut digest);
     result
@@ -529,8 +538,10 @@ fn receive(
     folder: u32,
     lease: u64,
     client: bool,
+    token: u32,
     state: &mut Progress,
 ) -> Outcome<bool> {
+    let mut declined = None;
     let mut saved = false;
     let mut asked = false;
     let mut last = None;
@@ -538,8 +549,11 @@ fn receive(
         let message = recv(3, lease)?;
         if message == CHECK && !client && !asked && last == Some(7) {
             asked = true;
-            proposal(review, lease)?;
+            declined = proposal(review, lease, token)?;
         } else if message == SAVE && !client && asked && !saved && last == Some(7) {
+            if declined.is_some() {
+                return Err(Error::Invalid);
+            }
             accept(review, tree, folder, lease)?;
             saved = true;
         } else if (STAGE..=STAGE + 9).contains(&message) {
@@ -563,9 +577,19 @@ fn receive(
         } else if (FAIL + 1..=FAIL + 14).contains(&message) {
             retire(true, lease)?;
             match message - FAIL {
-                8 if last == Some(9) && !saved => {
+                8 if last == Some(9) && !saved && (client || declined.is_some()) => {
                     review.cancellation().map_err(|_| Error::Invalid)?;
                     line(b"RAR-LINK:CANCELLED");
+                    // Match an authenticated refusal after adapter retirement.
+                    // Synthetic public notes only. Never log this in a product.
+                    if let Some(check) = declined {
+                        let mut record = Text::<96>::new();
+                        write!(&mut record, "RAR-LINK:REFUSED=").unwrap();
+                        for byte in check {
+                            write!(&mut record, "{byte:02x}").unwrap();
+                        }
+                        line(record.as_str().as_bytes());
+                    }
                 }
                 14 => {
                     review.failed(true);
@@ -612,7 +636,7 @@ fn operate(
         token,
         state,
     )?;
-    receive(review, tree, folder, lease, selected.is_some(), state)
+    receive(review, tree, folder, lease, selected.is_some(), token, state)
 }
 
 /// Quiesce even on incomplete prompts or truncated multi-word messages.

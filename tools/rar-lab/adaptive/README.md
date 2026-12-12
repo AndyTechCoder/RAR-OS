@@ -500,7 +500,11 @@ ships a compressed filesystem, disk key or file selected by the guest.
    Otherwise start Share, reject a stale approval, then confirm. The
    counterpart reviews whether to connect and then whether to save.
    Use the existing private pair relay. Check source-to-recipient TLS
-   record boundaries before the final decision and after shutdown.
+   record boundaries observed by the relay before the final decision
+   and after shutdown. These observations cannot date the guest queue.
+   On refuse, independently compute the synthetic refusal check from
+   the expected note and receiving challenge after both peers cancel.
+   The earlier decline profile predates this extra check.
 3. Start a cold reader without a NIC on the receiving volume. Verify
    generation 3 and the exact 14 bytes on forward or generation 2 and
    no entry on the other paths. Both the sender disk across native use

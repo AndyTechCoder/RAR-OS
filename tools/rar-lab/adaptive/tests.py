@@ -11,6 +11,18 @@ for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "s
 
 
 class Lab(unittest.TestCase):
+    def test_refused_offer_binds_challenge_and_independently_expected_document(self):
+        refusal=scope["refused_check"]
+        note="Café 01234567".encode()
+        wanted="RAR-LINK:REFUSED=97fc0593c81578d253c3bc5a09b3c6b564905855c4a5e1f869285c88de8213cb"
+        self.assertEqual(refusal(note,"89abcdef"),wanted)
+        for altered in (note[:-1],note+b"x",note[::-1]):
+            self.assertNotEqual(refusal(altered,"89abcdef"),wanted)
+        self.assertNotEqual(refusal(note,"89abcdee"),wanted)
+        for body,token in ((b"","89abcdef"),(b"a"*16385,"89abcdef"),(note,"89abcd"),(note,"ffffffff\n")):
+            with self.assertRaises(ValueError):
+                refusal(body,token)
+
     def test_batched_tls_rejection_stops_before_online(self):
         check=scope["validate_stages"]
         check("unpaired",1,[0,5])

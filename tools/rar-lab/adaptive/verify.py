@@ -397,6 +397,16 @@ def validate_stages(mode,i,stages):
         valid=(handshake+[7,8,9],handshake+[7,9])
     require(stages in valid,"discovery or authenticated progress")
 
+def refused_check(contents, receiver):
+    # Reconstruct a test-only observation after authenticated cancellation.
+    # There is no receiver document from which to compute a readback hash.
+    require(re.fullmatch("[0-9a-f]{8}",receiver) and 1<=len(contents)<=16384,
+            "refusal observation")
+    msg=(b"RAR-LAB-DECLINE-1"+bytes.fromhex(receiver)+len(contents).to_bytes(4,"big")
+         +hashlib.sha256(contents).digest())
+    return "RAR-LINK:REFUSED="+sha(msg)
+
+
 def sharing(run,boot,events,episodes,reference):
     scenario=run["scenario"]
     forwarding=scenario in FORWARDS
@@ -503,6 +513,12 @@ def sharing(run,boot,events,episodes,reference):
             expect(proof)
         elif mode=="decline":
             expect("RAR-LINK:CANCELLED")
+            # The two historical long-note studies predate this observation.
+            original=(not forwarding and run["source"] in
+                      (FIRST_REVIEW,"53c57d6444c3de913a9e0c2bc30f98ba68fef8a7"))
+            if i and not original:
+                expect(refused_check(contents,run["second"]))
+                report.update(refused_offer_matched=True)
         elif mode=="lostreceipt":
             expect("RAR-LINK:UNCERTAIN")
         elif mode=="offertimeout" and i:

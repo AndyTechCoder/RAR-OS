@@ -61,7 +61,22 @@ the complete disk digest before and after the native session.
 Compare the first boot with the same host route replay used for outgoing
 text. Compare both paired screens with native reference scenes. Match
 full-document digests and fresh mounts against independently computed
-bytes for acceptance and refusal. The short note exercises a single
+bytes for acceptance. For a refusal require the same offer but no body and
+an unchanged receiving volume on its independent mount.
+
+The isolated lab compares the refused length and digest without returning
+the note, a receipt or its bare digest. After authenticated cancellation and
+adapter retirement the receiving shell emits a single synthetic test value.
+Use SHA-256 over ASCII RAR-LAB-DECLINE-1, the receiver challenge as four
+big-endian bytes, the offered byte count as four big-endian bytes, then
+the full 32-byte offered SHA-256 value. The verifier recomputes the input
+from the independent expected note and that receiver's challenge. Neither
+this test value nor the token is confidential. It permits guessing known
+test data. It belongs only in this public synthetic lab and must never be
+emitted in a product. The isolated relay records which TLS records it
+observed before the decision. This does not timestamp the guest's queue.
+
+The short note exercises a single
 record. Retain the longer paired transfer profiles to exercise loss,
 reordering and retransmission. The optional boot and the last reader have
 no NIC. The intervening two native guests use only the isolated relay.
