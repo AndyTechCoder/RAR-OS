@@ -16,7 +16,7 @@ use super::{
 
 pub struct Monitor {
     hash: Sha256,
-    pages: Text<256>,
+    pages: Text<257>,
     pub notifications: usize,
 }
 fn route(r: Route) -> u8 {
@@ -154,6 +154,14 @@ impl Monitor {
                 self.field(&selection.release.source);
                 let w = ui.window()?;
                 self.field(&[u8::from(w.upgrade), u8::from(w.unsaved)]);
+                self.field(&ui.scroll_offset().to_le_bytes());
+                if let Some(selection) = w.selection {
+                    self.field(&selection.field.to_le_bytes());
+                    self.field(&(selection.span.anchor as u64).to_le_bytes());
+                    self.field(&(selection.span.caret as u64).to_le_bytes());
+                } else {
+                    self.field(&[]);
+                }
                 let picture = ui.portal.picture()?;
                 stats = picture.stats;
                 if let Some(t) = stats.timeline {
@@ -203,7 +211,13 @@ impl Monitor {
             }
         };
         let mark = char::from(page);
-        self.pages.push(mark.encode_utf8(&mut [0; 4]))?;
+        // Keep a bounded ASCII preview in the serial log. The digest
+        // covers every presentation even after the preview fills up.
+        match self.pages.len() {
+            0..=255 => self.pages.push(mark.encode_utf8(&mut [0; 4]))?,
+            256 => self.pages.push("+")?,
+            _ => (),
+        }
         self.field(&[page]);
         Ok((mark, stats))
     }

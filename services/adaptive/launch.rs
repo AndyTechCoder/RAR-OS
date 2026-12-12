@@ -16,9 +16,8 @@ use super::{
     portal::{Delivery, Portal},
     services::{
         art,
-        connector::{Event, Frame},
+        connector::{Event, Frame, GENERATION_MAX},
         display::{self, Contact, KEYBOARD, POINTER, Point, TOUCH},
-        editor::without_last,
         font::{Cache, Face},
         input::{self, Dispatch},
         keyboard::{self, Keys, Return},
@@ -34,6 +33,9 @@ use super::{
 
 pub const GRANT_TICKS: u64 = 60000;
 pub const USES: u32 = 64;
+#[path = "entry.rs"]
+mod entry;
+use entry::Entry;
 #[path = "damage.rs"]
 mod damage;
 pub use damage::{Damage, Retained};
@@ -97,9 +99,10 @@ pub struct Front<'a, 'b, S, C> {
     page: Page,
     owner: Option<(usize, u64)>,
     painted: Option<Stamp>,
-    sequence: u16,
+    sequence: u64,
     native_damage: Option<[Rect; 4]>,
     edited: bool,
+    entry: Entry,
     draft: Text<512>,
     keys: Option<Keypad>,
     scroll: i32,
@@ -123,6 +126,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             sequence: 1,
             native_damage: None,
             edited: false,
+            entry: Entry::EMPTY,
             draft: Text::EMPTY,
             keys: None,
             scroll: 0,
@@ -133,7 +137,16 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     pub fn page(&self) -> Page {
         self.page
     }
-    pub fn sequence(&self) -> u16 {
+    pub fn scroll_offset(&self) -> i32 {
+        self.scroll
+    }
+    #[cfg(test)]
+    pub fn advance_sequence_for_test(&mut self, n: u64) {
+        assert!(n > self.sequence && n <= GENERATION_MAX);
+        self.sequence = n;
+        self.painted = None;
+    }
+    pub fn sequence(&self) -> u64 {
         self.sequence
     }
     pub fn active(&self) -> Option<Start> {
@@ -155,6 +168,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         let d = self.workspace.seat.layout();
         Rect::new(0, 0, d.width.into(), d.height.into())
     }
+    fn unsaved(&self) -> bool {
+        !self.draft.is_empty() || self.portal.editor_dirty()
+    }
     pub fn window(&self) -> Result<Window> {
         let start = self.active.ok_or(Error::Closed)?;
         let d = self.workspace.seat.layout();
@@ -169,8 +185,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             w.upgrade = self.draft.is_empty() && self.portal.waiting_for_line();
         } else if library::multiple(self.portal.selected()?) {
             w.upgrade &= self.keys.is_none() && self.portal.editor_ready();
-            w.unsaved = self.portal.editor_dirty();
         }
+        w.unsaved = self.unsaved();
+        w.selection = self.entry.selection;
         if self.keys.is_some() {
             w.editing()
         } else {
@@ -202,7 +219,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         }
         let panel = match self.page {
             Page::Profiles => Some(Panel::Profiles),
-            Page::Discard if self.portal.editor_dirty() => {
+            Page::Discard if self.unsaved() => {
                 Some(Panel::Discard(self.active.ok_or(Error::Closed)?.item))
             }
             Page::Discard => return Err(Error::Stale),
@@ -256,6 +273,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         }
     }
     fn show(&mut self, page: Page) {
+        self.end_drag();
         self.page = page;
         self.keys = None;
         self.focus = None;
@@ -276,6 +294,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         self.active = None;
         self.grants = Rights::NONE;
         self.draft.clear();
+        self.entry.clear();
         self.show(Page::Library);
     }
     /// Transport faults or uncertain effects revoke the presentation
@@ -454,9 +473,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             }
             (Page::Profiles, Target::Cancel) => self.show(Page::Library),
             (Page::Access | Page::Discard, Target::Cancel) => self.return_to_app()?,
-            (Page::Discard, Target::Discard) if self.portal.editor_dirty() => {
-                self.invoke(Action::Finish)?
-            }
+            (Page::Discard, Target::Discard) if self.unsaved() => self.invoke(Action::Finish)?,
             (Page::Access, Target::EndAccess) => {
                 self.portal.discard()?;
                 self.retire();
@@ -498,6 +515,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     Rights::NONE
                 };
                 self.draft.clear();
+                self.entry.clear();
                 self.show(Page::Application);
                 self.complete(result)?;
             }
@@ -623,6 +641,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 text.push("\n")?;
                 self.invoke(Action::Keys(text))?;
                 self.draft.clear();
+                self.entry.selection = None;
                 Ok(())
             }
             Some(State::Output) => self.invoke(Action::Drain),
@@ -640,60 +659,6 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             _ => self.invoke(Action::Finish),
         }
     }
-    fn text(&mut self, data: Option<&str>) -> Result<()> {
-        if self.portal.phase() != Phase::Foreground {
-            return Ok(());
-        }
-        let picture = self.portal.picture()?;
-        let mut edited = Text::EMPTY;
-        let focus = match picture.state() {
-            Some(State::Input) if picture.image().is_some() => {
-                if let Some(value) = data {
-                    return self.invoke(Action::Keys(Text::new(value)?));
-                }
-                return Ok(());
-            }
-            Some(State::Input) => {
-                edited = self.draft;
-                None
-            }
-            None => {
-                let Some(n) = picture
-                    .controls
-                    .focused()
-                    .filter(|n| n.role == Role::Edit && picture.controls.available(n.id))
-                else {
-                    return Ok(());
-                };
-                edited.push(n.text.as_str())?;
-                Some(n.id)
-            }
-            _ => return Ok(()),
-        };
-        if let Some(data) = data {
-            let max = if focus.is_some() { 384 } else { 511 };
-            if !legible(data) || data.len() > max - edited.len() {
-                return Ok(());
-            }
-            edited.push(data)?;
-        } else {
-            if edited.is_empty() {
-                return Ok(());
-            }
-            edited = Text::new(without_last(edited.as_str()))?;
-        }
-        if let Some(id) = focus {
-            self.invoke(Action::Event(Input::Replace(
-                id,
-                Text::new(edited.as_str())?,
-            )))
-        } else {
-            self.draft = edited;
-            self.edited = true;
-            Ok(())
-        }
-    }
-
     fn recipient(&mut self) -> Result<Option<Recipient>> {
         if self.page != Page::Application || self.portal.phase() != Phase::Foreground {
             return Ok(None);
@@ -779,7 +744,19 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     }
                 }
                 if let Some(hit) = target {
+                    let position = request.filter(|recipient| {
+                        !touch || self.keys.is_some_and(|k| k.recipient == *recipient)
+                    });
+                    let caret = if let Some(recipient) = position {
+                        self.hit_caret(recipient, x)?
+                            .map(|(at, text)| (recipient, at, text))
+                    } else {
+                        None
+                    };
                     self.press(hit, x, y)?;
+                    if let Some((recipient, at, text)) = caret {
+                        self.position_caret(recipient, at, text)?;
+                    }
                     if touch
                         && let Some(recipient) = request
                         && self.notice.is_none()
@@ -842,6 +819,8 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                         }))?
                     }
                     5 => self.text(None)?,
+                    10 | 11 | 14 | 15 | 21 | 22 | 25..=30 => self.edit_key(key)?,
+                    18 if self.portal.picture()?.state().is_none() => self.edit_key(key)?,
                     8 => self.press(Hit::Upgrade, 0, 0)?,
                     16 | 17 => {
                         self.reveal = false;
@@ -861,8 +840,15 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         Ok(())
     }
     fn dispatch(&mut self, frame: Frame<'_>, now: u64) -> Result<Change> {
+        if !matches!(frame.event, Event::Contact { .. }) {
+            self.end_drag();
+        }
         if frame.event == Event::Stop {
             if self.active.is_some() {
+                if self.unsaved() {
+                    self.show(Page::Discard);
+                    return Ok(Change::View);
+                }
                 self.invoke(Action::Finish)?;
                 if matches!(self.page, Page::Problem(_)) {
                     return Ok(Change::View);
@@ -915,6 +901,8 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             });
         }
         match frame.event {
+            Event::Contact { .. } if !self.drag(frame.event)? => return Ok(Change::Ignored),
+            Event::Contact { .. } => (),
             Event::Touch(x, y) | Event::Pointer(x, y) | Event::Click(x, y) => {
                 let touch = matches!(frame.event, Event::Touch(..));
                 let click = !matches!(frame.event, Event::Pointer(..));
@@ -959,30 +947,55 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         Ok(Change::View)
     }
 
+    /// The final representable generation has room only for a clean
+    /// shutdown. Never ask for input if it could require another answer.
+    pub fn exhausted(&self) -> bool {
+        self.sequence > GENERATION_MAX
+            || (self.sequence == GENERATION_MAX
+                && (self.unsaved()
+                    || self.workspace.dirty()
+                    || matches!(
+                        self.page,
+                        Page::Sheet(_) | Page::Discard | Page::Profiles | Page::Access
+                    )))
+    }
+
     /// Reject stale events before any handler. A successful dispatch
     /// cannot be repeated between paints, even when it leaves the app epoch
     /// alone (for example a pointer move or a permission toggle).
     pub fn event(&mut self, frame: Frame<'_>, now: u64) -> Result<Change> {
-        if self.tick(now)?
-            || frame.epoch != u64::from(self.sequence)
-            || self.painted != Some(self.stamp())
-        {
+        let retired = self.tick(now)?;
+        if self.exhausted() {
+            return Err(Error::Budget);
+        }
+        if retired || frame.epoch != self.sequence || self.painted != Some(self.stamp()) {
             return Err(Error::Stale);
         }
-        if self.sequence > 255 || self.sequence == 255 && frame.event != Event::Stop {
+        if self.sequence == GENERATION_MAX && frame.event != Event::Stop {
             return Err(Error::Budget);
         }
         self.sequence += 1;
         self.painted = None;
         self.native_damage = None;
         self.edited = false;
-        match self.dispatch(frame, now) {
-            Ok(c) => Ok(c),
+        let change = match self.dispatch(frame, now) {
+            Ok(c) => c,
             Err(e) => {
                 self.problem(e);
-                Ok(Change::View)
+                Change::View
             }
+        };
+        if change != Change::Finish && self.exhausted() {
+            return Err(Error::Budget);
         }
+        Ok(change)
+    }
+    /// The transport has ended. Suppress private content and all further
+    /// actions. A pending private draft stays under the original lease
+    /// until revocation. Never send an application callback on this path.
+    pub fn disconnected(&mut self) {
+        self.sequence = GENERATION_MAX + 1;
+        self.show(Page::Problem(Error::Interrupted));
     }
     fn paint_app(&mut self, pixels: &mut [u32], cache: &mut Cache, damage: Rect) -> Result<()> {
         let w = self.window()?;
@@ -1101,7 +1114,8 @@ fn problem(c: &mut Canvas<'_>, s: Rect, prefs: Preferences, error: Error) {
         Error::Revoked | Error::Stale => "Access has expired",
         Error::Signature | Error::Integrity | Error::Rollback => "Verification failed",
         Error::Uncertain => "Save unconfirmed",
-        Error::Offline | Error::Closed | Error::Interrupted => "Service offline",
+        Error::Interrupted => "Input disconnected",
+        Error::Offline | Error::Closed => "Service offline",
         Error::Bounds | Error::Budget | Error::Memory => "App limit reached",
         _ => "App unavailable",
     };
@@ -1116,6 +1130,10 @@ fn problem(c: &mut Canvas<'_>, s: Rect, prefs: Preferences, error: Error) {
         true,
     );
     let b = Rect::new(r.x + 20, r.bottom() - 68, r.w - 40, 48);
+    if error == Error::Interrupted {
+        c.label(b, "Session ended", st.label, p.muted, true);
+        return;
+    }
     c.rounded(b, st.item_corner, p.accent);
     c.label(b, "Back to Apps", st.label, p.on_accent, true);
 }

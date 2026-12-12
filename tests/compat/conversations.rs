@@ -533,7 +533,9 @@ fn visibility_expiry_between_computation_and_the_frame_is_recoverable() {
         }
     }
     let start = Start {
-        item: Item::Card,
+        // The simulated single-node surface exercises the generic
+        // expiry path. Card additionally requires a verified editor tree.
+        item: Item::Trail,
         cpu: Cpu::Arm64,
         preference: Preference::Automatic,
     };
@@ -689,8 +691,15 @@ fn worker_waits_for_exact_shutdown_release() {
     }
     let mut buf = Buffers::EMPTY;
     for disconnect in [false, true] {
-        let mut peer = Halt { turn: 0, disconnect };
-        let code = if disconnect { Error::Closed } else { Error::State };
+        let mut peer = Halt {
+            turn: 0,
+            disconnect,
+        };
+        let code = if disconnect {
+            Error::Closed
+        } else {
+            Error::State
+        };
         assert_eq!(agent::serve(&mut peer, &mut buf).unwrap_err(), code);
         assert_eq!(peer.turn, 3);
     }

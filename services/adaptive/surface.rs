@@ -16,6 +16,10 @@ use super::{
     },
 };
 
+#[path = "inline.rs"]
+mod inline;
+pub use inline::{Line, Selection, Span};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Back,
@@ -46,6 +50,7 @@ pub struct Window {
     pub wide: bool,
     pub upgrade: bool,
     pub unsaved: bool,
+    pub selection: Option<Selection>,
 }
 pub fn name(item: Item) -> &'static str {
     match item {
@@ -162,6 +167,7 @@ impl Window {
             wide,
             upgrade: item.upgrade().is_some(),
             unsaved: false,
+            selection: None,
         })
     }
     /// The trusted keyboard uses the bottom of the physical surface.
@@ -223,6 +229,16 @@ impl Window {
         let interior = self.content.inset(15, 13);
         Rect::new(interior.x, interior.bottom() - 44, interior.w, 44)
     }
+    pub fn line(&self, draft: &str) -> Line {
+        let field = self.field();
+        let rect = Rect::new(field.x + 10, field.y, field.w - 54, field.h);
+        Line::new(
+            rect,
+            self.style.body,
+            draft,
+            Selection::resolve(self.selection, 0, draft),
+        )
+    }
     pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
         if self.upgrade && self.badge().contains(x, y) {
             return Some(Hit::Upgrade);
@@ -273,6 +289,15 @@ pub struct Cell {
     pub available: bool,
 }
 impl Cell {
+    pub fn line(self, selection: Option<Selection>, node: &Node) -> Line {
+        let text = node.text.as_str();
+        Line::new(
+            self.area.inset(12, 1),
+            self.face,
+            text,
+            Selection::resolve(selection, node.id, text),
+        )
+    }
     const EMPTY: Self = Self {
         index: 0,
         area: Rect::new(0, 0, 0, 0),

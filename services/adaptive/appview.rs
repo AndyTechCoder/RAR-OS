@@ -8,12 +8,11 @@ use super::{
     },
     services::{
         art,
-        editor::cluster_len,
         font::{Cache, Face},
         paint::{Canvas, mix},
         ui::{Ink, Rect},
     },
-    surface::{Cell, Detail, Layout, Window, name, wrapped},
+    surface::{Cell, Detail, Layout, Line, Window, name, wrapped},
 };
 
 pub enum Content<'a> {
@@ -498,28 +497,29 @@ fn chrome(c: &mut Canvas<'_>, w: Window, paused: bool, finished: bool) {
     }
 }
 
-fn entry(c: &mut Canvas<'_>, r: Rect, value: &str, face: Face, color: Ink, cursor: bool) {
-    let mut shown = value;
-    let mut width = face.measure(shown);
-    if cursor {
-        while !shown.is_empty() && width + 4 > r.w {
-            let n = cluster_len(shown);
-            width -= face.measure(&shown[..n]);
-            shown = &shown[n..];
+fn entry(c: &mut Canvas<'_>, line: Line, value: &str, color: Ink, selected: Ink) {
+    let r = line.rect;
+    let face = line.face;
+    let y = r.y + (r.h - face.height()) / 2;
+    c.clip(r, |c| {
+        if line.caret != line.anchor {
+            let x = line.caret.min(line.anchor);
+            c.fill(
+                Rect::new(
+                    x,
+                    y - 3,
+                    (line.caret - line.anchor).abs(),
+                    face.height() + 7,
+                ),
+                selected,
+            );
         }
-    }
-    c.label(r, shown, face, color, false);
-    if cursor {
+        c.text(line.origin, y, value, face, color);
         c.fill(
-            Rect::new(
-                r.x + width + 1,
-                r.y + (r.h - face.height()) / 2 - 2,
-                2,
-                face.height() + 5,
-            ),
+            Rect::new(line.caret + 1, y - 2, 2, face.height() + 5),
             color,
         );
-    }
+    });
 }
 fn paragraph(c: &mut Canvas<'_>, r: Rect, text: &str, face: Face, color: Ink, center: bool) {
     let n = wrapped(text, face, r.w).count() as i32;
@@ -601,10 +601,24 @@ fn widget(c: &mut Canvas<'_>, layout: &Layout<'_>, cell: Cell) {
                     false,
                 );
                 if active {
-                    entry(c, field, "", cell.face, accent, true);
+                    entry(
+                        c,
+                        cell.line(layout.window.selection, n),
+                        "",
+                        accent,
+                        p.selected,
+                    );
                 }
+            } else if active {
+                entry(
+                    c,
+                    cell.line(layout.window.selection, n),
+                    n.text.as_str(),
+                    ink,
+                    p.selected,
+                );
             } else {
-                entry(c, field, n.text.as_str(), cell.face, ink, active);
+                c.label(field, n.text.as_str(), cell.face, ink, false);
             }
         }
         Detail::Progress => {
@@ -819,11 +833,10 @@ fn terminal(
         c.path((x, y), &[(6, 0), (0, 6)], 2, accent);
         entry(
             c,
-            Rect::new(field.x + 10, field.y, field.w - 54, field.h),
+            w.line(draft),
             draft,
-            st.body,
             ink,
-            true,
+            if direct { 0x28505a } else { p.selected },
         );
     }
 }

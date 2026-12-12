@@ -29,7 +29,7 @@ struct Selection {
 struct Last {
     stamp: Stamp,
     page: Page,
-    sequence: u16,
+    sequence: u64,
     screen: Rect,
     preferences: Preferences,
     cursor: Option<Point>,
@@ -166,13 +166,26 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
             || old.stamp.invocation != now.stamp.invocation
             || old.preferences != now.preferences
             || old.screen != screen
-            || old.selection != now.selection
             || old.keys.map(|k| k.recipient) != now.keys.map(|k| k.recipient)
             || old.sequence.checked_add(1) != Some(now.sequence)
         {
             return Ok(full);
         }
         let mut areas = Damage::default();
+        if old.selection != now.selection {
+            let (Some(mut previous), Some(current)) = (old.selection, now.selection) else {
+                return Ok(full);
+            };
+            // A changed checkpoint or upgrade affordance alone affects
+            // the trusted badge. Keep the content and pointer rules below.
+            previous.unsaved = current.unsaved;
+            previous.upgrade = current.upgrade;
+            if previous != current || old.page != Page::Application || now.page != Page::Application
+            {
+                return Ok(full);
+            }
+            areas.add(screen, self.window()?.badge());
+        }
         match (old.page, now.page) {
             (Page::Native, Page::Native) => {
                 let Some(pending) = self.native_damage else {
@@ -208,7 +221,9 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
                     areas.add(screen, w.viewport);
                 } else {
                     match body {
-                        Body::Controls if old.scroll != now.scroll || self.reveal => {
+                        Body::Controls
+                            if old.scroll != now.scroll || self.reveal || self.edited =>
+                        {
                             areas.add(screen, w.viewport)
                         }
                         Body::Terminal(State::Input) if self.edited => areas.add(screen, w.field()),
@@ -228,6 +243,33 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
             }
         }
         Ok(areas)
+    }
+
+    /// Consume a connector packet on a real output. A device event can
+    /// change the seat even if the following callback or epoch check
+    /// fails. Scrub both strides and select the new mode before anyone
+    /// handles the outcome, including the disconnection path.
+    pub fn scan_event(
+        &mut self,
+        frame: super::Frame<'_>,
+        now: u64,
+        buffer: &mut Retained<'_>,
+        switch: impl FnOnce(&[u32], u16),
+    ) -> Result<super::Change> {
+        use super::super::services::workspace::EXTERNAL;
+        let blank = buffer
+            .pixels
+            .get_mut(..usize::from(EXTERNAL.width) * usize::from(EXTERNAL.height))
+            .ok_or(Error::Bounds)?;
+        let before = self.workspace.seat.active();
+        let outcome = self.event(frame, now);
+        let after = self.workspace.seat.active();
+        if before.width != after.width {
+            buffer.last = None;
+            blank.fill(0);
+            switch(blank, after.width);
+        }
+        outcome
     }
 
     pub fn refresh(&mut self, buffer: &mut Retained<'_>) -> Result<Damage> {

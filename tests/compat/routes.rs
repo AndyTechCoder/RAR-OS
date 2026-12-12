@@ -20,7 +20,7 @@ fn expected(text: &str, seed: u32) -> String {
 pub(super) fn check<S: Store, C: Channel>(
     ui: &mut Front<'_, '_, S, C>,
     pass: u16,
-    step: u16,
+    step: u64,
     mark: char,
     first: &str,
     second: &str,

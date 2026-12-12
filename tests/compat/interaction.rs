@@ -96,7 +96,7 @@ impl Display<'_, '_, '_> {
         }
     }
     fn step(&mut self, event: Event<'_>) -> Change {
-        let epoch = self.client.sequence().into();
+        let epoch = self.client.sequence();
         self.clock += 1;
         let change = self
             .client
@@ -165,6 +165,12 @@ impl Display<'_, '_, '_> {
     }
     fn close(&mut self) {
         self.tap(self.client.window().unwrap().library);
+        assert_eq!(self.client.page(), Page::Library);
+    }
+    fn discard(&mut self) {
+        self.tap(self.client.window().unwrap().library);
+        assert_eq!(self.client.page(), Page::Discard);
+        self.pick(Target::Discard);
         assert_eq!(self.client.page(), Page::Library);
     }
     fn label(&mut self, index: usize) -> String {
@@ -459,17 +465,22 @@ fn cursor_damage_never_reopens_an_expired_picture_and_scaling_rebuilds_both_edge
 }
 
 #[test]
-fn console_draft_is_local_and_only_its_entry_needs_scanout() {
+fn console_draft_is_local_and_first_edit_also_updates_the_badge() {
     interact(Cpu::Arm64, |d| {
         d.begin(Item::Journal, true);
         let before = d.client.portal.exchanges();
         for text in ["É", "cho", " ", "✓"] {
             d.step(Event::Text(TOUCH, text));
-            let entry = d.client.window().unwrap().field();
-            assert_eq!(d.damage.regions(), &[entry]);
+            let window = d.client.window().unwrap();
+            let entry = window.field();
+            if text == "É" {
+                assert_eq!(d.damage.regions(), &[window.badge(), entry]);
+            } else {
+                assert_eq!(d.damage.regions(), &[entry]);
+            }
         }
         assert_eq!(d.client.portal.exchanges(), before);
-        d.close();
+        d.discard();
         assert!(d.client.draft().is_empty());
     });
 }
@@ -591,7 +602,7 @@ fn activity_touch_entry_is_scoped_to_an_enabled_recipient_and_never_implies_save
                 assert_ne!(d.client.portal.phase(), Phase::Foreground);
                 d.tap(d.client.window().unwrap().pause);
                 assert_eq!(d.label(2), "Café 2");
-                d.close();
+                d.discard();
                 d.begin(Item::Card, !direct);
                 assert!(d.label(2).is_empty());
                 d.open_entry();
@@ -659,7 +670,7 @@ fn terminal_taps_remain_local_until_one_line_is_sent_and_retirement_drops_a_draf
                 );
                 d.open_entry();
                 d.type_key(Key('z'));
-                d.close();
+                d.discard();
                 assert_eq!(d.client.keyboard(), None);
                 assert!(d.client.draft().is_empty());
                 d.begin(Item::Journal, !direct);
@@ -1470,4 +1481,541 @@ fn both_waypoint_screens_fit_all_logical_sizes_and_text_scales() {
             d.close();
         });
     }
+}
+
+#[test]
+fn a_long_session_rejects_truncated_generations_and_hashes_past_the_serial_preview() {
+    use crate::{monitor::Monitor, services::connector::parse};
+    interact(Cpu::Arm64, |d| {
+        let mut log = Monitor::new();
+        d.begin(Item::Card, false);
+        let old = parse(b"I\x01\x04oops").unwrap();
+        while d.client.sequence() <= 513 {
+            let generation = d.client.sequence();
+            let observed = log.result().1;
+            let (mark, _) = log.observe(&mut d.client).unwrap();
+            assert_eq!(mark, 'C');
+            assert_ne!(observed, log.result().1);
+            if generation == 257 || generation == 513 {
+                let count = d.client.portal.exchanges();
+                assert_eq!(d.client.event(old, d.clock), Err(Error::Stale));
+                assert_eq!(count, d.client.portal.exchanges());
+                let mut bytes = [b'I' | 0x80, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0];
+                bytes[1..5].copy_from_slice(&(generation as u32).to_le_bytes());
+                bytes[6..].copy_from_slice(b"12345678");
+                let frame = parse(&bytes).unwrap();
+                assert_eq!(frame.epoch, generation);
+                d.step(frame.event);
+            } else {
+                assert_eq!(d.step(Event::Pointer(0, 0)), Change::Ignored);
+            }
+        }
+        assert_eq!(log.result().0, format!("{}+", "C".repeat(256)));
+        assert_eq!(d.label(2), "1234567812345678");
+        d.button();
+        d.close();
+        d.begin(Item::Card, true);
+        assert_eq!(d.label(2), "1234567812345678");
+        d.close();
+        assert_eq!(d.step(Event::Stop), Change::Finish);
+    });
+}
+
+#[test]
+fn card_and_terminal_closure_require_discard_and_do_not_implicitly_submit() {
+    for cpu in CPUS {
+        for direct in [false, true] {
+            interact(cpu, move |d| {
+                for item in [Item::Card, Item::Journal, Item::Sum] {
+                    if item == Item::Sum {
+                        d.pick(Target::Browse);
+                    }
+                    d.begin(item, direct);
+                    let revision = d.client.portal.picture().unwrap().stats.revision;
+                    assert!(!d.client.window().unwrap().unsaved);
+                    d.step(Event::Text(TOUCH, "Tea"));
+                    assert!(d.client.window().unwrap().unsaved);
+                    let inv = d.client.portal.command(Action::Finish).invocation;
+                    for hit in 0..4 {
+                        let before = d.client.portal.exchanges();
+                        let w = d.client.window().unwrap();
+                        match hit {
+                            0 => d.tap(w.back),
+                            1 => d.tap(w.close),
+                            2 => d.tap(w.library),
+                            _ => assert_eq!(d.step(Event::Stop), Change::View),
+                        }
+                        assert_eq!(d.client.page(), Page::Discard);
+                        assert_eq!(d.client.portal.command(Action::Finish).invocation, inv);
+                        assert_eq!(d.client.portal.exchanges(), before);
+                        d.pick(Target::Cancel);
+                        assert!(d.client.window().unwrap().unsaved);
+                        assert_eq!(d.client.portal.picture().unwrap().stats.revision, revision);
+                        if item == Item::Card {
+                            assert_eq!(d.label(2), "Tea");
+                        } else {
+                            assert_eq!(d.client.draft(), "Tea");
+                        }
+                    }
+                    d.tap(d.client.window().unwrap().pause);
+                    d.tap(d.client.window().unwrap().close);
+                    assert_eq!(d.client.page(), Page::Discard);
+                    d.pick(Target::Cancel);
+                    assert_eq!(d.client.portal.phase(), Phase::Paused);
+                    d.tap(d.client.window().unwrap().pause);
+                    assert!(d.client.window().unwrap().unsaved);
+                    d.discard();
+                    d.begin(item, !direct);
+                    assert_eq!(d.client.portal.picture().unwrap().stats.revision, revision);
+                    assert!(!d.client.window().unwrap().unsaved);
+                    if item == Item::Card {
+                        assert!(d.label(2).is_empty());
+                    }
+                    assert!(d.client.draft().is_empty());
+                    d.close();
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn card_permission_denial_and_reverting_to_the_last_saved_value() {
+    for direct in [false, true] {
+        interact(Cpu::X64, move |d| {
+            d.begin(Item::Card, direct);
+            d.step(Event::Text(TOUCH, "Lake"));
+            d.button();
+            d.tap(d.client.window().unwrap().back);
+            d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+            d.step(Event::Text(KEYBOARD, "s"));
+            assert!(d.client.window().unwrap().unsaved);
+            d.step(Event::Key(5));
+            assert!(!d.client.window().unwrap().unsaved);
+            d.close();
+            d.pick(Target::Package(Item::Card));
+            d.pick(Target::Toggle(Rights::DOCUMENT));
+            if !direct {
+                d.pick(Target::Route);
+            }
+            d.pick(Target::Confirm);
+            assert!(d.label(2).is_empty());
+            d.step(Event::Text(KEYBOARD, "Bay"));
+            let revision = d.client.portal.picture().unwrap().stats.revision;
+            d.button();
+            assert_eq!(d.label(4), "Storage is off");
+            assert_eq!(d.label(2), "Bay");
+            assert!(d.client.window().unwrap().unsaved);
+            assert_eq!(d.client.portal.picture().unwrap().stats.revision, revision);
+            d.discard();
+            d.begin(Item::Card, direct);
+            assert_eq!(d.label(2), "Lake");
+            d.close();
+        });
+    }
+}
+
+#[test]
+fn native_shortcuts_edit_inline_by_cluster_and_never_copy_into_another_invocation() {
+    use crate::surface::Span;
+    for cpu in CPUS {
+        for direct in [false, true] {
+            interact(cpu, move |d| {
+                d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+                for item in [Item::Card, Item::Journal] {
+                    let card = item == Item::Card;
+                    let value = |d: &mut Display<'_, '_, '_>| -> String {
+                        if card {
+                            d.label(2)
+                        } else {
+                            d.client.draft().to_owned()
+                        }
+                    };
+                    d.begin(item, direct);
+                    d.step(Event::Key(30));
+                    assert_eq!(value(d), "");
+                    d.step(Event::Text(KEYBOARD, "A\u{301}B"));
+                    let calls = d.client.portal.exchanges();
+                    d.step(Event::Key(10));
+                    d.step(Event::Key(21));
+                    assert_eq!(
+                        d.client.window().unwrap().selection.unwrap().span,
+                        Span {
+                            anchor: 3,
+                            caret: 0
+                        }
+                    );
+                    d.step(Event::Key(29));
+                    assert_eq!(d.client.portal.exchanges(), calls);
+                    d.step(Event::Scale(125));
+                    d.step(Event::Key(19));
+                    d.step(Event::Key(1));
+                    d.step(Event::Text(KEYBOARD, "C"));
+                    assert_eq!(value(d), "CB");
+                    d.step(Event::Key(30));
+                    assert_eq!(value(d), "CA\u{301}B");
+                    d.step(Event::Key(14));
+                    d.step(Event::Key(22));
+                    d.step(Event::Key(28));
+                    assert_eq!(value(d), "A\u{301}B");
+                    d.step(Event::Key(15));
+                    d.step(Event::Key(30));
+                    assert_eq!(value(d), "A\u{301}BC");
+                    d.step(Event::Key(14));
+                    d.step(Event::Key(18));
+                    assert_eq!(value(d), if card { "BC" } else { "A\u{301}BC" });
+                    d.step(Event::Key(27));
+                    d.step(Event::Key(29));
+                    d.step(Event::Key(5));
+                    assert_eq!(value(d), "");
+                    assert!(!d.client.window().unwrap().unsaved);
+                    d.close();
+                    assert!(!d.client.workspace.has_copy());
+                    d.step(Event::Scale(100));
+                }
+                d.begin(Item::Card, direct);
+                d.step(Event::Key(30));
+                assert_eq!(d.label(2), "");
+                d.close();
+            });
+        }
+    }
+}
+
+#[test]
+fn a_failed_replacement_preserves_selection_and_the_entire_previous_buffer() {
+    interact(Cpu::Arm64, |d| {
+        d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+        for item in [Item::Card, Item::Journal] {
+            let is_card = item == Item::Card;
+            let size = if is_card { 384 } else { 511 };
+            let input = "X".repeat(size);
+            d.begin(item, false);
+            // Check the exact editing limit independently of packet segmentation.
+            d.step(Event::Text(KEYBOARD, &input));
+            d.step(Event::Key(21));
+            let original = d.client.window().unwrap().selection;
+            let calls = d.client.portal.exchanges();
+            d.step(Event::Text(KEYBOARD, "é"));
+            assert_eq!(d.client.portal.exchanges(), calls);
+            assert_eq!(d.client.window().unwrap().selection, original);
+            if is_card {
+                assert_eq!(d.label(2), input);
+            } else {
+                assert_eq!(d.client.draft(), input);
+            }
+            d.step(Event::Key(21));
+            d.step(Event::Text(KEYBOARD, "é"));
+            let expected = format!("{}é", "X".repeat(size - 2));
+            if is_card {
+                assert_eq!(d.label(2), expected);
+            } else {
+                assert_eq!(d.client.draft(), expected);
+            }
+            d.discard();
+        }
+    });
+}
+
+#[test]
+fn draft_selection_drags_are_local_across_device_and_scale_changes() {
+    use crate::services::display::{Phase as Motion, Point};
+    use crate::surface::Span;
+    for direct in [false, true] {
+        interact(Cpu::X64, move |d| {
+            for item in [Item::Card, Item::Journal] {
+                d.begin(item, direct);
+                let card = item == Item::Card;
+                let expected = |d: &mut Display<'_, '_, '_>| -> String {
+                    if card {
+                        d.label(2)
+                    } else {
+                        d.client.draft().to_owned()
+                    }
+                };
+                d.step(Event::Text(TOUCH, "A\u{301}BCD"));
+                d.open_entry();
+                for (device, scale) in [(TOUCH, 100), (POINTER, 110), (TOUCH, 125)] {
+                    let had = d.client.workspace.seat.inputs();
+                    if had & device == 0 {
+                        d.step(Event::Change(if device == TOUCH {
+                            Device::Undock(EXTERNAL.id, TOUCH)
+                        } else {
+                            Device::Dock(EXTERNAL, POINTER | KEYBOARD)
+                        }));
+                    }
+                    d.step(Event::Scale(scale));
+                    let w = d.client.window().unwrap();
+                    let line = if card {
+                        let s = &d.client.portal.picture().unwrap().controls;
+                        let layout = Layout::new(w, s, 0, true).unwrap();
+                        let cell = layout.find(s.focus).unwrap();
+                        cell.line(w.selection, layout.node(cell))
+                    } else {
+                        w.line(d.client.draft())
+                    };
+                    let seat = d.client.workspace.seat.active();
+                    let position = |at: i32| Point {
+                        x: seat.to_pixels((line.origin + at) as u16),
+                        y: seat.to_pixels(line.rect.center().1 as u16),
+                    };
+                    let contact = |phase, x| Event::Contact {
+                        device,
+                        phase,
+                        slot: 0,
+                        position: position(x),
+                    };
+                    let original = d.client.portal.exchanges();
+                    let end = line.face.measure("A\u{301}BC");
+                    let begin = line.face.measure("A\u{301}");
+                    d.step(contact(Motion::Down, end));
+                    d.step(contact(Motion::Move, begin));
+                    d.step(contact(Motion::Cancel, begin));
+                    assert_eq!(
+                        d.client.window().unwrap().selection.unwrap().span,
+                        Span {
+                            anchor: 5,
+                            caret: 3
+                        }
+                    );
+                    assert_eq!(d.client.portal.exchanges(), original);
+                    assert_eq!(expected(d), "A\u{301}BCD");
+                    assert_eq!(d.step(contact(Motion::Up, 0)), Change::Ignored);
+                    if device == POINTER {
+                        let pt = position(begin);
+                        d.step(Event::Click(pt.x, pt.y));
+                        assert_eq!(
+                            d.client.window().unwrap().selection.unwrap().span,
+                            Span::at(3)
+                        );
+                    }
+                }
+                d.step(Event::Text(TOUCH, "ß"));
+                assert_eq!(expected(d), "A\u{301}ßD");
+                d.discard();
+                d.step(Event::Scale(100));
+            }
+        });
+    }
+}
+
+#[test]
+fn terminal_packet_budget_never_opens_an_unanswerable_prompt_or_submits() {
+    use crate::services::connector::GENERATION_MAX;
+    for dirty in [false, true] {
+        interact(Cpu::Arm64, move |d| {
+            d.begin(Item::Journal, false);
+            if dirty {
+                d.step(Event::Text(TOUCH, "No submit"));
+            }
+            let calls = d.client.portal.exchanges();
+            d.client.advance_sequence_for_test(GENERATION_MAX);
+            d.paint();
+            let frame = Frame {
+                event: Event::Stop,
+                epoch: GENERATION_MAX,
+            };
+            if !dirty {
+                assert_eq!(d.client.event(frame, d.clock), Ok(Change::Finish));
+                assert_eq!(d.client.sequence(), GENERATION_MAX + 1);
+            } else {
+                assert_eq!(d.client.event(frame, d.clock), Err(Error::Budget));
+                assert_eq!(d.client.page(), Page::Application);
+                d.client.disconnected();
+                d.paint();
+                assert_eq!(d.client.page(), Page::Problem(Error::Interrupted));
+                assert_eq!(d.client.draft(), "No submit");
+                assert_eq!(d.client.portal.exchanges(), calls);
+                assert_eq!(d.client.event(frame, d.clock), Err(Error::Budget));
+                assert!(d.client.tick(d.clock + 60001).unwrap());
+                assert!(d.client.draft().is_empty());
+            }
+        })
+    }
+}
+
+#[test]
+fn final_generation_cannot_require_another_decision() {
+    use crate::services::connector::GENERATION_MAX;
+    for close in [false, true] {
+        interact(Cpu::Arm64, move |d| {
+            d.begin(Item::Journal, false);
+            d.step(Event::Text(TOUCH, "Not sent"));
+            let calls = d.client.portal.exchanges();
+            let epoch = GENERATION_MAX - 1;
+            d.client.advance_sequence_for_test(epoch);
+            d.paint();
+            let (x, y) = d.client.window().unwrap().library.center();
+            let event = if close {
+                Event::Touch(x as u16, y as u16)
+            } else {
+                Event::Stop
+            };
+            assert_eq!(
+                d.client.event(Frame { epoch, event }, d.clock),
+                Err(Error::Budget)
+            );
+            assert!(d.client.exhausted());
+            d.client.disconnected();
+            d.paint();
+            assert_eq!(d.client.page(), Page::Problem(Error::Interrupted));
+            assert_eq!(d.client.draft(), "Not sent");
+            assert_eq!(d.client.portal.exchanges(), calls);
+            assert!(d.client.tick(d.clock + 60001).unwrap());
+            assert!(d.client.draft().is_empty());
+        });
+    }
+    interact(Cpu::X64, |d| {
+        d.begin(Item::Journal, false);
+        d.client.advance_sequence_for_test(GENERATION_MAX);
+        d.paint();
+        assert!(!d.client.exhausted());
+        assert!(d.client.tick(d.clock + 60001).unwrap());
+        assert!(d.client.exhausted());
+        for epoch in [1, GENERATION_MAX - 1, GENERATION_MAX] {
+            let packet = Frame {
+                epoch,
+                event: Event::Stop,
+            };
+            assert_eq!(d.client.event(packet, d.clock + 60001), Err(Error::Budget));
+        }
+        d.client.disconnected();
+        d.paint();
+        assert_eq!(d.client.page(), Page::Problem(Error::Interrupted));
+    });
+}
+
+#[test]
+fn a_terminal_undock_reconciles_the_physical_stride_before_reporting_failure() {
+    use crate::services::connector::GENERATION_MAX;
+    interact(Cpu::X64, |d| {
+        d.begin(Item::Journal, false);
+        d.step(Event::Text(TOUCH, "Never disclose"));
+        d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+        let epoch = GENERATION_MAX - 1;
+        d.client.advance_sequence_for_test(epoch);
+        d.paint();
+        let mut width = d.client.workspace.seat.active().width;
+        let frame = Frame {
+            epoch,
+            event: Event::Change(Device::Undock(EXTERNAL.id, TOUCH)),
+        };
+        let screen = &mut d.scan[..640 * 480];
+        let outcome = d
+            .client
+            .scan_event(frame, d.clock, &mut d.buffer, |blank, next| {
+                assert_eq!(width, 640);
+                assert!(blank.iter().all(|&p| p == 0));
+                screen.copy_from_slice(blank);
+                width = next;
+            });
+        assert_eq!(outcome, Err(Error::Budget));
+        assert_eq!(width, 320);
+        assert_eq!(width, d.client.workspace.seat.active().width);
+        d.client.disconnected();
+        d.paint();
+        assert_eq!(d.damage.pixels(), 320 * 480);
+        assert_eq!(d.client.page(), Page::Problem(Error::Interrupted));
+        assert_eq!(d.client.draft(), "Never disclose");
+        assert!(d.scan[320 * 480..640 * 480].iter().all(|&p| p == 0));
+        assert!(d.client.tick(d.clock + 60001).unwrap());
+    });
+}
+
+#[test]
+fn terminal_generation_never_opens_an_unanswerable_sheet() {
+    use crate::services::connector::GENERATION_MAX;
+    interact(Cpu::Arm64, |d| {
+        d.begin(Item::Journal, false);
+        d.close();
+        let before = d.client.portal.exchanges();
+        let epoch = GENERATION_MAX - 1;
+        d.client.advance_sequence_for_test(epoch);
+        d.paint();
+        let drawer = d.client.drawer().unwrap();
+        let (x, y) = drawer
+            .controls()
+            .iter()
+            .find(|c| c.target == Target::Package(Item::Trail))
+            .unwrap()
+            .area
+            .center();
+        let frame = Frame {
+            epoch,
+            event: Event::Touch(x as u16, y as u16),
+        };
+        assert_eq!(d.client.event(frame, d.clock), Err(Error::Budget));
+        assert!(d.client.exhausted());
+        assert_eq!(d.client.portal.exchanges(), before);
+        d.client.disconnected();
+        d.paint();
+        assert_eq!(d.client.page(), Page::Problem(Error::Interrupted));
+    });
+}
+
+#[test]
+fn a_pointer_uses_the_displayed_prefix_and_rechecks_the_visible_scroll_origin() {
+    use crate::services::display::{Phase as Motion, Point};
+    use crate::surface::Span;
+    interact(Cpu::X64, |d| {
+        d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+        d.begin(Item::Card, false);
+        let s = "1234567890 ".repeat(30);
+        d.step(Event::Text(KEYBOARD, &s));
+        d.step(Event::Key(3));
+        let w = d.client.window().unwrap();
+        let v = &d.client.portal.picture().unwrap().controls;
+        let layout = Layout::new(w, v, 0, true).unwrap();
+        let cell = layout.find(v.nodes()[2].id).unwrap();
+        let x = (cell.area.x + 12) as u16;
+        let y = cell.area.center().1 as u16;
+        d.step(Event::Click(x, y));
+        assert_eq!(
+            d.client.window().unwrap().selection.unwrap().span,
+            Span::at(0)
+        );
+        d.step(Event::Key(15));
+        let motion = |phase, slot, x| Event::Contact {
+            device: if slot == 0 { POINTER } else { TOUCH },
+            slot,
+            phase,
+            position: Point { x, y },
+        };
+        let hit = |d: &mut Display<'_, '_, '_>, x: u16| {
+            let w = d.client.window().unwrap();
+            let v = &d.client.portal.picture().unwrap().controls;
+            let layout = Layout::new(w, v, 0, true).unwrap();
+            let cell = layout.find(v.nodes()[2].id).unwrap();
+            cell.line(w.selection, &v.nodes()[2]).hit(&s, i32::from(x))
+        };
+        let start = hit(d, x);
+        assert!(start > 0);
+        d.step(motion(Motion::Down, 0, x));
+        let after = hit(d, x);
+        assert!(after < start);
+        d.step(motion(Motion::Move, 0, x));
+        assert_eq!(
+            d.client.window().unwrap().selection.unwrap().span,
+            Span {
+                anchor: start,
+                caret: after
+            }
+        );
+        let end = hit(d, x + 30);
+        d.step(motion(Motion::Up, 0, x + 30));
+        assert_eq!(
+            d.client.window().unwrap().selection.unwrap().span,
+            Span {
+                anchor: start,
+                caret: end
+            }
+        );
+        d.step(motion(Motion::Down, 0, x));
+        let held = d.client.window().unwrap().selection;
+        assert_eq!(d.step(motion(Motion::Down, 1, 2)), Change::Ignored);
+        assert_eq!(d.step(motion(Motion::Up, 0, x + 80)), Change::Ignored);
+        assert_eq!(held, d.client.window().unwrap().selection);
+        assert_eq!(d.label(2), s);
+        d.discard();
+    });
 }

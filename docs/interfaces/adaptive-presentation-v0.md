@@ -48,15 +48,22 @@ plus guest framebuffer observations to validate the transitions.
 
 ## Virtual connector frames
 
-The first byte is the type, the second is a positive generation, followed
-by type-specific data. Little-endian u16 x and y follow T (touch click) or P
+Every frame begins with a type and a positive generation followed by
+type-specific data. For generations 1 through 255, use the original
+one-byte generation. To represent 256 through 4,294,967,295 set the
+type's high bit and use a four-byte little-endian generation immediately
+after the type. Reject a long spelling of a small generation. The
+payload is unchanged, including the byte count of any text. No frame
+exceeds fourteen bytes. Little-endian u16 x and y follow T (touch click) or P
 (pointer move). A length byte and 1–8 UTF-8 bytes follow I (touch keyboard
 commit) or K (keyboard commit). D takes the attached ID, u16 width and height,
 and input mask. U takes the departing ID and input mask. S finishes the
 session. Only the exact virtual devices described above are accepted. Each
 bounded frame is requested explicitly. Timeout, invalid text, trailing input
 or an unknown opcode terminates the exchange. Stale input cannot target a
-new display. A generation beyond 255 requires a new connection.
+new display. Retire a connection on generation exhaustion. Never truncate
+a generation, reuse it after a mode change or restart a leased session
+at the same generation.
 
 Input focus is a semantic action or a text destination. An unavailable
 control must refuse activation after a layout change. Selection, caret and
@@ -189,13 +196,16 @@ shows a prompt to repeat the command. It never substitutes newer data.
 ## Native gestures
 
 The single-action tap and click frames remain available. For a continuous
-gesture use nine bytes in order. G, the current generation, the device
+gesture use G, the current generation, the device
 (1 touch or 2 pointer), slot (0–9 touch or 0 pointer), phase (0 down,
 1 move, 2 up, 3 cancel), then x and y as two little-endian u16 values
 in physical pixels. The connector rejects unknown fields, extra bytes
 and coordinates outside that device's lab maximum. The active seat
 additionally checks enrollment, display, bounds, generation and contact
-order. These frames belong to the native page only. They cannot grant
+order. Only native pages dispatch a control from these raw frames. The
+optional shell may use a drag for local selection or scrolling within a
+live app as described in [adaptation](adaptation-v0.md#inline-editing).
+Raw frames cannot grant
 an application access, authorize a package or be replayed across
 an account or display transition.
 
@@ -218,3 +228,28 @@ enable unavailable operations. Physical keyboard codes 28, 29 and 30 are
 Cut, Copy and Paste when the active editor owns focus. The trusted
 optional library and foreign programs cannot access the copied bytes.
 See [native document history](adaptive-documents-v0.md).
+
+## Finite input and diagnostics
+
+The live native and optional lab sessions accept frames even in quiet
+mode. They print RAR-LAB:NEXT for the first 96 input requests and a single
+greater-than sign and newline for the next 480. Further requests do not
+print a prompt. This leaves 480 bytes for repeated open or refusal reports
+and at least 1408 bytes for fixed startup, settlement and shutdown output
+within the unchanged 4096-byte kernel limit. Diagnostic exhaustion stops
+printing. Missing serial evidence still fails verification.
+
+An idle session has no inter-frame timeout. Once the first byte arrives,
+a packet has 500 ticks to complete. Invalid or incomplete framing ends
+input for this boot. Never guess a new frame boundary. Keep authorized
+native autosave running. The optional view hides the private surface and
+keeps the original lease deadline in force. No partial input can submit
+a line or save an app. Reserve the final representable sequence for a
+clean Stop only. If further user action would be needed, end input in
+the same way. Never display a new prompt with no possible valid reply.
+
+The optional output path compares the physical stride before and after
+each event, including refusals and failed application callbacks. Scrub
+the full shared display span before switching widths. Invalidate the old
+damage record and compose the next surface completely at the new stride.
+A failed dispatch can never leave a compact image on a wide scanout.

@@ -157,48 +157,75 @@ fn display<S: Store, C: Channel>(
 #[inline(never)]
 fn read<'a, S: Store, C: Channel>(
     ui: &mut Front<'_, '_, S, C>,
-    bytes: &'a mut [u8; 11],
+    bytes: &'a mut [u8; connector::MAX_PACKET],
     buffer: &mut Retained<'_>,
     cost: &mut Costs,
-) -> Frame<'a> {
+) -> Option<Frame<'a>> {
     let mut pos = 0;
+    let mut clock = connector::PacketClock::default();
     loop {
         let now = ticks();
         let retired = ui.tick(now).unwrap();
         let changed = ui.autosave(now, storage::save).unwrap();
+        if ui.exhausted() {
+            return None;
+        }
         if retired || changed {
             if ui.workspace.save_error.is_some() {
-                line(b"RAR-WORK:UNSAVED");
+                if cost.reports.admit(b"RAR-WORK:UNSAVED") {
+                    line(b"RAR-WORK:UNSAVED");
+                }
             }
             display(ui, buffer, cost);
         }
         // The shell can remain idle indefinitely. Keep the read bounded,
         // sampling a fresh clock after any synchronous service or redraw.
         // The launcher owns a separate, absolute guest wall-clock bound.
-        if let Some(b) = native::read(ticks().saturating_add(2)) {
-            bytes[pos] = b;
+        if let Some(b) = native::read(clock.until(ticks())?) {
+            if !clock.received(ticks()) {
+                return None;
+            }
+            *bytes.get_mut(pos)? = b;
             pos += 1;
-            if connector::expected(&bytes[..pos]).unwrap() == Some(pos) {
-                return connector::parse(&bytes[..pos]).unwrap();
+            if connector::expected(&bytes[..pos]).ok()? == Some(pos) {
+                return connector::parse(&bytes[..pos]).ok();
             }
         }
     }
 }
 
+// Never splice a partial frame into another gesture. Once framing
+// or the generation budget is lost, retire input for this boot.
+fn disconnect<S: Store, C: Channel>(
+    ui: &mut Front<'_, '_, S, C>,
+    buffer: &mut Retained<'_>,
+    cost: &mut Costs,
+) -> ! {
+    ui.disconnected();
+    display(ui, buffer, cost);
+    line(b"RAR-LAB:DISCONNECTED");
+    loop {
+        native::park(10);
+        let now = ticks();
+        let _ = ui.tick(now);
+        let _ = ui.autosave(now, storage::save);
+    }
+}
 #[derive(Default)]
 struct Costs {
+    reports: connector::Reports,
     launch: u64,
     event: u64,
     redraw: u64,
     mode: u64,
-    count: u16,
-    rejected: u16,
+    count: u64,
+    rejected: u64,
     compose_ticks: u64,
     scan_ticks: u64,
     max_partial: u64,
-    full: u32,
-    partial: u32,
-    skipped: u32,
+    full: u64,
+    partial: u64,
+    skipped: u64,
     pixels: u64,
     all_pixels: u64,
 }
@@ -206,7 +233,7 @@ struct Costs {
 fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
     let mut frame = [0; video::MAX_PIXELS];
     let mut font = Cache::new();
-    let mut packet = [0; 11];
+    let mut packet = [0; connector::MAX_PACKET];
     let mut monitoring = Monitor::new();
     let mut cost = Costs::default();
     let mut buffer = Retained::new(&mut frame, &mut font);
@@ -214,12 +241,19 @@ fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
     display(ui, &mut buffer, &mut cost);
     monitoring.observe(ui).unwrap();
     loop {
-        line(b"RAR-LAB:NEXT");
-        let event = read(ui, &mut packet, &mut buffer, &mut cost);
+        if ui.exhausted() {
+            disconnect(ui, &mut buffer, &mut cost);
+        }
+        if let Some(prompt) = cost.reports.prompt() {
+            line(prompt);
+        }
+        let Some(event) = read(ui, &mut packet, &mut buffer, &mut cost) else {
+            disconnect(ui, &mut buffer, &mut cost);
+        };
         let presented = ui.sequence();
         let before = ui.portal.command(Action::Finish);
         let started = ticks();
-        let change = match ui.event(event, started) {
+        let change = match ui.scan_event(event, started, &mut buffer, video::switch) {
             Ok(change) => change,
             Err(Error::Stale) => {
                 // Expiring between the final UART byte and dispatch also
@@ -230,19 +264,21 @@ fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
                 cost.rejected += 1;
                 continue;
             }
-            _ => panic!(),
+            _ => disconnect(ui, &mut buffer, &mut cost),
         };
         cost.count += 1;
         if ui.checkpoint(change, storage::save).is_err() {
-            line(b"RAR-WORK:UNSAVED");
+            if ui.exhausted() {
+                disconnect(ui, &mut buffer, &mut cost);
+            }
+            if cost.reports.admit(b"RAR-WORK:UNSAVED") {
+                line(b"RAR-WORK:UNSAVED");
+            }
             display(ui, &mut buffer, &mut cost);
             continue;
         }
         if change == Change::Finish {
             break;
-        }
-        if change == Change::Mode {
-            video::mode(ui.workspace.seat.active().width);
         }
         let dispatched = ticks() - started;
         let began = ticks();
@@ -254,7 +290,9 @@ fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
         let (code, stats) = monitoring.observe(ui).unwrap();
         if before.invocation != after.invocation && after.invocation != 0 {
             cost.launch = cost.launch.max(total);
-            signal(format_args!(
+            let mut log = Text::<320>::new();
+            write!(
+                &mut log,
                 "RAR-OPEN:{},{code},{},{dispatched},{paint},{total},{},{},{},{},{},{}",
                 cost.count,
                 ui.access().bits(),
@@ -264,7 +302,11 @@ fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
                 stats.translated,
                 stats.peak,
                 stats.revision
-            ));
+            )
+            .unwrap();
+            if cost.reports.admit(log.as_str().as_bytes()) {
+                line(log.as_str().as_bytes());
+            }
         } else if change == Change::Mode {
             cost.mode = cost.mode.max(total);
         } else {

@@ -246,8 +246,13 @@ A relaunch resolves the current version from the authenticated record
 before presenting the proposal. Denial or an unreadable record cannot
 trigger a different handler.
 
-Use native connector frames with a nonzero one-byte **presentation
-sequence** in the epoch field in the optional lab session. Each accepted
+Use native connector frames with a positive **presentation sequence**
+in the epoch field in the optional lab session. Follow the canonical
+[connector encoding](adaptive-presentation-v0.md#virtual-connector-frames)
+above 255. Keep enough internal precision to consume the final Stop
+without wrapping. Retire the input connection when exhausted. The diagnostic
+log previews the first 256 page codes and appends a plus sign for longer
+runs. The model digest still includes every observed presentation. Each accepted
 frame consumes it, including a pointer move or a sheet change. Never wrap.
 A rejected replay has no effect. Bind the latest sequence to the real
 display epoch and, when visible, the invocation and app epoch checked by
@@ -420,3 +425,54 @@ of application labels or upgrade availability. Closing with a changed
 destination asks whether to keep editing or discard the changes.
 Returning from a child with Back still cancels that child. Forced
 revocation always takes precedence over this confirmation.
+
+## Card and command-line drafts
+
+Use the same trusted confirmation for an edited Pocket card and an unsent
+Journal or Checksum line. Closing, returning to Apps, Back out of an editor
+and requesting a normal end of the lab session must preserve a dirty draft
+until the person discards it or explicitly saves or submits it. Dismissing
+the on-screen keyboard succeeds first. Cancel returns to the same session.
+The shell never sends a pending line just to close it. Access revocation,
+lease expiry and failed authorization still retire the affected session
+immediately. They must not commit a draft.
+
+For the signed Pocket card release keep the last authenticated string
+separate from the editable value. The only record is the Home activity
+namespace for org.example.card using the format above, with key card.
+An absent record has the empty value. Bind write permission to one
+activation of the presented Save card button, its exact current value,
+the one registered namespace and the current invocation. Require a
+durable receipt before showing the saved view. Validate edit and saved
+controls on every presentation, including Back, pause and resize.
+Denial retains the edit and leaves the durable checkpoint alone.
+On the direct and adapted paths a return to the original value clears
+the warning. Diagnostic labels from the program cannot clear it.
+
+## Inline editing
+
+The trusted controller owns one selection for the active editable field
+or terminal line. Use the native editor's text clusters for movement,
+insertion, erasure and hit testing. A selection replaces as one operation.
+If the result exceeds 384 UTF-8 bytes in an activity or 511 in the terminal,
+keep the entire original text and selection. Both renderers use identical
+hit tests. Scroll the text within the control to keep the caret visible.
+Restore the same selection across pause, reflow and keyboard dismissal.
+
+Use key codes 10 and 11 for left and right, 14 and 15 for start and end,
+and the corresponding shifted codes 21, 22, 25 and 26 to extend selection.
+Code 27 selects all. Codes 28 through 30 cut, copy and paste within this
+invocation. Never read the native clipboard or take the copy into a new
+invocation, profile or update. Backspace uses code 5. Code 18 deletes
+forward in an activity. In the terminal preserve its existing EOF meaning
+on an empty line only.
+
+An initial touch focuses a field and opens the keyboard. A subsequent
+touch in the active field or a pointer click can position the caret.
+A raw contact can select text in a focused control or vertically scroll
+a control layout. It can never activate an app button, submit data,
+open a keyboard or operate a grant sheet. An unrelated event or device
+transition ends the capture. Cancellation retains completed changes of
+selection or scroll. No presentation or edit callback is required for
+local cursor movement. A changed activity value still requires a live
+validated Replace action.

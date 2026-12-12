@@ -14,6 +14,14 @@ pub fn mode(width:u16){
     assert_eq!(call(DISPLAY,0,0),packed);
 }
 
+#[cfg(rar_compat)]
+pub fn switch(blank:&[u32],width:u16){
+    // Both modes use the same fixed mapping. Overwrite the full span
+    // before a new stride could expose an earlier user's pixels.
+    present(blank,640,Rect::new(0,0,640,480));
+    mode(width);
+}
+
 pub fn present(buffer:&[u32],width:u16,dirty:Rect){
     let stride=usize::from(width);
     assert!(matches!(width,320|640) && buffer.len()>=stride*480);
@@ -49,7 +57,7 @@ pub fn scan(d:crate::services::display::Display,buffer:&[u32],dirty:Rect){
     present(buffer,d.width,grid.map(dirty));
 }
 
-fn next(packet:&mut [u8;11])->Frame<'_>{
+fn next(packet:&mut [u8;connector::MAX_PACKET])->Frame<'_>{
     let deadline=ticks()+500;
     for i in 0..packet.len(){
         packet[i]=read(deadline).unwrap();
@@ -92,7 +100,7 @@ pub fn journey(token:u32){
     assert!(slept>=10&&idle>0);
     let mut full=first;
     let mut input_ticks=0;
-    let mut packet=[0;11];
+    let mut packet=[0;connector::MAX_PACKET];
     let requests:&[&[u8]]=&[b"RAR-LAB:TOUCH",b"RAR-LAB:COMPOSE",b"RAR-LAB:COMPACT",
         b"RAR-LAB:POINTER",b"RAR-LAB:KEYS",b"RAR-LAB:WIDE",b"RAR-LAB:RESUME"];
     for (i,&request) in requests.iter().enumerate(){
@@ -136,6 +144,18 @@ pub fn journey(token:u32){
     line(metric.as_str().as_bytes());
 }
 
+// A truncated connector frame cannot be resynchronized at a trusted
+// boundary. Keep already requested native autosaves alive until shutdown.
+fn input_lost(w:&mut Workspace<'_>)->!{
+    w.leave_surface();
+    line(b"RAR-LAB:DISCONNECTED");
+    loop{
+        crate::native::park(10);
+        let now=ticks();
+        if w.due(now){let _=w.autosave(now,crate::storage::save);}
+    }
+}
+
 /// A general input loop. The approved launcher acts as the only test user.
 /// No knowledge of the event order, click positions or application names
 /// is needed to render, edit, dock or automatically commit a session.
@@ -143,39 +163,44 @@ pub fn journey(token:u32){
 fn run(w:&mut Workspace<'_>,mut commits:u64){
     let mut buffer=[0;MAX_PIXELS];
     let mut cache=Cache::new();
-    let mut packet=[0;11];
-    let mut autosaves=0;
-    let mut events=0;
+    let mut packet=[0;connector::MAX_PACKET];
+    let mut autosaves=0u64;
+    let mut events=0u64;
+    let mut reports=connector::Reports::default();
     let mut max_ticks=0;
     mode(w.seat.active().width);
     paint(w,&mut buffer,&mut cache,Scene::new(w).g.screen);
     loop {
-        line(b"RAR-LAB:NEXT");
+        if let Some(prompt)=reports.prompt(){line(prompt);}
         let mut size=0;
+        let mut clock=connector::PacketClock::default();
         loop {
             let now=ticks();
             if w.due(now){
                 match w.autosave(now,crate::storage::save){
                     Ok(true)=>{commits+=1;autosaves+=1;}
-                    Err(_)=>line(b"RAR-WORK:UNSAVED"),
+                    Err(_)=>if reports.admit(b"RAR-WORK:UNSAVED"){line(b"RAR-WORK:UNSAVED");},
                     _=>(),
                 }
                 paint(w,&mut buffer,&mut cache,Scene::new(w).g.screen);
             }
-            if let Some(byte)=read(now+2){
-                packet[size]=byte;
+            let Some(until)=clock.until(ticks())else{input_lost(w);};
+            if let Some(byte)=read(until){
+                if !clock.received(ticks()){input_lost(w);}
+                let Some(next)=packet.get_mut(size)else{input_lost(w);};
+                *next=byte;
                 size+=1;
-                if connector::expected(&packet[..size]).unwrap()==Some(size){break;}
-                assert!(size<packet.len());
+                let Ok(want)=connector::expected(&packet[..size])else{input_lost(w);};
+                if want==Some(size){break;}
             }
         }
         let start=ticks();
-        let event=connector::parse(&packet[..size]).unwrap();
+        let Ok(event)=connector::parse(&packet[..size])else{input_lost(w);};
         events+=1;
         let result=match input::frame(w,event,start){
             Ok(action)=>action,
             Err(_)=>{
-                line(b"RAR-WORK:REFUSED");
+                if reports.admit(b"RAR-WORK:REFUSED"){line(b"RAR-WORK:REFUSED");}
                 Dispatch::Redraw(Scene::new(w).g.screen)
             }
         };
@@ -191,7 +216,7 @@ fn run(w:&mut Workspace<'_>,mut commits:u64){
             Dispatch::Save|Dispatch::Finish=>{
                 if w.dirty(){
                     if w.save(crate::storage::save).is_ok(){commits+=1;}
-                    else{line(b"RAR-WORK:UNSAVED");}
+                    else if reports.admit(b"RAR-WORK:UNSAVED"){line(b"RAR-WORK:UNSAVED");}
                 }
                 paint(w,&mut buffer,&mut cache,Scene::new(w).g.screen);
                 if result==Dispatch::Finish && !w.dirty(){

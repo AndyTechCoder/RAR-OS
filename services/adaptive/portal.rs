@@ -16,9 +16,46 @@ use super::{
 
 const EXCHANGES: usize = 512;
 
+#[path = "card.rs"]
+mod card;
 #[path = "trip.rs"]
 mod trip;
-use trip::Editor;
+
+// Retain one bounded guard for the lifetime of its invocation. The
+// catalog authenticates the complete release before any lease is sent.
+enum Checkpoint {
+    Trip(trip::Editor),
+    Card(card::Editor),
+}
+impl Checkpoint {
+    fn load(choice: Choice, files: &super::contract::storage::Files) -> Result<Option<Self>> {
+        let r = choice.release;
+        if library::multiple(choice) {
+            Ok(Some(Self::Trip(trip::Editor::load(r.version, files)?)))
+        } else if r.origin == Origin::Android && r.name.as_str() == "org.example.card" {
+            Ok(Some(Self::Card(card::Editor::load(files)?)))
+        } else {
+            Ok(None)
+        }
+    }
+    fn dirty(&self) -> bool {
+        match self {
+            Self::Trip(editor) => editor.dirty(),
+            Self::Card(editor) => editor.dirty(),
+        }
+    }
+    fn permits(
+        &self,
+        request: &Message<'_>,
+        files: &super::contract::storage::Files,
+        count: u32,
+    ) -> bool {
+        match self {
+            Self::Trip(editor) => editor.permits(request, files, count),
+            Self::Card(editor) => editor.permits(request, files, count),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Delivery {
@@ -133,7 +170,7 @@ pub struct Portal<S, C> {
     revision: u64,
     phase: Phase,
     picture: Picture,
-    checkpoint: Option<Editor>,
+    checkpoint: Option<Checkpoint>,
     failed: bool,
     retired: bool,
     exchanges: u64,
@@ -186,13 +223,14 @@ impl<S: Store, C: Channel> Portal<S, C> {
         self.phase == Phase::Foreground && self.picture.state == Some(State::Input)
     }
     pub(crate) fn editor_ready(&self) -> bool {
-        self.phase == Phase::Foreground && self.checkpoint.as_ref().is_some_and(Editor::ready)
+        self.phase == Phase::Foreground
+            && matches!(&self.checkpoint, Some(Checkpoint::Trip(e)) if e.ready())
     }
     pub(crate) fn editor_dirty(&self) -> bool {
-        self.checkpoint.as_ref().is_some_and(Editor::dirty)
+        self.checkpoint.as_ref().is_some_and(Checkpoint::dirty)
     }
     pub(crate) fn detail(&self) -> bool {
-        self.checkpoint.as_ref().is_some_and(Editor::pending)
+        matches!(&self.checkpoint, Some(Checkpoint::Trip(e)) if e.pending())
     }
     pub fn picture(&mut self) -> Result<&Picture> {
         if self.phase != Phase::Foreground {
@@ -427,9 +465,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
                     Ok(lease) => {
                         self.id = lease.invocation;
                         self.revision = lease.revision;
-                        if library::multiple(self.selected()?) {
-                            self.checkpoint = Some(Editor::load(release.version, &lease.files)?);
-                        }
+                        self.checkpoint = Checkpoint::load(self.selected()?, &lease.files)?;
                         self.channel.send(&Message::Lease(lease))?;
                     }
                     Err(e) => {
@@ -525,11 +561,13 @@ impl<S: Store, C: Channel> Portal<S, C> {
                         self.channel.send(&discard(id, next))?;
                         continue;
                     }
-                    if let Some(t) = stats.timeline {
-                        self.checkpoint
-                            .as_mut()
-                            .ok_or(Error::State)?
-                            .observe(request, self.phase, &s, t, writes)?;
+                    match (&mut self.checkpoint, stats.timeline) {
+                        (Some(Checkpoint::Trip(e)), Some(t)) => {
+                            e.observe(request, self.phase, &s, t, writes)?;
+                        }
+                        (Some(Checkpoint::Card(e)), None) => e.observe(request, &s, writes)?,
+                        (None, None) => (),
+                        _ => return Err(Error::State),
                     }
                     self.picture.controls = s;
                     self.picture.stats = stats;

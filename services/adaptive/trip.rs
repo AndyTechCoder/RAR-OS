@@ -22,10 +22,13 @@ fn check(satisfied: bool) -> Result<()> {
     }
 }
 fn saved(files: &Files) -> Result<&str> {
+    record(files, HOME, HEADER)
+}
+pub(super) fn record<'a>(files: &'a Files, name: &str, header: &[u8]) -> Result<&'a str> {
     check(files.len() == 1)?;
     let f = files.open(0)?;
-    check(f.name() == HOME)?;
-    let bytes = f.data().strip_prefix(HEADER).ok_or(Error::Integrity)?;
+    check(f.name() == name)?;
+    let bytes = f.data().strip_prefix(header).ok_or(Error::Integrity)?;
     check(bytes.len() >= 2)?;
     let length = u16::from_le_bytes([bytes[0], bytes[1]]) as usize;
     check(length <= 384 && bytes.len() == 2 + length)?;
