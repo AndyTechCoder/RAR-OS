@@ -2176,3 +2176,50 @@ fn postcard_denied_storage_and_other_apps_never_receive_a_commit() {
         });
     }
 }
+
+#[test]
+fn local_selection_only_redraws_the_visible_field_until_content_or_focus_changes() {
+    for direct in [false, true] {
+        interact(Cpu::Arm64, move |d| {
+            d.pick(Target::Browse);
+            d.begin(Item::Postcard, direct);
+            d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+            for _ in 0..10 {
+                d.step(Event::Text(KEYBOARD, "e\u{301}ire·"));
+            }
+            for scale in [110, 125, 100] {
+                d.step(Event::Scale(scale));
+                let w = d.client.window().unwrap();
+                let s = &d.client.portal.picture().unwrap().controls;
+                let field = Layout::new(w, s, 0, false)
+                    .unwrap()
+                    .find(s.focus)
+                    .unwrap()
+                    .area
+                    .inset(12, 1);
+                let sent = d.client.portal.exchanges();
+                // Exercise both ends, both active edges, the scroll origin,
+                // and collapsing a range that contains combining characters.
+                for key in [
+                    14, 21, 22, 22, 22, 21, 11, 25, 26, 10, 15, 11, 10, 21, 21, 21, 21, 10, 25, 27,
+                    10, 10,
+                ] {
+                    d.step(Event::Key(key));
+                    for &r in d.damage.regions() {
+                        assert_eq!(r.clip(field), r, "{key}, {scale}, {field:?}");
+                    }
+                    assert!(d.damage.pixels() <= field.w * field.h);
+                    if key == 22 {
+                        assert!(d.damage.pixels() < 1024);
+                    }
+                }
+                assert_eq!(d.client.portal.exchanges(), sent);
+                assert!(d.damage.regions().is_empty());
+                d.step(Event::Key(3));
+                assert_eq!(d.damage.regions(), &[w.viewport]);
+                d.step(Event::Key(4));
+            }
+            d.discard();
+        });
+    }
+}

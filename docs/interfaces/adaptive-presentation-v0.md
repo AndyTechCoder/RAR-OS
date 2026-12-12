@@ -112,6 +112,20 @@ Record logical pixel areas passed to the presenter and distinguish full
 redraws, incremental redraws and unchanged views. Compare to a full repaint
 of the same event sequence. Time measurements include the physical scanout.
 
+### Selection damage
+
+When only a text selection moves inside an active, unchanged field,
+the compositor may reuse the rest of the viewport. Require the same
+seat, layout preferences, app invocation, service epoch, displayed
+controls and vertical scroll. Bind the retained cursor by field number
+and byte offsets only. Resolve both sets of offsets against the same
+currently authorized text, using the same cluster boundaries, clipping
+and display density as the painter. A horizontal scroll moves every
+glyph inside the field. If the origin stays fixed, update the changed
+selection interval and both caret extents. A reveal that changes the
+vertical scroll still invalidates the viewport. A local selection cannot
+ask an app to run, cause a write or bypass a permission check.
+
 ## Display density
 
 The 100, 110 and 125 percent modes use logical cells for placement,

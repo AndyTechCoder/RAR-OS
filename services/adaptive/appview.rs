@@ -503,6 +503,32 @@ fn chrome(c: &mut Canvas<'_>, w: Window, paused: bool, finished: bool) {
     }
 }
 
+/// Both lines belong to one immutable field in the same service epoch.
+/// Changes to the scrolled origin move every glyph. Otherwise only the
+/// interval swept by a moving endpoint and its caret can change.
+pub fn selection_damage(old: Line, next: Line) -> Rect {
+    let field = next.rect;
+    if old.origin != next.origin {
+        return field;
+    }
+    let mut left = next.caret.min(old.caret);
+    let mut right = next.caret.max(old.caret);
+    if old.anchor != next.anchor {
+        left = left.min(next.anchor).min(old.anchor);
+        right = right.max(next.anchor).max(old.anchor);
+    }
+    if old.caret == next.caret && old.anchor == next.anchor {
+        return Rect::default();
+    }
+    let y = field.y + (field.h - next.face.height()) / 2;
+    Rect::new(
+        left,
+        y - 3,
+        right.saturating_sub(left).saturating_add(3),
+        next.face.height() + 7,
+    )
+    .clip(field)
+}
 fn entry(c: &mut Canvas<'_>, line: Line, value: &str, color: Ink, selected: Ink) {
     let r = line.rect;
     let face = line.face;

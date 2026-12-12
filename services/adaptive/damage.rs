@@ -1,7 +1,7 @@
 //! Retain one exclusively borrowed physical buffer. Never retain a picture,
 //! a command, an application string, a grant token or a reference to a worker.
 #![forbid(unsafe_code)]
-use super::super::contract::bridge::Route;
+use super::super::{appview, contract::bridge::Route, surface::Selection as Cursor};
 use super::{
     Cache, Channel, Error, Front, Keypad, Page, Phase, Point, Preferences, Rect, Result, Rights,
     Stamp, Start, State, Store, Target, keyboard,
@@ -39,6 +39,8 @@ struct Last {
     scroll: i32,
     notice: bool,
     keys: Option<Keypad>,
+    // Field number and cluster boundaries only. Never retain user text.
+    edit: Option<Cursor>,
 }
 
 pub struct Retained<'a> {
@@ -153,9 +155,36 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
             scroll: self.scroll,
             notice: self.notice.is_some(),
             keys: self.keys,
+            edit: self.entry.selection,
         })
     }
-    fn repaint(&self, old: Option<Last>, now: Last) -> Result<Damage> {
+    /// The same service epoch pins the same surface, including all text
+    /// and focus. A local caret or selection does not invalidate the
+    /// surrounding app. A reveal that scrolls still needs the viewport.
+    fn edit_damage(&mut self, old: Last, now: Last) -> Result<Rect> {
+        use super::{Layout, Role};
+        let w = self.window()?;
+        let picture = self.portal.picture()?;
+        let layout = Layout::new(w, &picture.controls, self.scroll, self.reveal)?;
+        if old.scroll != layout.scroll {
+            return Ok(w.viewport);
+        }
+        let Some(cell) = layout.find(picture.controls.focus) else {
+            return Ok(w.viewport);
+        };
+        let n = layout.node(cell);
+        if n.role != Role::Edit {
+            return Ok(w.viewport);
+        }
+        self.reveal = false;
+        if old.edit == now.edit {
+            return Ok(Rect::default());
+        }
+        let previous = cell.line(old.edit, n);
+        let current = cell.line(now.edit, n);
+        Ok(appview::selection_damage(previous, current).clip(w.viewport))
+    }
+    fn repaint(&mut self, old: Option<Last>, now: Last) -> Result<Damage> {
         let screen = now.screen;
         let full = Damage::full(screen);
         let Some(old) = old else {
@@ -221,10 +250,9 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
                     areas.add(screen, w.viewport);
                 } else {
                     match body {
-                        Body::Controls
-                            if old.scroll != now.scroll || self.reveal || self.edited =>
-                        {
-                            areas.add(screen, w.viewport)
+                        Body::Controls if old.scroll != now.scroll => areas.add(screen, w.viewport),
+                        Body::Controls if self.reveal || self.edited || old.edit != now.edit => {
+                            areas.add(screen, self.edit_damage(old, now)?)
                         }
                         Body::Terminal(State::Input) if self.edited => areas.add(screen, w.field()),
                         _ => (),
