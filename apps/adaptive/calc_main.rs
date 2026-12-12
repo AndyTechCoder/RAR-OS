@@ -75,6 +75,7 @@ fn lab_finish() -> ! {
     exit()
 }
 
+#[unsafe(no_mangle)]
 #[unsafe(link_section = ".entry")]
 pub extern "C" fn _start(slot: u64) -> ! {
     use core::sync::atomic::{AtomicBool, Ordering};
