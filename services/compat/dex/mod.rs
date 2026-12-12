@@ -13,6 +13,9 @@ pub const METHODS: usize = 192;
 pub const FIELDS: usize = 64;
 pub const CLASSES: usize = 16;
 pub const REGISTERS: usize = 32;
+pub const ARRAY_LIMIT: usize = 2;
+pub const STRINGS_TYPE: &str = "[Ljava/lang/String;";
+pub const INTS_TYPE: &str = "[I";
 pub const UNITS: usize = 1024;
 pub const TOTAL: usize = 8192;
 const PROTOS: usize = 128;
@@ -716,6 +719,8 @@ impl<'a> File<'a> {
                 | ("findViewById", "(I)Landroid/view/View;")
                 | ("getString", "(I)Ljava/lang/String;")
                 | ("startActivity", "(Landroid/content/Intent;)V")
+                | ("requestPermissions", "([Ljava/lang/String;I)V")
+                | ("checkSelfPermission", "(Ljava/lang/String;)I")
         ))
     }
 }

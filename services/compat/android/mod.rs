@@ -161,6 +161,7 @@ impl<'a> Program<'a> {
     }
 }
 
+mod array;
 mod heap;
 mod navigation;
 pub use navigation::Timeline;
@@ -171,6 +172,8 @@ pub use plan::Plan;
 mod execute;
 mod framework;
 mod inflation;
+mod numeric;
+mod permissions;
 mod run;
 pub use run::{Activity, Costs, Limits};
 

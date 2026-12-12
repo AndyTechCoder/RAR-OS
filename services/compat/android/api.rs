@@ -39,9 +39,10 @@ pub enum Life {
     Restart,
     Back,
     Result,
+    Permissions,
 }
 impl Life {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Create,
         Self::Start,
         Self::Resume,
@@ -51,6 +52,7 @@ impl Life {
         Self::Restart,
         Self::Back,
         Self::Result,
+        Self::Permissions,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -63,6 +65,7 @@ impl Life {
             Self::Restart => "onRestart",
             Self::Back => "onBackPressed",
             Self::Result => "onActivityResult",
+            Self::Permissions => "onRequestPermissionsResult",
         }
     }
     pub fn descriptor(self) -> &'static str {
@@ -70,6 +73,8 @@ impl Life {
             "(Landroid/os/Bundle;)V"
         } else if self == Self::Result {
             "(IILandroid/content/Intent;)V"
+        } else if self == Self::Permissions {
+            "(I[Ljava/lang/String;[I)V"
         } else {
             "()V"
         }
@@ -105,6 +110,10 @@ pub enum Api {
     ResourceString,
     Preferences,
     Permission,
+    Request,
+    StringEquals,
+    Concat,
+    Radius,
     Service,
     CreateView,
     HorizontalProgress,
@@ -219,7 +228,13 @@ impl Api {
             }
             (TEXT | BUTTON | EDIT, "setText", "(I)V") => Self::ResourceText,
             (ACT, "getPreferences", "(I)Landroid/content/SharedPreferences;") => Self::Preferences,
-            (ACT, "checkSelfPermission", "(Ljava/lang/String;)I") => Self::Permission,
+            (ACT | "Landroid/content/Context;", "checkSelfPermission", "(Ljava/lang/String;)I") => {
+                Self::Permission
+            }
+            (ACT, "requestPermissions", "([Ljava/lang/String;I)V") => Self::Request,
+            (STRING, "equals", "(Ljava/lang/Object;)Z") => Self::StringEquals,
+            (STRING, "concat", "(Ljava/lang/String;)Ljava/lang/String;") => Self::Concat,
+            (FIX, "getAccuracy", "()F") => Self::Radius,
             (ACT, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;") => Self::Service,
             (TEXT | BUTTON | EDIT | COLUMN, "<init>", "(Landroid/content/Context;)V") => {
                 Self::CreateView
@@ -327,6 +342,8 @@ pub fn known(ty: &str) -> bool {
                 | NOTIFY
                 | NOTICE
                 | OBJECT
+                | super::super::dex::STRINGS_TYPE
+                | super::super::dex::INTS_TYPE
                 | BUNDLE
                 | "Ljava/lang/Integer;"
                 | "Ljava/lang/System;"

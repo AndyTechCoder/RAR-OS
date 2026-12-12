@@ -169,11 +169,20 @@ impl Bindings {
                             // action. Only the launcher may intercept it.
                             check(m.public() && m.owner == home.class)?;
                         }
+                        if event == Life::Permissions {
+                            check(m.public() && m.owner == home.class && detail.is_none())?;
+                        }
                         if event == Life::Result {
                             check(m.owner == home.class && detail.is_some())?;
                         }
                         check(component.events[event as usize].replace(id).is_none())?;
                     } else {
+                        check(!matches!(
+                            name,
+                            "requestPermissions"
+                                | "onRequestPermissionsResult"
+                                | "checkSelfPermission"
+                        ))?;
                         // No arbitrary overrides of the framework, including
                         // final classes and methods. Allow only private helpers.
                         if !m.private() || name == "<init>" {
@@ -212,6 +221,10 @@ impl Bindings {
         } else {
             libraries == 0 && natives == 0
         })?;
+        let requests = table.home.event(Life::Permissions).is_some();
+        if requests {
+            check(home.click.is_some() && manifest.request.allows(super::super::Rights::COARSE))?;
+        }
         dex::verify::check_all(d)?;
         for (id, m) in d.methods().iter().enumerate() {
             let Some(code) = m.code else {
@@ -246,7 +259,8 @@ impl Bindings {
                             // A result timeline and a plain text send
                             // cannot share a v0 response. Refuse linkage
                             // before opening a lease on either engine.
-                            Target::Service(Api::Send) if detail.is_some() => {
+                            Target::Service(Api::Request) => check(requests)?,
+                            Target::Service(Api::Send) if detail.is_some() || requests => {
                                 return Err(Error::Unsupported);
                             }
                             Target::Service(Api::Base) => check(id == component.init)?,
@@ -279,7 +293,9 @@ impl Bindings {
                 }
                 pc = step.next;
             }
-            check(event.is_none_or(|which| which == Life::Back || calls_super))?;
+            check(event.is_none_or(|which| {
+                matches!(which, Life::Back | Life::Permissions) || calls_super
+            }))?;
         }
         Ok(table)
     }

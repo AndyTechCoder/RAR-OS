@@ -1,6 +1,6 @@
 //! Fixed-point data-flow checks. Each reachable instruction sees a single
 //! merged input type environment, including loop backedges. A result can
-//! only flow to the instruction immediately following an invoke.
+//! only flow to the instruction immediately following an invoke or a filled array.
 #![forbid(unsafe_code)]
 use super::{
     Code, Error, File, REGISTERS, Result, UNITS,
@@ -83,6 +83,19 @@ impl Slot {
             "J" | "D" => Err(Error::Unsupported),
             "V" => Err(Error::InvalidCode),
             _ => Ok(Self::Ref(ty)),
+        }
+    }
+    fn component(self, f: &File<'_>) -> Result<Self> {
+        let Self::Ref(ty) = self else {
+            return Err(Error::InvalidCode);
+        };
+        match f.ty(ty)? {
+            super::STRINGS_TYPE => Ok(Self::Ref(
+                f.find_type("Ljava/lang/String;")
+                    .ok_or(Error::InvalidCode)?,
+            )),
+            super::INTS_TYPE => Ok(Self::Int),
+            _ => Err(Error::InvalidCode),
         }
     }
     fn accepts(self, file: &File<'_>, source: Self) -> Result<()> {
@@ -281,6 +294,39 @@ impl State {
                 }
                 self.set(to, Slot::Fresh(ty, off));
             }
+            Op::Length(to, from) => {
+                self.get(from).component(f)?;
+                self.set(to, Slot::Int);
+            }
+            Op::Array { to, length, ty } => {
+                check(self.get(length).integer())?;
+                let array = Slot::Ref(ty);
+                array.component(f)?;
+                self.set(to, array);
+            }
+            Op::Filled(ty, args) => {
+                let array = Slot::Ref(ty);
+                let element = array.component(f)?;
+                for &r in args.slice() {
+                    element.accepts(f, self.get(r))?;
+                }
+                self.pending = array;
+            }
+            Op::Element {
+                put,
+                object,
+                value,
+                array,
+                index,
+            } => {
+                let element = self.get(array).component(f)?;
+                check(element.reference() == object && self.get(index).integer())?;
+                if put {
+                    element.accepts(f, self.get(value))?;
+                } else {
+                    self.set(value, element);
+                }
+            }
             Op::Cast(reg, ty) => {
                 check(self.get(reg).reference() && f.ty(ty)?.starts_with('L'))?;
                 self.set(reg, Slot::Ref(ty));
@@ -337,6 +383,10 @@ impl State {
                 check(self.get(from).integer())?;
                 self.set(to, Slot::Int);
             }
+            Op::FloatInt(to, from) => {
+                Slot::Float.accepts(f, self.get(from))?;
+                self.set(to, Slot::Int);
+            }
             Op::Calc(_, to, a, b) => {
                 check(self.get(a).integer() && self.get(b).integer())?;
                 self.set(to, Slot::Int);
@@ -361,7 +411,7 @@ fn method(file: &File<'_>, id: u16, code: Code<'_>, remaining: &mut usize) -> Re
             check(prior_call)?;
             result[pc as usize] = true;
         }
-        prior_call = matches!(step.op, Op::Call(..));
+        prior_call = matches!(step.op, Op::Call(..) | Op::Filled(..));
         pc = step.next;
     }
     check(pc as usize == code.units())?;

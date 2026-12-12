@@ -1,7 +1,7 @@
 //! Render-independent semantic controls. Addresses, account values,
 //! foreign object references and service tickets have no wire encoding.
 #![forbid(unsafe_code)]
-use super::types::{Error, Result, Text};
+use super::types::{Error, Result, Rights, Text};
 pub const CONTROLS: usize = 12;
 
 /// The only supported resource qualifier. No raw display identity,
@@ -18,6 +18,50 @@ impl Orientation {
             Self::Landscape
         } else {
             Self::Portrait
+        }
+    }
+}
+
+/// No caller-supplied labels or unrestricted permission masks cross IPC.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LocationList {
+    Coarse,
+    CoarseFine,
+    FineCoarse,
+}
+impl LocationList {
+    pub fn requested(self) -> Rights {
+        match self {
+            Self::Coarse => Rights::COARSE,
+            Self::CoarseFine | Self::FineCoarse => Rights::COARSE.with(Rights::PRECISE),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Question {
+    pub code: u16,
+    pub names: LocationList,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Answer {
+    Cancel,
+    Deny,
+    Approximate,
+    Precise,
+    /// Report existing rights only, without issuing a ticket.
+    Current,
+}
+impl Answer {
+    pub fn approved(self, names: LocationList) -> Result<Rights> {
+        let grants = match self {
+            Self::Approximate => Rights::COARSE,
+            Self::Precise => Rights::COARSE.with(Rights::PRECISE),
+            Self::Cancel | Self::Deny | Self::Current => Rights::NONE,
+        };
+        if names.requested().allows(grants) {
+            Ok(grants)
+        } else {
+            Err(Error::Denied)
         }
     }
 }

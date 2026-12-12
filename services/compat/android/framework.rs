@@ -122,6 +122,25 @@ impl Activity<'_> {
                 }
                 return self.object(api::PREF, Body::Preferences);
             }
+            (Api::Request, &[main, names, code]) => self.request_location(main, names, code)?,
+            (Api::Concat, &[left, right]) => {
+                let mut text = self.heap.text(left)?;
+                let suffix = self.heap.text(right)?;
+                if suffix.is_empty() {
+                    return Ok(left);
+                }
+                text.push(suffix.as_str())?;
+                return self.string(text, false);
+            }
+            (Api::StringEquals, &[left, right]) => {
+                let Body::Text(text, _) = self.heap.body(left)? else {
+                    return Err(Error::Execute);
+                };
+                return Ok(i32::from(
+                    right != 0
+                        && matches!(self.heap.body(right)?, Body::Text(other, _) if text == other),
+                ));
+            }
             (Api::Permission, &[main, key]) => {
                 self.receiver(main)?;
                 return self.allowed(self.heap.text(key)?.as_str());
@@ -291,10 +310,13 @@ impl Activity<'_> {
                 };
                 return self.object(api::FIX, Body::Position(fix, Text::new(name.as_str())?));
             }
-            (Api::Accuracy | Api::Provider, &[location]) => {
+            (Api::Accuracy | Api::Provider | Api::Radius, &[location]) => {
                 let Body::Position(fix, provider) = self.heap.body(location)? else {
                     return Err(Error::Execute);
                 };
+                if action == Api::Radius {
+                    return super::numeric::accuracy(fix.accuracy_m);
+                }
                 if action == Api::Accuracy {
                     return Ok(i32::from(fix.accuracy_m > 0));
                 }

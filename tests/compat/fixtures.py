@@ -13,6 +13,7 @@ import programs
 import compiler
 import waypoints
 import respack
+import lookout
 
 
 def generate():
@@ -25,6 +26,7 @@ def generate():
     yield from compiler.vectors(key)
     yield from waypoints.vectors(key)
     yield from respack.vectors(key)
+    yield from lookout.vectors(key)
 
 
 def main():

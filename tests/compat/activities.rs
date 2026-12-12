@@ -523,3 +523,6 @@ fn activity_initiated_finish_restricts_mobile_while_destroying() {
 
 #[path = "send.rs"]
 mod sending;
+
+#[path = "permissions.rs"]
+mod permissions;

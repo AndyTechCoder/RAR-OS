@@ -6,7 +6,7 @@ use super::{
         Error, Result, Rights, Text,
         bridge::{Bridge, Preference, Route},
         session::Session,
-        view::{Event, Input, Orientation, Phase, Role, ShareText, Surface},
+        view::{Answer, Event, Input, Orientation, Phase, Question, Role, ShareText, Surface},
     },
     Plan, Program,
     api::Life,
@@ -73,6 +73,7 @@ pub struct Activity<'a> {
     pub(super) library_loaded: bool,
     pub(super) finishing: bool,
     pub(super) clicking: bool,
+    pub(super) question: Option<Question>,
     pub(super) event: Option<Life>,
     pub(super) called_super: bool,
     pub(super) channels: [(Text<64>, i32); CHANNELS],
@@ -132,6 +133,7 @@ impl<'a> Activity<'a> {
             library_loaded: false,
             finishing: false,
             clicking: false,
+            question: None,
             event: None,
             called_super: false,
             channels: [(Text::EMPTY, 0); CHANNELS],
@@ -234,7 +236,7 @@ impl<'a> Activity<'a> {
         self.called_super = false;
         if let Some(mid) = self.screen.link.event(life) {
             self.invoke(mid, args, 0)?;
-            if life != Life::Back && !self.called_super {
+            if !matches!(life, Life::Back | Life::Permissions) && !self.called_super {
                 return Err(Error::Execute);
             }
         } else if life == Life::Back {
@@ -282,6 +284,7 @@ impl<'a> Activity<'a> {
         self.screen.clear();
         self.nav.clear();
         self.clicking = false;
+        self.question = None;
         self.heap.clear();
         self.channels.fill((Text::EMPTY, 0));
         self.preferences.clear();
@@ -317,7 +320,7 @@ impl<'a> Activity<'a> {
         if self.screen.phase == Phase::Destroyed {
             return Err(Error::Closed);
         }
-        if self.nav.outgoing.is_some() {
+        if self.nav.outgoing.is_some() || self.question.is_some() {
             return Err(Error::State);
         }
         let committed = self.nav.timeline.returns;
@@ -361,6 +364,25 @@ impl<'a> Activity<'a> {
         }
         Ok(Some(value))
     }
+    /// The owning channel separately stamps invocation and view epoch.
+    /// An obsolete answer cannot consume a later question.
+    pub fn answer(
+        &mut self,
+        question: Question,
+        answer: Answer,
+        orientation: Orientation,
+    ) -> Result<()> {
+        if self.question() != Some(question) {
+            return Err(Error::Stale);
+        }
+        self.question = None;
+        self.update(|a| {
+            a.reflow(orientation)?;
+            a.permission_callback(question, answer)?;
+            a.enter()?;
+            Ok(a.model.focus)
+        })
+    }
     pub fn pause(&mut self) -> Result<()> {
         if self.screen.phase != Phase::Foreground {
             return Err(Error::State);
@@ -393,6 +415,7 @@ impl<'a> Activity<'a> {
         })
     }
     pub fn finish(&mut self) -> Result<()> {
+        self.question = None;
         self.update(|a| {
             // A trusted close retires the entire stack. Only Back or
             // the app's finish() may ever publish a child result.
@@ -433,6 +456,15 @@ impl<'a> Activity<'a> {
                     a.clicking = true;
                     a.invoke(method, &[listener, view], 0)?;
                     a.clicking = false;
+                    if a.question.is_some() {
+                        if a.finishing || a.nav.outgoing.is_some() {
+                            return Err(Error::State);
+                        }
+                        a.leave(false)?;
+                        if a.finishing {
+                            return Err(Error::State);
+                        }
+                    }
                     focus = id;
                 }
                 Input::Replace(id, text) => {

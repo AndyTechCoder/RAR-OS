@@ -55,6 +55,7 @@ pub enum Body {
     Empty,
     Pending,
     Activity,
+    Array(super::array::Array),
     Class(u16),
     Intent(Intent),
     Chooser(i32),
@@ -359,7 +360,7 @@ impl Heap {
             self.mark(screen.root, &mut queue, &mut len)?;
             self.mark(screen.intent, &mut queue, &mut len)?;
             for (i, f) in d.fields().iter().enumerate() {
-                if f.owner == screen.link.class && d.ty(f.kind)?.starts_with('L') {
+                if f.owner == screen.link.class && d.ty(f.kind)?.starts_with(['L', '[']) {
                     self.mark(screen.fields[i], &mut queue, &mut len)?;
                 }
             }
@@ -367,6 +368,12 @@ impl Heap {
         while read < len {
             let id = queue[read];
             match self.body(id)? {
+                Body::Array(a) => {
+                    let a = *a;
+                    for &child in a.roots() {
+                        self.mark(child, &mut queue, &mut len)?;
+                    }
+                }
                 Body::Editable(view) | Body::Chooser(view) => {
                     let child = *view;
                     self.mark(child, &mut queue, &mut len)?;

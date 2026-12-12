@@ -29,7 +29,11 @@ pub(super) enum Expression {
     String(u16),
     Class(u16),
     Allocate(u16),
+    Length(u8),
+    Array(u16, u8),
+    Element(u8, u8, bool),
     ReadField(u8, u16),
+    FloatInt(u8),
     Negate(u8),
     Not(u8),
     Int(Arithmetic, u8, Source),
@@ -39,6 +43,12 @@ pub(super) enum Action {
     Pass,
     Assign(u8, Expression),
     Store(u8, u16, u8),
+    SetElement(u8, u8, bool, u8),
+    Filled {
+        ty: u16,
+        args: Args,
+        result: Option<u8>,
+    },
     Cast(u8, u16),
     Send {
         target: Target,
@@ -116,6 +126,24 @@ impl Plan {
                         Op::String(to, s) => Action::Assign(to, Expression::String(s)),
                         Op::Class(to, ty) => Action::Assign(to, Expression::Class(ty)),
                         Op::New(to, ty) => Action::Assign(to, Expression::Allocate(ty)),
+                        Op::Length(to, from) => Action::Assign(to, Expression::Length(from)),
+                        Op::Array { to, length, ty } => {
+                            Action::Assign(to, Expression::Array(ty, length))
+                        }
+                        Op::Element {
+                            put: true,
+                            object,
+                            value,
+                            array,
+                            index,
+                        } => Action::SetElement(array, index, object, value),
+                        Op::Element {
+                            put: false,
+                            object,
+                            value,
+                            array,
+                            index,
+                        } => Action::Assign(value, Expression::Element(array, index, object)),
                         Op::Cast(r, ty) => Action::Cast(r, ty),
                         Op::Field {
                             put: true,
@@ -143,6 +171,7 @@ impl Plan {
                                 Expression::Negate(from)
                             },
                         ),
+                        Op::FloatInt(to, from) => Action::Assign(to, Expression::FloatInt(from)),
                         Op::Calc(op, to, a, b) => {
                             Action::Assign(to, Expression::Int(op, a, Source::Slot(b)))
                         }
@@ -153,7 +182,7 @@ impl Plan {
                         Op::If(cond, x, y, at) => {
                             Action::Test(cond, x, y.map_or(Source::Literal(0), Source::Slot), at)
                         }
-                        Op::Call(kind, mid, args) => {
+                        Op::Call(..) | Op::Filled(..) => {
                             let next = instruction::decode(code, pc)?;
                             let result = if let Op::Result { to, .. } = next.op {
                                 pc = next.next;
@@ -162,11 +191,14 @@ impl Plan {
                             } else {
                                 None
                             };
-                            let target = app.links.resolve(mid, kind)?;
-                            Action::Send {
-                                target,
-                                args,
-                                result,
+                            match step.op {
+                                Op::Call(kind, mid, args) => Action::Send {
+                                    target: app.links.resolve(mid, kind)?,
+                                    args,
+                                    result,
+                                },
+                                Op::Filled(ty, args) => Action::Filled { ty, args, result },
+                                _ => return Err(Error::InvalidCode),
                             }
                         }
                         Op::Result { .. } => return Err(Error::InvalidCode),

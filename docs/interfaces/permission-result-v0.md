@@ -149,3 +149,34 @@ Test fractional values of both signs, subnormals, infinities, both zeros,
 characters, returning the receiver for an empty suffix. A null reference
 fails. Retain the existing text, object and instruction limits. The
 application itself formats the figure and handles missing accuracy.
+
+## Private lab transport for Lookout
+
+Append Lookout as item 21. Its pinned release accepts only presentation
+at launch. An independent shell check restricts a request to activation
+of the measured application's visible, enabled button 4. The request
+code is 49 and the list order is coarse then fine in this release. A
+different verified program requires its own authority review. All variants
+of other request shapes stay inside the host conformance suite.
+
+- Worker response 25 carries positive invocation and next epoch (u64),
+  code (u16), and list order (byte 0 coarse, 1 coarse then fine, 2 fine
+  then coarse). The paused activity supplies no prompt text or pixels.
+- Command action 17 carries the same code and order, answer (byte
+  0 cancel, 1 deny, 2 approximate, 3 precise) and orientation (byte
+  0 portrait, 1 landscape). The existing invocation and epoch fields
+  must match the currently paused caller. Multibyte integers use
+  little endian. Reject extra bytes, invalid tags, unmatched responses,
+  unrequested accuracy and commands for another activity. Reporting
+  pre-existing access is a host test capability with no wire encoding.
+- The decision expires after 3,000 ticks or on loss of the presentation
+  lease, whichever comes first. A live timeout cancels the request.
+  Reaching the exclusive deadline cannot grant a ticket. A process death,
+  session change, withdrawal or unexpected reply retires the decision.
+- This profile authorizes one foreground reading per confirmation.
+  Precise grants both scopes, subject to a shared limit of one sample.
+  Restrict the ticket lifetime to the answer turn. Retire both scopes
+  when the provider is used or before publishing the returned view,
+  including on failure. A later check needs new user input and consent.
+  A request never grants storage, notification, background, network
+  or identity access.

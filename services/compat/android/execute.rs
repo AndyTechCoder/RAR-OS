@@ -50,7 +50,7 @@ impl Activity<'_> {
             return Err(Error::Execute);
         }
         let declaration = self.app.dex.field(index)?;
-        if self.app.dex.ty(declaration.kind)?.starts_with('L') {
+        if self.app.dex.ty(declaration.kind)?.starts_with(['L', '[']) {
             self.ensure(value, declaration.kind)?;
         }
         self.screen.fields[index as usize] = value;
@@ -63,6 +63,16 @@ impl Activity<'_> {
             .find_type(super::api::STRING)
             .ok_or(Error::InvalidCode)?;
         self.heap.string(ty, value, literal)
+    }
+    fn filled(&mut self, ty: u16, args: Args, frame: &Words) -> Result<i32> {
+        let mut values = [0; super::super::dex::ARRAY_LIMIT];
+        let list = args.slice();
+        let dst = values.get_mut(..list.len()).ok_or(Error::InvalidCode)?;
+        for (value, &reg) in dst.iter_mut().zip(list) {
+            *value = register(frame, reg);
+        }
+        self.heap
+            .new_array(&self.app.dex, ty, dst.len() as i32, Some(dst))
     }
     fn native_leaf(&mut self, id: u16, args: &[i32]) -> Result<i32> {
         if !self.library_loaded {
@@ -145,6 +155,28 @@ impl Activity<'_> {
                     r[to as usize] = self.heap.alloc(t, super::heap::Body::Pending)?
                 }
                 Op::String(to, s) => r[to as usize] = self.string(self.app.dex.string(s)?, true)?,
+                Op::Length(to, from) => {
+                    r[to as usize] = self.heap.array(register(&r, from), None)?.len() as i32;
+                }
+                Op::Array { to, length, ty } => {
+                    r[to as usize] =
+                        self.heap
+                            .new_array(&self.app.dex, ty, register(&r, length), None)?;
+                }
+                Op::Element {
+                    put,
+                    object,
+                    value,
+                    array,
+                    index,
+                } => {
+                    let (a, i) = (register(&r, array), register(&r, index));
+                    if put {
+                        self.heap.store_element(a, i, object, register(&r, value))?;
+                    } else {
+                        r[value as usize] = self.heap.load_element(a, i, object)?;
+                    }
+                }
                 Op::Field {
                     put,
                     value,
@@ -174,12 +206,14 @@ impl Activity<'_> {
                     let x = register(&r, from);
                     r[to as usize] = if complement { !x } else { x.wrapping_neg() };
                 }
+                Op::FloatInt(to, from) => {
+                    r[to as usize] = super::numeric::to_int(register(&r, from))
+                }
                 Op::Calc(op, to, a, b) => {
                     r[to as usize] = op.apply(register(&r, a), register(&r, b))?
                 }
                 Op::Literal(op, to, a, n) => r[to as usize] = op.apply(register(&r, a), n)?,
-                Op::Call(kind, mid, args) => {
-                    let target = self.app.links.resolve(mid, kind)?;
+                Op::Call(..) | Op::Filled(..) => {
                     // Reserve the immediate result consumer before any
                     // effect, just as the fused plan does.
                     let next = instruction::decode(code, pc)?;
@@ -190,7 +224,13 @@ impl Activity<'_> {
                     } else {
                         None
                     };
-                    let result = self.send(target, args, &r, depth)?;
+                    let result = match step.op {
+                        Op::Call(kind, mid, args) => {
+                            self.send(self.app.links.resolve(mid, kind)?, args, &r, depth)?
+                        }
+                        Op::Filled(ty, args) => self.filled(ty, args, &r)?,
+                        _ => return Err(Error::InvalidCode),
+                    };
                     if let Some(dst) = recipient {
                         r[dst as usize] = result;
                     }
@@ -216,11 +256,37 @@ impl Activity<'_> {
                         Expression::Allocate(ty) => {
                             self.heap.alloc(ty, super::heap::Body::Pending)?
                         }
+                        Expression::Length(from) => {
+                            self.heap.array(register(&r, from), None)?.len() as i32
+                        }
+                        Expression::Array(ty, n) => {
+                            self.heap
+                                .new_array(&self.app.dex, ty, register(&r, n), None)?
+                        }
+                        Expression::Element(a, i, strings) => {
+                            self.heap
+                                .load_element(register(&r, a), register(&r, i), strings)?
+                        }
                         Expression::ReadField(obj, i) => self.read_field(register(&r, obj), i)?,
+                        Expression::FloatInt(a) => super::numeric::to_int(register(&r, a)),
                         Expression::Negate(a) => register(&r, a).wrapping_neg(),
                         Expression::Not(a) => !register(&r, a),
                         Expression::Int(op, a, b) => op.apply(register(&r, a), read(&r, b))?,
                     };
+                }
+                Action::SetElement(a, i, strings, src) => {
+                    self.heap.store_element(
+                        register(&r, a),
+                        register(&r, i),
+                        strings,
+                        register(&r, src),
+                    )?;
+                }
+                Action::Filled { ty, args, result } => {
+                    let value = self.filled(ty, args, &r)?;
+                    if let Some(to) = result {
+                        r[to as usize] = value;
+                    }
                 }
                 Action::Store(owner, i, src) => {
                     self.store(register(&r, owner), i, register(&r, src))?

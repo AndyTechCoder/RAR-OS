@@ -128,6 +128,20 @@ pub enum Op {
     String(u8, u16),
     Class(u8, u16),
     New(u8, u16),
+    Length(u8, u8),
+    Array {
+        to: u8,
+        length: u8,
+        ty: u16,
+    },
+    Filled(u16, Args),
+    Element {
+        put: bool,
+        object: bool,
+        value: u8,
+        array: u8,
+        index: u8,
+    },
     Cast(u8, u16),
     Jump(u16),
     If(Condition, u8, Option<u8>, u16),
@@ -144,6 +158,7 @@ pub enum Op {
         from: u8,
         complement: bool,
     },
+    FloatInt(u8, u8),
     Calc(Arithmetic, u8, u8, u8),
     Literal(Arithmetic, u8, u8, i32),
 }
@@ -206,7 +221,13 @@ pub fn decode(code: Code<'_>, start: u16) -> Result<Step> {
         0x1a => Op::String(reg(a)?, read()?),
         0x1c => Op::Class(reg(a)?, read()?),
         0x1f => Op::Cast(reg(a)?, read()?),
+        0x21 => Op::Length(reg(lo)?, reg(hi)?),
         0x22 => Op::New(reg(a)?, read()?),
+        0x23 => Op::Array {
+            to: reg(lo)?,
+            length: reg(hi)?,
+            ty: read()?,
+        },
         0x28 => Op::Jump(target(a as i8 as i32)?),
         0x29 if a == 0 => Op::Jump(target(read()? as i16 as i32)?),
         0x2a if a == 0 => Op::Jump(target(i32::from(read()?) | (i32::from(read()?) << 16))?),
@@ -222,6 +243,16 @@ pub fn decode(code: Code<'_>, start: u16) -> Result<Step> {
             None,
             target(read()? as i16 as i32)?,
         ),
+        0x44 | 0x46 | 0x4b | 0x4d => {
+            let pair = read()?;
+            Op::Element {
+                put: tag >= 0x4b,
+                object: matches!(tag, 0x46 | 0x4d),
+                value: reg(a)?,
+                array: reg(pair & 255)?,
+                index: reg(pair >> 8)?,
+            }
+        }
         0x52 | 0x54 | 0x59 | 0x5b => Op::Field {
             put: tag >= 0x59,
             object: matches!(tag, 0x54 | 0x5b),
@@ -229,19 +260,17 @@ pub fn decode(code: Code<'_>, start: u16) -> Result<Step> {
             owner: reg(hi)?,
             index: read()?,
         },
-        0x6e..=0x72 | 0x74..=0x78 => {
-            let range = tag >= 0x74;
+        0x24 | 0x25 | 0x6e..=0x72 | 0x74..=0x78 => {
+            let filled = tag <= 0x25;
+            let range = tag == 0x25 || tag >= 0x74;
             let index = read()?;
             let list = read()?;
-            let kind = [
-                Kind::Virtual,
-                Kind::Super,
-                Kind::Direct,
-                Kind::Static,
-                Kind::Interface,
-            ][(tag - if range { 0x74 } else { 0x6e }) as usize];
             let count = if range { a } else { hi };
-            valid(count <= 5 && count <= code.outs && (count > 0 || kind == Kind::Static))?;
+            if filled {
+                valid(count <= super::ARRAY_LIMIT as u16 && (count > 0 || list == 0))?;
+            } else {
+                valid(count <= 5 && count <= code.outs)?;
+            }
             let mut args = Args {
                 registers: [0; 5],
                 count: count as u8,
@@ -264,13 +293,26 @@ pub fn decode(code: Code<'_>, start: u16) -> Result<Step> {
                     valid(value == 0)?;
                 }
             }
-            Op::Call(kind, index, args)
+            if filled {
+                Op::Filled(index, args)
+            } else {
+                let kind = [
+                    Kind::Virtual,
+                    Kind::Super,
+                    Kind::Direct,
+                    Kind::Static,
+                    Kind::Interface,
+                ][(tag - if range { 0x74 } else { 0x6e }) as usize];
+                valid(count > 0 || kind == Kind::Static)?;
+                Op::Call(kind, index, args)
+            }
         }
         0x7b | 0x7c => Op::Neg {
             to: reg(lo)?,
             from: reg(hi)?,
             complement: tag == 0x7c,
         },
+        0x87 => Op::FloatInt(reg(lo)?, reg(hi)?),
         0x90..=0x9a => {
             let bc = read()?;
             Op::Calc(

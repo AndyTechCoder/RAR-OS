@@ -30,6 +30,7 @@ pub fn choose(
 pub struct Session<'a> {
     bridge: &'a mut dyn Bridge,
     lease: Opening,
+    declared: Rights,
     route: Route,
     open: bool,
     dirty: bool,
@@ -56,6 +57,7 @@ impl<'a> Session<'a> {
         let mut value = Self {
             bridge,
             lease,
+            declared: release.request,
             route,
             open: true,
             dirty: false,
@@ -123,6 +125,21 @@ impl<'a> Session<'a> {
             self.close();
         }
         result
+    }
+    // A user response is only a claim until the trusted broker confirms
+    // the exact invocation and both scopes. Never refresh other rights.
+    pub(crate) fn confirm_location(&mut self, rights: Rights) -> Result<()> {
+        if !self.open
+            || !self.mobile_visible
+            || !self.declared.allows(rights)
+            || !rights.allows(Rights::COARSE)
+            || !Rights::COARSE.with(Rights::PRECISE).allows(rights)
+        {
+            return Err(Error::Denied);
+        }
+        self.bridge.check(self.lease.invocation, rights)?;
+        self.lease.ceiling = self.lease.ceiling.with(rights);
+        Ok(())
     }
     pub fn allowed(&mut self, right: Rights) -> Result<bool> {
         match self.check(right) {

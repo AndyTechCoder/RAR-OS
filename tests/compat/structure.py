@@ -35,6 +35,12 @@ def inspect_apk(work,name):
         assert sha1(dex[32:]).digest()==dex[12:32] and zlib.adler32(dex[12:])==get("<I",dex,8)[0]
         class_count,classes=get("<II",dex,96)
         assert class_count==(2 if name.startswith(("way","post")) else 1)
+        if name=="lookout" or name.startswith("ask"):
+            assert all(label+b"\x00" in dex for label in (
+                b"Lorg/example/lookout/Home;", b"requestPermissions", b"[Ljava/lang/String;", b"[I"))
+            if name != "asknocallback":
+                assert all(label+b"\x00" in dex for label in (
+                    b"checkSelfPermission", b"onRequestPermissionsResult", b"getAccuracy"))
         if name=="pocket2" or name.startswith("send"):
             assert all(label+b"\x00" in dex for label in (
                 b"Lorg/example/card/Home;",b"Landroid/content/Intent;",b"startActivity",
@@ -101,6 +107,7 @@ if __name__=="__main__":
     with tempfile.TemporaryDirectory() as path:
         for sample in ("trail","trail2","trail3","pages","pocket","waypoints","waypoints2","waypoints3","wayinvalid","waysend",
                        "postcard","postcard2","poststring","postxml","postwide","postowner","posttouch","dormant","pocket2",
+                       "lookout", *sorted(p.stem for p in ROOT.glob("ask*.hex")),
                        *sorted(p.stem for p in ROOT.glob("send*.hex") if p.stem!="sends")):
             inspect_apk(Path(path),sample)
 
