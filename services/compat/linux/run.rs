@@ -150,22 +150,33 @@ impl<'a> Process<'a> {
     pub fn invocation(&self) -> u64 {
         self.access.invocation()
     }
+    /// Private output snapshot. The trusted presentation endpoint rechecks
+    /// the active invocation and owner before any external delivery.
     pub fn terminal(&self) -> &Terminal {
         &self.tty
     }
     pub fn drain(&mut self, errors: bool, out: &mut [u8]) -> usize {
         self.tty.drain(errors, out)
     }
+    fn authorized(&mut self) -> Result<()> {
+        if let Err(e) = self.access.check(Rights::VIEW) {
+            self.abort();
+            return Err(e);
+        }
+        Ok(())
+    }
     pub fn input(&mut self, data: &[u8]) -> Result<()> {
         if self.paused || self.closed {
             return Err(Error::Closed);
         }
+        self.authorized()?;
         self.tty.push(data)
     }
     pub fn eof(&mut self) -> Result<()> {
         if self.paused || self.closed {
             return Err(Error::Closed);
         }
+        self.authorized()?;
         self.tty.finish();
         Ok(())
     }
@@ -349,6 +360,7 @@ impl<'a> Process<'a> {
 
     fn dispatch(&mut self, p: usize, op: Operation, args: [u64; 6]) -> Result<()> {
         use Operation::*;
+        self.access.check(Rights::VIEW)?;
         let outcome = match op {
             Pid => Action::Done(i64::from(self.tasks[p].pid)),
             Parent => Action::Done(p as i64),
@@ -466,6 +478,9 @@ impl<'a> Process<'a> {
             if self.closed {
                 break;
             }
+        }
+        if !self.closed {
+            self.access.check(Rights::VIEW)?;
         }
         self.state()
     }

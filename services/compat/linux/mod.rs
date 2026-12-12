@@ -24,11 +24,12 @@ pub use run::{Costs, Limits, Process, Status};
 
 pub struct Program<'a> {
     image: Image<'a>,
+    sidecar: &'a [u8],
     release: Release,
     plan: Plan<Operation>,
 }
 impl<'a> Program<'a> {
-    pub fn admit(elf: &'a [u8], signature: &[u8], publisher: &Publisher<'_>) -> Result<Self> {
+    pub fn admit(elf: &'a [u8], signature: &'a [u8], publisher: &Publisher<'_>) -> Result<Self> {
         let signed = Statement::verify(elf, signature, publisher)?;
         let release = Release {
             issuer: signed.signer(),
@@ -44,6 +45,7 @@ impl<'a> Program<'a> {
         let plan = Plan::compile(&image)?;
         Ok(Self {
             image,
+            sidecar: signature,
             release,
             plan,
         })
@@ -53,6 +55,9 @@ impl<'a> Program<'a> {
     }
     pub fn original(&self) -> &[u8] {
         self.image.original()
+    }
+    pub fn sidecar(&self) -> &[u8] {
+        self.sidecar
     }
     pub fn operations(&self) -> usize {
         self.plan.operations()

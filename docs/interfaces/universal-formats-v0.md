@@ -229,3 +229,44 @@ XRGB8888. Writes modify a private surface. Never expose the native display
 address or any other device. Linux negative errno is distinct from
 interpreter faults and uncertain storage completion. All paths use the
 same grant, output, execution and persistence limits.
+
+### Activity linkage and dispatch
+
+The current execution profile links one concrete public activity extending
+the framework Activity. It may implement View.OnClickListener with a
+public onClick(View) callback. No other user-defined base or interface.
+Require an accessible zero-argument constructor and a protected or public
+onCreate(Bundle). Override only known virtual callbacks. Reject unknown
+overrides, shadowed framework packages, invocation-kind mismatches and
+wrong signatures, including unused or off-path references. Private and
+static helper code is bounded by the same register, call depth and fuel
+rules. Lifecycle overrides must call the corresponding superclass exactly
+once. Require the supported no-argument superclass constructor. Check for
+initialization and proper runtime instance types before field access or
+dispatch. Check method names and descriptors independently of indices.
+
+Interpret the original code units or lower verified calls and immediate
+results to RAR operations. A bounded per-launch object store has stable
+reference identities and reclaims unreachable objects between callbacks.
+Never expose a software address as an object. Keep activities, attached
+children, listener and reference fields live. Null, dangling and wrong
+class references cannot invoke another object. Revoke the whole launch
+on an interpreter fault or interrupted dispatch. Discard late actions and
+input while stopped. Each accepted input publishes a new view epoch.
+
+The profile supports one selected library per ABI. Match its canonical
+archive path, DT_SONAME, requested load and exported method. Use JNI name
+escaping and the long name when overloaded, with no import search. User
+code must call System.loadLibrary successfully before invoking a native
+method. The library receives neither a pointer to the activity nor a
+machine address. There is no second chance under a different ABI.
+
+DEX can describe up to twelve parameters per prototype. The current
+invocation subset is five single-word arguments including a receiver.
+Reject wide values and dedicated narrow instance fields (byte, boolean,
+char and short). Restrict overrides and superclass calls to the linked
+public profile. A system-call number uses the low 32-bit selector on
+both Linux ABIs. The Linux enrollment mask is strictly view, private
+documents and child processes. Preserve the entire detached statement.
+When opening a ZIP, every DEFLATE entry draws from the same 16384-block
+allowance. Bound total input, output and blocks independently.

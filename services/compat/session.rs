@@ -86,6 +86,9 @@ impl<'a> Session<'a> {
             self.lease.ceiling = Rights::NONE;
         }
     }
+    pub fn active(&self) -> bool {
+        self.open
+    }
     pub fn check(&mut self, requested: Rights) -> Result<()> {
         if !self.open {
             return Err(Error::Closed);
@@ -102,7 +105,7 @@ impl<'a> Session<'a> {
     pub fn allowed(&mut self, right: Rights) -> Result<bool> {
         match self.check(right) {
             Ok(()) => Ok(true),
-            Err(Error::Denied) => Ok(false),
+            Err(Error::Denied) if self.open => Ok(false),
             Err(e) => Err(e),
         }
     }

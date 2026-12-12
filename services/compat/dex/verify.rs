@@ -179,6 +179,7 @@ impl State {
                 m.is_static() == !has_receiver
                     && (m.direct() == matches!(kind, Kind::Direct | Kind::Static)),
             )?;
+            check(kind != Kind::Interface)?;
             if m.access & 2 != 0 {
                 check(caller.owner == m.owner)?;
             }

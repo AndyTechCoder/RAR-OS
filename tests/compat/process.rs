@@ -475,3 +475,73 @@ fn consumer_backpressure_does_not_duplicate_output_or_charge_waits() {
         }
     }
 }
+
+#[test]
+fn loss_of_view_or_denied_commit_stops_the_current_dispatch() {
+    let grants = Cell::new(Rights::ALL);
+    let mut mem = vec![0; MAX];
+    for cpu in CPUS {
+        let sample = data!("journal", cpu);
+        let program = check(cpu, &sample);
+        for pref in PREFS {
+            for denied_view in [true, false] {
+                let mut host = Host::new(&grants);
+                if denied_view {
+                    host.deny_after = Some(4);
+                } else {
+                    host.fault = Some(Err(Error::Denied));
+                }
+                let mut p = program
+                    .start(pref, &mut host, &mut mem, None, Limits::MAX)
+                    .unwrap();
+                p.input(b"never publish this\n").unwrap();
+                assert_eq!(p.pump(1000), Err(Error::Denied));
+                assert!(p.terminal().stdout().is_empty() && p.terminal().screen().is_none());
+                assert_eq!(p.input(b"more"), Err(Error::Closed));
+                assert_eq!(p.pump(10), Err(Error::Closed));
+                drop(p);
+                assert_eq!(host.closed, [1]);
+                assert_eq!(host.writes.len(), usize::from(!denied_view));
+                assert!(host.files.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn creation_is_durable_even_after_a_read_only_handle_closes() {
+    use super::cpu::lower::Site;
+    let grants = Cell::new(Rights::ALL);
+    let mut mem = vec![0; MAX];
+    for cpu in CPUS {
+        let sample = data!("readonly", cpu);
+        let program = check(cpu, &sample);
+        assert_eq!(program.sidecar(), sample.1);
+        let dev = if cpu == Cpu::X64 { 16 } else { 29 };
+        assert_eq!(
+            Operation::resolve(cpu, 0x100000000 + dev),
+            Operation::Device
+        );
+        for pref in PREFS {
+            let mut host = Host::new(&grants);
+            for _ in 0..2 {
+                let mut p = program
+                    .start(pref, &mut host, &mut mem, None, Limits::MAX)
+                    .unwrap();
+                assert_eq!(run(&mut p, 77), Ok(INPUT));
+                p.abort();
+                drop(p);
+                assert_eq!(host.files.open(0).unwrap().name(), "empty.txt");
+                assert_eq!(host.files.open(0).unwrap().data(), b"");
+                assert_eq!(host.writes, [(1, 1)]);
+            }
+        }
+    }
+    let (input, _) = data!("journal", Cpu::X64);
+    let signed = bytes(include_str!("badrights.hex"));
+    let der = bytes(include_str!("leaf.hex"));
+    assert_eq!(
+        Program::admit(&input, &signed, &publisher(&der)).err(),
+        Some(Error::Policy)
+    );
+}

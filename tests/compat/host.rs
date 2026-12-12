@@ -14,6 +14,7 @@ pub struct Host<'a> {
     pub locations: usize,
     pub fault: Option<Result<u64>>,
     pub offline: bool,
+    pub deny_after: Option<usize>,
 }
 impl<'a> Host<'a> {
     pub fn new(ceiling: &'a Cell<Rights>) -> Self {
@@ -29,6 +30,7 @@ impl<'a> Host<'a> {
             notices: vec![],
             fault: None,
             offline: false,
+            deny_after: None,
         }
     }
 }
@@ -54,6 +56,14 @@ impl Bridge for Host<'_> {
         self.closed.push(id);
     }
     fn check(&mut self, id: u64, ask: Rights) -> Result<()> {
+        if ask == Rights::VIEW {
+            if let Some(n) = &mut self.deny_after {
+                if *n == 0 {
+                    return Err(Error::Denied);
+                }
+                *n -= 1;
+            }
+        }
         if id != self.invocation || self.closed.contains(&id) {
             return Err(Error::Stale);
         }

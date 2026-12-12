@@ -421,6 +421,16 @@ def inspect(cpu):
     return p.finish()
 
 
+def readonly(cpu):
+    p=Program(cpu)
+    p.call("openat",-100,p.constant(b"empty.txt\0"),0x40,0o400)
+    p.check(3)
+    p.call("close",3)
+    p.check(0)
+    p.call("read",0,BSS,1)
+    return p.finish()
+
+
 def limit(cpu,action):
     p=Program(cpu)
     if action=="spin":
@@ -457,9 +467,12 @@ def vectors(key):
         for base,version,rights,data in [
             ("journal",1,3,journal(cpu)), ("journal",2,3,journal(cpu,2)),
             ("family",1,67,family(cpu)), ("coast",1,1,coast(cpu)),
+            ("readonly",1,3,readonly(cpu)),
             ("inspect",1,3,inspect(cpu)), ("spin",1,1,limit(cpu,"spin")),
             ("fault",1,1,limit(cpu,"fault")), ("stop",1,65,limit(cpu,"stop")),
         ]:
             name=base+(str(version) if version>1 else "")+suffix
             yield name,data
             yield name+"_sig",statement(key,data,"org.example."+base,version,rights)
+
+    yield "badrights",statement(key,journal(62),"org.example.journal",1,7)

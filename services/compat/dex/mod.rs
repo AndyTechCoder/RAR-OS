@@ -277,17 +277,27 @@ impl Method<'_> {
     pub fn public(self) -> bool {
         self.access & 1 != 0
     }
+    pub fn private(self) -> bool {
+        self.access & 2 != 0
+    }
     pub fn protected(self) -> bool {
         self.access & 4 != 0
     }
 }
 #[derive(Clone, Copy, Default)]
 pub struct Class {
+    flags: u32,
     pub kind: u16,
     pub parent: u16,
     interfaces: List,
 }
 impl Class {
+    pub fn public(&self) -> bool {
+        self.flags & 1 != 0
+    }
+    pub fn final_class(&self) -> bool {
+        self.flags & 16 != 0
+    }
     pub fn interfaces(&self) -> &[u16] {
         self.interfaces.slice()
     }
@@ -333,6 +343,9 @@ impl<'a> File<'a> {
     }
     pub fn total_units(&self) -> usize {
         self.total
+    }
+    pub fn type_count(&self) -> usize {
+        self.section[2].count
     }
     pub fn fields(&self) -> &[Field] {
         &self.fields[..self.section[4].count]
@@ -505,6 +518,9 @@ impl<'a> File<'a> {
                 let word = self.ascii(name)?;
                 if kind == 4 {
                     require(self.ty(ty)? != "V" && symbol_name(word))?;
+                    if matches!(self.ty(ty)?, "B" | "C" | "S" | "Z" | "J" | "D") {
+                        return Err(Error::Unsupported);
+                    }
                     self.fields[i] = Field {
                         owner,
                         name,
@@ -601,7 +617,11 @@ impl<'a> File<'a> {
                 return Err(Error::Unsupported);
             }
             require(index(self.source, at + 24)? == self.section[9].end - data.len())?;
+            require(!self.classes[..i].iter().any(|c| {
+                c.kind == parent && c.final_class() || interfaces.slice().contains(&c.kind)
+            }))?;
             self.classes[i] = Class {
+                flags,
                 kind,
                 parent,
                 interfaces,

@@ -30,7 +30,7 @@ pub enum Operation {
 impl Site for Operation {
     fn resolve(cpu: Cpu, number: u64) -> Self {
         use Operation::*;
-        match (cpu, number) {
+        match (cpu, number as u32) {
             (Cpu::X64, 0) | (Cpu::Arm64, 63) => Read,
             (Cpu::X64, 1) | (Cpu::Arm64, 64) => Write,
             (Cpu::X64, 2) => Open,

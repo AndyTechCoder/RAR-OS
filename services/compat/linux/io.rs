@@ -47,11 +47,7 @@ impl From<i64> for Fault {
 }
 impl From<Error> for Fault {
     fn from(v: Error) -> Self {
-        if v == Error::Denied {
-            Self::Errno(EACCES)
-        } else {
-            Self::Fatal(v)
-        }
+        Self::Fatal(v)
     }
 }
 
@@ -353,7 +349,7 @@ impl Descriptors {
             }
             Close => {
                 self.close(p, slot);
-                if h.file() && h.write {
+                if h.file() {
                     session.flush()?;
                 }
                 0
@@ -539,6 +535,7 @@ impl Descriptors {
         match self.one(p, cpu, op, args, mem, session, tty) {
             Ok(a) => Ok(a),
             Err(Fault::Errno(n)) => Ok(Action::Done(n)),
+            Err(Fault::Fatal(Error::Denied)) if session.active() => Ok(Action::Done(EACCES)),
             Err(Fault::Fatal(e)) => Err(e),
         }
     }

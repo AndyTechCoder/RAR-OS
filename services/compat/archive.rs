@@ -91,12 +91,12 @@ impl Entry<'_> {
         method: 0,
         crc: 0,
     };
-    fn unpack<'b>(&self, scratch: &'b mut [u8]) -> Result<&'b [u8]> {
+    fn unpack<'b>(&self, scratch: &'b mut [u8], remaining: &mut usize) -> Result<&'b [u8]> {
         let out = scratch.get_mut(..self.size).ok_or(Error::Budget)?;
         if self.method == 0 {
             out.copy_from_slice(self.packed);
         } else {
-            inflate::decode(self.packed, out)?;
+            inflate::decode_bounded(self.packed, out, remaining)?;
         }
         if inflate::crc(out) != self.crc {
             return Err(Error::Integrity);
@@ -177,6 +177,7 @@ impl<'a> Archive<'a> {
         let mut dir = Reader(directory);
         let mut locals = Reader(prefix);
         let mut aggregate = 0;
+        let mut remaining = inflate::MAX_BLOCKS;
         for pos in 0..count {
             let row = dir.take(46)?;
             require(row[..4] == *b"PK\x01\x02" && u16le(row, 6)? <= 20 && row[30..36] == [0; 6])?;
@@ -214,7 +215,7 @@ impl<'a> Archive<'a> {
                 method,
                 crc: u32le(row, 16)?,
             };
-            entry.unpack(scratch)?;
+            entry.unpack(scratch, &mut remaining)?;
             entries[pos] = entry;
         }
         dir.done()?;
@@ -231,7 +232,7 @@ impl<'a> Archive<'a> {
             .iter()
             .find(|e| e.path == path)
             .ok_or(Error::Unsupported)?;
-        entry.unpack(scratch)
+        entry.unpack(scratch, &mut { inflate::MAX_BLOCKS })
     }
     pub fn size(&self, path: &str) -> Result<usize> {
         self.entries[..self.count]
@@ -267,6 +268,13 @@ impl<'a> Statement<'a> {
         }
         let version = u32le(record, 12)?;
         let requested = Rights::parse(u16le(record, 10)?)?;
+        if !Rights::VIEW
+            .with(Rights::DOCUMENT)
+            .with(Rights::PROCESS)
+            .allows(requested)
+        {
+            return Err(Error::Policy);
+        }
         let cpu = Cpu::parse(u16le(record, 8)?)?;
         require(
             version > 0 && u16le(input, 18)? == cpu.machine() && requested.allows(Rights::VIEW),

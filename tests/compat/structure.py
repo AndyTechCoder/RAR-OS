@@ -74,7 +74,7 @@ if __name__=="__main__":
 
 
 def inspect_executables(work):
-    for label in ("journal","journal2","family","coast","inspect","spin","fault","stop"):
+    for label in ("journal","journal2","family","coast","readonly","inspect","spin","fault","stop"):
         for suffix,machine in [("x",62),("a",183)]:
             name=label+suffix
             raw=item(name)
@@ -108,7 +108,7 @@ def inspect_executables(work):
                         cursor+=8
                     assert len(surface)==40960
                     print(name,sample,sha256(surface).hexdigest())
-    print("16 standalone executables verified")
+    print("18 standalone executables verified")
 
 
 if __name__=="__main__":

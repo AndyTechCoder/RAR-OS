@@ -174,11 +174,17 @@ fn compressed(
     }
 }
 
+pub const MAX_BLOCKS: usize = 16384;
 pub fn decode(src: &[u8], out: &mut [u8]) -> Result<()> {
+    decode_bounded(src, out, &mut { MAX_BLOCKS })
+}
+pub(super) fn decode_bounded(src: &[u8], out: &mut [u8], available: &mut usize) -> Result<()> {
     limit(src.len() <= 4194304 && out.len() <= 4194304)?;
     let mut bits = Bits { src, pos: 0 };
     let mut at = 0;
-    for _ in 0..16384 {
+    let mut fixed_tree = None;
+    while *available != 0 {
+        *available -= 1;
         let last = bits.read(1)? != 0;
         match bits.read(2)? {
             0 => {
@@ -193,12 +199,15 @@ pub fn decode(src: &[u8], out: &mut [u8]) -> Result<()> {
                 bits.pos += n * 8;
                 at += n;
             }
-            kind @ 1..=2 => {
-                let (lit, dist) = if kind == 1 {
-                    fixed()?
-                } else {
-                    dynamic(&mut bits)?
-                };
+            1 => {
+                if fixed_tree.is_none() {
+                    fixed_tree = Some(fixed()?);
+                }
+                let (lit, dist) = fixed_tree.as_ref().ok_or(Error::State)?;
+                compressed(&mut bits, lit, dist, out, &mut at)?;
+            }
+            2 => {
+                let (lit, dist) = dynamic(&mut bits)?;
                 compressed(&mut bits, &lit, &dist, out, &mut at)?;
             }
             _ => return Err(Error::Format),

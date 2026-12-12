@@ -57,3 +57,17 @@ fn reserved_and_length_mismatch() {
     assert!(decode(&[0, 0, 0, 255, 255].repeat(16385), &mut []).is_err());
     decode(&[3, 0], &mut []).unwrap();
 }
+
+#[test]
+fn empty_blocks_share_one_budget_across_entries() {
+    use super::{Error, inflate::decode_bounded};
+    let mut remaining = 3;
+    let pair = [0, 0, 0, 255, 255, 1, 0, 0, 255, 255];
+    assert_eq!(decode_bounded(&pair, &mut [], &mut remaining), Ok(()));
+    assert_eq!(remaining, 1);
+    assert_eq!(
+        decode_bounded(&pair, &mut [], &mut remaining),
+        Err(Error::Budget)
+    );
+    assert_eq!(remaining, 0);
+}
