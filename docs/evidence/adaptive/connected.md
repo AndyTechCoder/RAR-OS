@@ -70,3 +70,16 @@ reordering and duplication. Wrong PSK, modified and replayed TLS records
 with correct lower checksums, revoked sign-in, failed acceptance, lost
 receipt, cancellation, timeout and ingress-budget exhaustion all failed
 closed. The tests do not supply a virtual device or a physical network.
+
+Static review of 821368e identified that an application transfer could be
+polled against a second authorized link and that early retirement could
+skip the TCP quiet interval. It also found that losing the location provider
+forgot the sample watermark. The revised 70-case suite binds each operation
+to one broker-minted identifier, claims the receiver once and only spends
+sign-in consent after checking the matching live link. A second valid link
+cannot adopt cancelled work. The test loses the final ACK and requires a
+FIN retransmission and the whole 200-tick quiet interval before completion.
+Provider outages preserve the latest measurement time. Each app-facing
+broker view now consumes itself in one synchronous dispatch. The wire caps
+match the documented lab limits. Eleven common scheduler and authority
+tests passed, including failure on either participant's death.

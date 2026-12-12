@@ -43,7 +43,7 @@ impl Profile{
 pub struct Allowance{pub frames:u32,pub bytes:u32}
 impl Allowance{
     pub const LAB:Self=Self{frames:2048,bytes:2*1024*1024};
-    fn valid(self)->bool{self.frames>0&&self.frames<=4096&&(60..=4*1024*1024).contains(&self.bytes)}
+    fn valid(self)->bool{self.frames>0&&self.frames<=Self::LAB.frames&&(60..=Self::LAB.bytes).contains(&self.bytes)}
     fn charge(&mut self,n:usize)->Result<()>{
         if self.frames==0||n>self.bytes as usize{return Err(Error::Budget);}
         self.frames-=1;
@@ -61,7 +61,7 @@ pub struct Stats{
 /// Wire grants are issued and validated by the broker. The service is the
 /// only owner of the queued bytes, TLS state and device interface.
 pub struct Link{
-    profile:Profile,role:Role,permit:Transfer,local:Endpoint,peer:Endpoint,
+    profile:Profile,role:Role,reserved:bool,permit:Transfer,local:Endpoint,peer:Endpoint,
     tx:Allowance,rx:Allowance,stats:Stats,
     deadline:u64,stage:Stage,fail:Option<Error>,
     client:dhcp::Client,authority:dhcp::Authority,expires:u64,dns_expiry:u64,
@@ -99,18 +99,33 @@ impl Link{
         let authority=dhcp::Authority::new(profile.pool).map_err(|_|Error::Invalid)?;
         let mut dns_port=49152|(wire::word(&random,8)&0x3fff);
         if dns_port==profile.client_port{dns_port^=1;}
-        Ok(Self{profile,role,permit,local,peer,tx,rx,deadline,stats:Stats::default(),
+        Ok(Self{profile,role,reserved:false,permit,local,peer,tx,rx,deadline,stats:Stats::default(),
             stage:Stage::Address,fail:None,client,authority,expires:deadline,dns_expiry:deadline,
             due:now,tries:0,echo:random[10..22].try_into().unwrap(),query:wire::word(&random,22),
             dns_port,id:wire::word(&random,24),reply:[0;wire::MAX_FRAME],queued:0,tcp,stream:Some(stream)})
     }
-    pub(super) fn bind(&mut self,actor:super::broker::Actor,ticket:mobile::Ticket,
-                       service:mobile::Service,hash:Hash)->Result<()>{
-        if self.role!=Role::Client{return Err(Error::Invalid);}
-        self.permit.bind(actor,ticket,service,hash).map_err(Error::Policy)
+    pub(super) fn operation(&self)->Hash{self.permit.operation()}
+    pub(super) fn request(&mut self,broker:&mut Broker,now:u64,actor:super::broker::Actor,
+                          ticket:mobile::Ticket,service:mobile::Service)->Result<[u8;super::identity::REQUEST]>{
+        if self.reserved||self.role!=Role::Client||self.permit.owner()!=actor||self.permit.service()!=service{
+            return Err(Error::Policy(mobile::Error::Denied));
+        }
+        self.authorize(broker,now)?;
+        let challenge=broker.request(now,actor,ticket,service).map_err(Error::Policy)?;
+        self.permit.bind(ticket,keys::digest(&[&challenge]));
+        self.reserved=true;
+        Ok(challenge)
+    }
+    pub(super) fn reserve(&mut self,broker:&mut Broker,now:u64,service:mobile::Service)->Result<Hash>{
+        if self.reserved||self.role!=Role::Service||self.permit.service()!=service{
+            return Err(Error::Policy(mobile::Error::Denied));
+        }
+        self.authorize(broker,now)?;
+        self.reserved=true;
+        Ok(self.operation())
     }
     pub(super) fn serves(&self,service:mobile::Service)->bool{
-        self.role==Role::Service&&self.permit.service()==service
+        self.role==Role::Service&&self.reserved&&self.permit.service()==service
     }
     pub fn stage(&self)->Stage{if self.fail.is_some(){Stage::Failed}else{self.stage}}
     pub fn counters(&self)->Stats{

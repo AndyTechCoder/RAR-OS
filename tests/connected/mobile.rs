@@ -57,6 +57,9 @@ fn locations_are_opt_in_fresh_foreground_and_scope_specific(){
     assert_eq!(b.view(1,a).unwrap().position(rough,false),Err(Error::Offline));
     assert_eq!(b.set_fix(1,Some(SAMPLE)),Err(Error::Invalid));
     b.set_fix(8,Some(SAMPLE)).unwrap();
+    b.set_fix(8,None).unwrap();
+    assert_eq!(b.set_fix(8,Some(Position{measured:6,..SAMPLE})),Err(Error::Invalid));
+    b.set_fix(8,Some(SAMPLE)).unwrap();
     assert_eq!(b.set_fix(8,Some(Position{lat_e7:900_000_001,..SAMPLE})),Err(Error::Invalid));
     assert_eq!(b.view(9,a).unwrap().position(rough,true),Err(Error::Denied));
     let fix=b.view(9,a).unwrap().position(rough,false).unwrap();

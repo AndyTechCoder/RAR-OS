@@ -17,7 +17,7 @@ fn unexpected(link:&mut Link,broker:&mut Broker,now:u64)->Result<()>{
 pub struct Send<'a>{
     header:[u8;HEADER],data:&'a[u8],sent:usize,rotated:bool,
     reply:[u8;RECEIPT],received:usize,verified:bool,failed:bool,
-    actor:Actor,access:Ticket,service:Service,
+    operation:Hash,actor:Actor,access:Ticket,service:Service,
 }
 impl Drop for Send<'_>{
     fn drop(&mut self){keys::clear(&mut self.header);keys::clear(&mut self.reply);}
@@ -25,8 +25,7 @@ impl Drop for Send<'_>{
 impl<'a> Send<'a>{
     pub fn new(link:&mut Link,broker:&mut Broker,now:u64,actor:Actor,access:Ticket,service:Service,data:&'a[u8])->Result<Self>{
         if data.is_empty()||data.len()>MAX_BYTES{return Err(Error::Invalid);}
-        let mut challenge=broker.request(now,actor,access,service).map_err(Error::Policy)?;
-        link.bind(actor,access,service,keys::digest(&[&challenge]))?;
+        let mut challenge=link.request(broker,now,actor,access,service)?;
         let mut header=[0;HEADER];
         header[..8].copy_from_slice(b"RARDROP0");
         put32(&mut header,8,data.len()as u32);
@@ -35,7 +34,7 @@ impl<'a> Send<'a>{
         header[60..].copy_from_slice(&challenge);
         keys::clear(&mut challenge);
         Ok(Self{header,data,sent:0,rotated:false,reply:[0;RECEIPT],received:0,verified:false,failed:false,
-            actor,access,service})
+            operation:link.operation(),actor,access,service})
     }
     pub fn uncertain(&self)->bool{self.sent!=0&&!self.verified}
     pub fn reference(&self)->Option<[u8;16]>{
@@ -74,6 +73,7 @@ impl<'a> Send<'a>{
         Ok(self.verified)
     }
     pub fn poll(&mut self,link:&mut Link,b:&mut Broker,now:u64)->Result<bool>{
+        if !keys::equal(&self.operation,&link.operation()){return Err(Error::Policy(super::mobile::Error::Denied));}
         if self.failed{return Err(Error::Cancelled);}
         let result=self.drive(link,b,now);
         if result.is_err(){self.failed=true;link.cancel();}
@@ -82,6 +82,7 @@ impl<'a> Send<'a>{
 }
 
 pub struct Receive{
+    operation:Hash,
     header:[u8;HEADER],data:[u8;MAX_BYTES],used:usize,length:usize,
     reply:[u8;RECEIPT],sent:usize,reference:[u8;16],accepted:bool,failed:bool,
 }
@@ -93,9 +94,10 @@ impl Drop for Receive{
     }
 }
 impl Receive{
-    pub fn new(reference:[u8;16])->Result<Self>{
+    pub fn new(link:&mut Link,broker:&mut Broker,now:u64,service:Service,reference:[u8;16])->Result<Self>{
         if reference==[0;16]{return Err(Error::Invalid);}
-        Ok(Self{header:[0;HEADER],data:[0;MAX_BYTES],used:0,length:0,reply:[0;RECEIPT],
+        let operation=link.reserve(broker,now,service)?;
+        Ok(Self{operation,header:[0;HEADER],data:[0;MAX_BYTES],used:0,length:0,reply:[0;RECEIPT],
             sent:0,reference,accepted:false,failed:false})
     }
     pub fn accepted(&self)->bool{self.accepted}
@@ -148,6 +150,7 @@ impl Receive{
     }
     pub fn poll(&mut self,link:&mut Link,b:&mut Broker,now:u64,issuer:&mut Provider,
                 accept:impl FnOnce(&[u8])->Result<()>)->Result<bool>{
+        if !keys::equal(&self.operation,&link.operation()){return Err(Error::Policy(super::mobile::Error::Denied));}
         if self.failed{return Err(Error::Cancelled);}
         let result=self.drive(link,b,now,issuer,accept);
         if result.is_err(){self.failed=true;link.cancel();keys::clear(&mut self.data);}

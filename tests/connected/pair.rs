@@ -29,14 +29,15 @@ fn pair()->[Device;2]{
 }
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-enum Fault{None,Disorder,WrongKey,LostAck,Revoke,Tamper,Replay,Consumer}
+enum Fault{None,Disorder,WrongKey,LostAck,FinalAck,Revoke,Tamper,Replay,Consumer}
 fn trial(fault:Fault,size:usize)->Result<(),Error>{
     let mut peers=pair();
     if fault==Fault::WrongKey{peers[1]=device(Role::Service,47,Allowance::LAB);}
     let bytes:Vec<_>=(0..size).map(|i|(i.wrapping_mul(47)^(i>>2))as u8).collect();
     let Device{b,a,t,l}=&mut peers[0];
     let mut upload=Send::new(l,b,0,*a,*t,SERVICE,&bytes)?;
-    let mut download=Receive::new([91;16])?;
+    let server=&mut peers[1];
+    let mut download=Receive::new(&mut server.l,&mut server.b,0,SERVICE,[91;16])?;
     let mut service=Provider::new(SERVICE,[73;32]).unwrap();
     let mut received=Vec::new();
     let mut calls=0;
@@ -46,6 +47,7 @@ fn trial(fault:Fault,size:usize)->Result<(),Error>{
     let mut done=[false;2];
     let mut previous:Option<Vec<u8>>=None;
     let mut end=0;
+    let mut dropped_ack=None;
     for now in 0..=6001{
         let mut i=0;
         while i<queue.len(){
@@ -83,6 +85,10 @@ fn trial(fault:Fault,size:usize)->Result<(),Error>{
                 let Some(n)=d.l.emit(&mut d.b,now,&mut out)? else{break;};
                 let mut due=now+1;
                 if let Some(tcp)=Datagram::parse(&out[..n]).ok().and_then(|ip|Segment::parse(ip).ok()){
+                    if fault==Fault::FinalAck&&dropped_ack.is_none()&&tcp.flags==super::tcp::ACK&&
+                       tcp.payload.is_empty()&&d.l.remote_closed()&&tcp.window==0{
+                        dropped_ack=Some(now);continue;
+                    }
                     if fault==Fault::LostAck&&src==1&&download.accepted()&&!tcp.payload.is_empty(){
                         assert_eq!(calls,1);
                         assert!(upload.uncertain());
@@ -122,6 +128,7 @@ fn trial(fault:Fault,size:usize)->Result<(),Error>{
         }
     }
     assert!(end>0&&logged,"stalled {fault:?}");
+    if fault==Fault::FinalAck{assert!(end>=dropped_ack.unwrap()+300);}
     assert_eq!(upload.reference(),Some([91;16]));
     assert_eq!(calls,1);
     assert!(download.accepted()&&received==bytes);
@@ -143,6 +150,7 @@ fn trial(fault:Fault,size:usize)->Result<(),Error>{
 fn application_receipt_rotation_window_seams_and_disorder(){
     for size in [1,512,1024,4095,4096,8192,16384]{trial(Fault::None,size).unwrap();}
     trial(Fault::Disorder,12288).unwrap();
+    trial(Fault::FinalAck,4097).unwrap();
 }
 #[test]
 fn no_retry_on_authentication_or_policy_failure(){
@@ -167,4 +175,29 @@ fn dropped_packets_charge_before_decode_and_cancellation_is_final(){
     assert_eq!(d.l.emit(&mut d.b,1,&mut[0;1514]),Err(Error::Cancelled));
     let mut d=device(Role::Client,48,Allowance::LAB);
     assert_eq!(d.l.receive(&mut d.b,6000,&[0;60]),Err(Error::Timeout));
+}
+
+#[test]
+fn operation_never_moves_to_a_second_valid_link(){
+    let config=Profile::new(POOL,Zone::new("_rar._tcp.lab.test","peer.lab.test",POOL.server.ip,9443).unwrap(),51012).unwrap();
+    let Device{mut b,a,t,mut l}=device(Role::Client,48,Allowance::LAB);
+    let access=b.consent(0,a,Scope::Paired,7000,2).unwrap();
+    let mut make=|seed| {
+        let permit=b.transfer(0,a,access,SERVICE,config.endpoints(Role::Client).1).unwrap();
+        Link::new(&mut b,permit,config,Role::Client,0,[48;32],[seed;32],Allowance::LAB,Allowance::LAB).unwrap()
+    };
+    let mut one=make(33);
+    let mut two=make(34);
+    // The superseded link cannot consume sign-in consent or create an orphan.
+    assert!(Send::new(&mut l,&mut b,0,a,t,SERVICE,b"x").is_err());
+    let mut send=Send::new(&mut one,&mut b,0,a,t,SERVICE,b"draft").unwrap();
+    assert_eq!(send.poll(&mut two,&mut b,1),Err(Error::Policy(mobile::Error::Denied)));
+    assert_eq!(send.poll(&mut one,&mut b,1),Ok(false));
+    one.cancel();
+    assert_eq!(send.poll(&mut two,&mut b,2),Err(Error::Policy(mobile::Error::Denied)));
+    let mut s=device(Role::Service,48,Allowance::LAB);
+    let mut get=Receive::new(&mut s.l,&mut s.b,0,SERVICE,[2;16]).unwrap();
+    assert!(Receive::new(&mut s.l,&mut s.b,0,SERVICE,[3;16]).is_err());
+    let mut issuer=Provider::new(SERVICE,[73;32]).unwrap();
+    assert_eq!(get.poll(&mut two,&mut b,3,&mut issuer,|_|panic!()),Err(Error::Policy(mobile::Error::Denied)));
 }

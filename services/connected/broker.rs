@@ -74,7 +74,7 @@ pub struct Broker{
     key:Hash,serial:u64,now:u64,disabled:bool,
     accounts:[Option<[u8;16]>;4],active:Option<usize>,session:u64,focus_epoch:u64,
     apps:[Option<Process>;APPS],foreground:Option<Actor>,notices:[Option<Envelope>;NOTICES],
-    position:Option<Position>,provider:Option<Provider>,endpoint:Option<Endpoint>,
+    position:Option<Position>,last_fix:Option<u64>,provider:Option<Provider>,endpoint:Option<Endpoint>,
 }
 
 impl Drop for Broker{
@@ -89,7 +89,7 @@ impl Broker{
     pub fn new(key:Hash,now:u64)->Result<Self>{
         if keys::equal(&key,&[0;32]){return Err(Error::Invalid);}
         Ok(Self{key,serial:0,now,disabled:false,accounts:[None;4],active:None,session:0,focus_epoch:0,
-            apps:[None;APPS],foreground:None,notices:[None;NOTICES],position:None,
+            apps:[None;APPS],foreground:None,notices:[None;NOTICES],position:None,last_fix:None,
             provider:None,endpoint:None})
     }
     fn clear_session(&mut self){
@@ -210,9 +210,10 @@ impl Broker{
             if !(-900_000_000..=900_000_000).contains(&f.lat_e7)||
                !(-1_800_000_000..=1_800_000_000).contains(&f.lon_e7)||
                !(1..=1_000_000).contains(&f.accuracy_m)||f.measured>now||
-               now-f.measured>=FIX_WINDOW||self.position.is_some_and(|p|p.measured>f.measured){
+               now-f.measured>=FIX_WINDOW||self.last_fix.is_some_and(|tick|tick>f.measured){
                 return Err(Error::Invalid);
             }
+            self.last_fix=Some(f.measured);
         }
         self.position=provider;
         Ok(())
@@ -346,21 +347,21 @@ impl Broker{
         self.provider(service)?;
         if self.endpoint!=Some(dest){return Err(Error::Denied);}
         let grant=self.use_once(actor,Scope::Paired,ticket,true)?;
-        Ok(Transfer{actor,ticket,service,dest,expires:grant.expires,live:true,focus_epoch:self.focus_epoch,binding:None})
+        let n=self.next()?;
+        let operation=keys::hmac(&self.key,&[b"RAR link operation v0",&ticket.0,&n.to_be_bytes()]);
+        Ok(Transfer{operation,actor,ticket,service,dest,expires:grant.expires,live:true,focus_epoch:self.focus_epoch,binding:None})
     }
 }
 
 /// A single authorized operation. The transport must revalidate before
 /// releasing every queued frame or result. No ability to duplicate a grant.
 pub struct Transfer{
-    actor:Actor,ticket:Ticket,service:Service,dest:Endpoint,expires:u64,live:bool,focus_epoch:u64,binding:Option<(Ticket,Hash)>,
+    operation:Hash,actor:Actor,ticket:Ticket,service:Service,dest:Endpoint,expires:u64,live:bool,focus_epoch:u64,binding:Option<(Ticket,Hash)>,
 }
 impl Transfer{
-    pub(super) fn bind(&mut self,actor:Actor,ticket:Ticket,service:Service,hash:Hash)->Result<()>{
-        if self.actor!=actor||self.service!=service||self.binding.is_some(){return Err(Error::Denied);}
-        self.binding=Some((ticket,hash));
-        Ok(())
-    }
+    pub(super) fn operation(&self)->Hash{self.operation}
+    pub(super) fn owner(&self)->Actor{self.actor}
+    pub(super) fn bind(&mut self,ticket:Ticket,hash:Hash){self.binding=Some((ticket,hash));}
     pub fn endpoint(&self)->Endpoint{self.dest}
     pub fn service(&self)->Service{self.service}
     pub fn deadline(&self)->u64{self.expires}
@@ -385,10 +386,11 @@ impl Transfer{
     pub fn finish(mut self,broker:&mut Broker,now:u64)->Result<()>{self.validate(broker,now)}
 }
 
+/// One synchronous, trusted SDK dispatch. Consume before returning to guest code.
 pub struct View<'a>{broker:&'a mut Broker,actor:Actor}
 impl Mobile for View<'_>{
-    fn notify(&mut self,ticket:Ticket,n:Notice<'_>)->Result<()>{
-        let b=&mut self.broker;
+    fn notify(self,ticket:Ticket,n:Notice<'_>)->Result<()>{
+        let b=self.broker;
         let grant=b.check(self.actor,Scope::Notify,ticket,false)?;
         if n.at<b.now||n.at>=n.until||n.until>grant.expires{return Err(Error::Invalid);}
         let item=Delivered::new(self.actor,n)?;
@@ -403,14 +405,14 @@ impl Mobile for View<'_>{
         b.notices[target]=Some(Envelope{ticket,item,at:n.at,until:n.until});
         Ok(())
     }
-    fn dismiss(&mut self,id:u32)->Result<()>{
+    fn dismiss(self,id:u32)->Result<()>{
         let target=self.broker.notices.iter_mut().find(|e|e.is_some_and(|v|v.item.actor==self.actor&&v.item.id==id))
             .ok_or(Error::Unavailable)?;
         *target=None;
         Ok(())
     }
-    fn position(&mut self,ticket:Ticket,precise:bool)->Result<Position>{
-        let b=&mut self.broker;
+    fn position(self,ticket:Ticket,precise:bool)->Result<Position>{
+        let b=self.broker;
         let scope=if precise{Scope::Precise}else{Scope::Approximate};
         b.check(self.actor,scope,ticket,true)?;
         let mut fix=b.position.ok_or(Error::Offline)?;
@@ -425,8 +427,8 @@ impl Mobile for View<'_>{
         }
         Ok(fix)
     }
-    fn subject(&mut self,ticket:Ticket,service:Service)->Result<Subject>{
-        let b=&mut self.broker;
+    fn subject(self,ticket:Ticket,service:Service)->Result<Subject>{
+        let b=self.broker;
         b.check(self.actor,Scope::SignIn,ticket,true)?;
         b.provider(service)?;
         let login=b.process(self.actor)?.login.ok_or(Error::Unavailable)?;

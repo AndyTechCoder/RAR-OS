@@ -47,8 +47,8 @@ pub struct Notice<'a>{
 /// who called and when. Network requests and consent prompts stay with the
 /// trusted UI and transport. A missing provider reports Offline.
 pub trait Mobile{
-    fn notify(&mut self,access:Ticket,notice:Notice<'_>)->Result<()>;
-    fn dismiss(&mut self,id:u32)->Result<()>;
-    fn position(&mut self,access:Ticket,precise:bool)->Result<Position>;
-    fn subject(&mut self,access:Ticket,service:Service)->Result<Subject>;
+    fn notify(self,access:Ticket,notice:Notice<'_>)->Result<()>;
+    fn dismiss(self,id:u32)->Result<()>;
+    fn position(self,access:Ticket,precise:bool)->Result<Position>;
+    fn subject(self,access:Ticket,service:Service)->Result<Subject>;
 }
