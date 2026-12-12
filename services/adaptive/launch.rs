@@ -299,16 +299,19 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         // Cancel pending consent even on reactivation of the same account.
         // A profile selected here updates its binding synchronously below.
         if self.owner != self.portal.session() {
+            self.sequence = self.sequence.checked_add(1).ok_or(Error::Budget)?;
             self.owner = self.portal.session();
+            self.painted = None;
+            self.native_damage = None;
             if !matches!(self.page, Page::Native | Page::Problem(_)) {
-                self.sequence = self.sequence.checked_add(1).ok_or(Error::Budget)?;
                 if self.portal.discard().is_err() {
                     self.portal.catalog().lock();
                 }
                 self.retire();
-                return Ok(true);
             }
-            self.painted = None;
+            // Native drafts and problem text survive, but the old stamp
+            // cannot accept input. Always request a fresh presentation.
+            return Ok(true);
         }
         if self.active.is_none() {
             return Ok(false);
@@ -398,16 +401,13 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 self.retire();
             }
             (Page::Profiles, Target::Cancel) => self.show(Page::Library),
-            (Page::Access, Target::Cancel) => self.show(Page::Application),
+            (Page::Access, Target::Cancel) => self.return_to_app()?,
             (Page::Access, Target::EndAccess) => {
                 self.portal.discard()?;
                 self.retire();
             }
-            (Page::Sheet(r), Target::Cancel) => self.show(if r.update {
-                Page::Application
-            } else {
-                Page::Library
-            }),
+            (Page::Sheet(r), Target::Cancel) if r.update => self.return_to_app()?,
+            (Page::Sheet(_), Target::Cancel) => self.show(Page::Library),
             (Page::Sheet(mut r), Target::Toggle(right)) => {
                 r.toggle(right)?;
                 self.page = Page::Sheet(r);
@@ -450,19 +450,33 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         }
         Ok(())
     }
+    fn return_to_app(&mut self) -> Result<()> {
+        self.show(Page::Application);
+        self.receive_notice()
+    }
+    fn receive_notice(&mut self) -> Result<()> {
+        // Leave notices with the broker while a trusted decision is
+        // visible. The broker checks owner, lease and expiry on delivery.
+        if self.page == Page::Application
+            && self.portal.phase() == Phase::Foreground
+            && self.notice.is_none()
+            && self.grants.allows(Rights::NOTIFY)
+        {
+            let id = self.portal.command(Action::Finish).invocation;
+            if let Some(n) = self.portal.catalog().notice(id)? {
+                self.notice = Some((Text::new(n.title())?, Text::new(n.body())?));
+            }
+        }
+        Ok(())
+    }
     fn complete(&mut self, result: Delivery) -> Result<()> {
-        self.notice = None;
         self.reveal = true;
         match result {
-            Delivery::Visible => {
-                let id = self.portal.command(Action::Finish).invocation;
-                if self.grants.allows(Rights::NOTIFY)
-                    && let Some(n) = self.portal.catalog().notice(id)?
-                {
-                    self.notice = Some((Text::new(n.title())?, Text::new(n.body())?));
-                }
+            Delivery::Visible => self.receive_notice()?,
+            Delivery::Hidden(_) => {
+                self.keys = None;
+                self.notice = None;
             }
-            Delivery::Hidden(_) => self.keys = None,
             Delivery::Finished => self.retire(),
             Delivery::Refused(e) => {
                 self.retire();
@@ -957,7 +971,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 let style = Style::from(self.workspace.preferences);
                 c.clip(area, |c| keys.draw(c, keyboard::bounds(s), style, primary));
             }
-            if let Some((title, body)) = self.notice() {
+            if self.page == Page::Application
+                && let Some((title, body)) = self.notice()
+            {
                 let w = self.window()?;
                 c.clip(area, |c| message(c, w, title, body));
             }

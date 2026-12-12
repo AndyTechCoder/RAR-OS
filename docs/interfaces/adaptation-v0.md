@@ -305,3 +305,12 @@ Connector key 20 opens App profiles in the optional library or app
 information in the optional window. The native input path has no such
 action. The keyboard can navigate both sheets with Tab, reverse Tab,
 Enter and Escape. Touch and pointer activation use the same bounds.
+
+A change to the broker session also invalidates native or error-page
+input. Keep the shared native draft and current page. Advance the
+sequence and request a fresh paint before accepting the next input.
+A notice belongs to its application surface. Leave it queued with the
+broker during a trusted decision, including through a resize. Check
+delivery again on return. Never layer an app notice over consent or
+access controls. A tap dismissing a notice cannot activate a button
+under it.

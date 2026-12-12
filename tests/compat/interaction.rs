@@ -869,3 +869,112 @@ fn expiry_or_loss_of_one_grant_drops_a_panel_and_an_unsaved_activity() {
         });
     }
 }
+
+#[test]
+fn external_session_change_repaints_shared_native_and_problem_pages() {
+    for slot in [0, 2] {
+        for pending in [false, true] {
+            interact(Cpu::Arm64, move |d| {
+                d.pick(Target::Native(App::Notes));
+                if pending {
+                    d.step(Event::Text(TOUCH, "Keep draft"));
+                } else {
+                    d.client.workspace.save(|_| Ok(())).unwrap();
+                    d.paint();
+                }
+                let input = Event::Text(TOUCH, "x");
+                let epoch = d.client.sequence().into();
+                let old = d.client.workspace.continuity();
+                d.client.portal.catalog().account(slot).unwrap();
+                assert!(d.client.tick(d.clock).unwrap());
+                assert!(!d.client.tick(d.clock).unwrap());
+                assert_eq!(d.client.page(), Page::Native);
+                assert_eq!(d.client.workspace.continuity(), old);
+                d.paint();
+                assert_eq!(d.damage.pixels(), 320 * 480);
+                assert_eq!(
+                    d.client.event(
+                        Frame {
+                            epoch,
+                            event: input
+                        },
+                        d.clock
+                    ),
+                    Err(Error::Stale)
+                );
+                d.step(input);
+                assert!(d.client.workspace.note.text().starts_with(if pending {
+                    "Keep draftx"
+                } else {
+                    "x"
+                }));
+                d.client.problem(Error::Denied);
+                d.paint();
+                let before = d.client.sequence();
+                d.client.portal.catalog().account(slot).unwrap();
+                let input = Event::Touch(160, 100);
+                assert_eq!(
+                    d.client.event(
+                        Frame {
+                            epoch: before.into(),
+                            event: input
+                        },
+                        d.clock
+                    ),
+                    Err(Error::Stale)
+                );
+                assert_eq!(d.client.sequence(), before + 1);
+                assert_eq!(d.client.page(), Page::Problem(Error::Denied));
+                d.paint();
+                d.step(input);
+                assert_eq!(d.client.page(), Page::Library);
+                // The stale tap never reached the worker. A fresh
+                // selection still opens under the new session.
+                assert_eq!(d.client.portal.exchanges(), 0);
+                d.begin(Item::Card, false);
+                d.close();
+            });
+        }
+    }
+}
+
+#[test]
+fn queued_notices_never_paint_over_a_decision_even_after_resize() {
+    use crate::contract::bridge::Bridge;
+    for update in [true, false] {
+        interact(Cpu::Arm64, move |d| {
+            d.pick(Target::Package(Item::Trail));
+            d.pick(Target::Toggle(Rights::NOTIFY));
+            d.pick(Target::Confirm);
+            let window = d.client.window().unwrap();
+            d.tap(if update {
+                window.badge()
+            } else {
+                window.access()
+            });
+            let page = d.client.page();
+            assert!(matches!(page, Page::Sheet(_) | Page::Access));
+            let id = d.client.portal.command(Action::Finish).invocation;
+            d.client
+                .portal
+                .catalog()
+                .notify(id, 71, "Reminder", "Tomorrow")
+                .unwrap();
+            d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+            d.step(Event::Scale(125));
+            assert_eq!(d.client.page(), page);
+            assert!(d.client.notice().is_none());
+            d.pick(Target::Cancel);
+            assert_eq!(d.client.page(), Page::Application);
+            assert_eq!(d.client.notice(), Some(("Reminder", "Tomorrow")));
+            d.step(Event::Change(Device::Undock(EXTERNAL.id, TOUCH)));
+            assert_eq!(d.client.notice(), Some(("Reminder", "Tomorrow")));
+            let calls = d.client.portal.exchanges();
+            d.tap(d.client.window().unwrap().close);
+            assert_eq!(calls, d.client.portal.exchanges());
+            assert!(d.client.notice().is_none());
+            assert_eq!(d.label(2), "0");
+            d.close();
+        });
+    }
+}
