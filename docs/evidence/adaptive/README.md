@@ -150,6 +150,32 @@ changes in the session client count acknowledged commits only and latch an
 initial provisioning failure as an offline, unsaved draft. The amended host
 suites passed 55 workspace and nine scheduler, ELF and device-policy cases.
 
+## Interrupted autosave and read-only recovery
+
+[Audited results](recovery.json) at
+`b0e72a1c6cc6bac8bb37d79f9f68c365c5f80a74` for both source and
+independently reviewed controller. Controller SHA-256
+`09beb30866fa63a2ec34f2446f6328ea9def0fec746ce5cff8b7b437b45dbebb`.
+Use the [recovery profile](../../../tools/rar-lab/adaptive/README.md#interrupted-storage)
+and the offline audit for each board.
+
+Both boards built the same bytes twice per board. On each one the writer
+committed two versions to the real emulated block device. During timed
+autosave of the third version a separately compiled user-mode adapter
+flushed the cleared header and the first data sector, then refused sector
+two. The writer reported uncertainty, blocked a repeated save and accepted
+another in-memory edit. From the last seed exchange to the offline status
+screen took 835 ms on ARM64 and 796 ms on x86-64, including both commits,
+the autosave delay and drawing.
+
+Both fresh guests mounted generation 2 read-only, returned the first
+challenge, showed the previously saved text and rejected changes. Each
+reader left all eight MiB of its disk byte-for-byte unchanged by SHA-256.
+All four frames matched the independent host rendering. Host tests also
+substituted failures at each earlier I/O step to ensure they could never
+count as a successful injection. This validates this specific prefix
+interruption. Physical device behavior and power-loss guarantees remain open.
+
 ## M7 connected services
 
 [Connected protocol, provider and paired-device evidence](connected.md)

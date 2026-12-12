@@ -188,7 +188,8 @@ python3 -I -B tools/rar-lab/adaptive/audit.py \
 ```
 
 Use a trusted tools checkout with the same gesture fixture as the
-controller. For the c7163de controller family, this reconstructs the
+controller. An explicit historical hash also recognizes the c7163de
+gestures. From that controller onward the audit reconstructs the
 canonical source tar from Git blobs, verifies the pinned controller,
 images, tools and Python command inputs, matches the recorded resource
 limits and checks the bounded files. Build measurements must correspond
@@ -209,9 +210,11 @@ and RAR_TEST_REPLAY set to `arm64,aaaaaaaa,bbbbbbbb` or
 values in order. The application CPU is the scenario suffix. Check a
 successful test exit. For each JOB write one ASCII reference.txt in its
 run directory. Its first line is SOURCE, one space and the source ID.
-Append the exact JOB line, all 17 RASTER and two MODEL lines for that
-job with LF endings. Include both DAMAGE lines for revisions with
-incremental composition. These contain the counts of full, partial
+Append the exact JOB line, all 23 RASTER and two MODEL lines for that
+job with LF endings, plus both DAMAGE lines. The prior c7163de controller
+uses 17 RASTER lines. Its sources before incremental composition omit
+DAMAGE. The two DAMAGE lines record the presentation work,
+including the counts of full, partial
 and skipped frames, submitted logical pixels and full repaint pixels.
 The comparison uses the separately rendered host images at every input
 and checks all five totals against the measurements inside each VM.
