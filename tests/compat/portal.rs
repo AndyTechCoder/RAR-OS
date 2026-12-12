@@ -54,7 +54,7 @@ mod tests {
     fn pin() -> Digest {
         bytes(include_str!("pinned.hex")).try_into().unwrap()
     }
-    fn broker() -> Broker {
+    pub(super) fn broker() -> Broker {
         let mut broker = Broker::new([55; 32], 10).unwrap();
         broker.enroll(10, [1; 16]).unwrap();
         broker.enroll(10, [2; 16]).unwrap();
@@ -103,9 +103,9 @@ mod tests {
         }
     }
     #[derive(Default)]
-    struct Memory {
+    pub(super) struct Memory {
         slots: BTreeMap<Digest, Vec<u8>>,
-        stop: Cell<Option<Error>>,
+        pub(super) stop: Cell<Option<Error>>,
     }
     impl Store for Memory {
         fn record(&self, key: &Digest) -> Result<Option<&[u8]>> {
@@ -636,3 +636,15 @@ mod tests {
         }
     }
 }
+
+#[path = "../../apps/compat/agent.rs"]
+pub mod agent;
+#[path = "../../apps/compat/installed.rs"]
+pub mod installed;
+#[path = "../../services/adaptive/library.rs"]
+pub mod library;
+
+#[cfg(test)]
+mod conversations;
+#[path = "../../services/adaptive/portal.rs"]
+pub mod portal;

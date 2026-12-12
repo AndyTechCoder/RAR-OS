@@ -88,3 +88,50 @@ page. Only the last, partly file-backed page may include padding.
 Preflight saved PC, stack and platform-specific frame conditions before
 applying any system call. A rejected frame cannot cause I/O. Timer
 acknowledgement and fault reporting still run before retirement.
+
+## Optional channel v0
+
+One alternating conversation starts after the independent 32-bit
+preemption challenge. A mailbox word is the exact number of meaningful
+bytes, 21 to 65536. Copy aligned words into private memory, clear the
+shared words and check zero tail padding before decoding. No Rust view
+borrows shared storage. The header contains eight bytes RARIPC00, a
+positive u64 turn, the same total length as u32, then an operation byte.
+The shell sends turn one. Increment on every send or receive, including
+refusals. No wrap, skipped turns, extra fields or duplicate responses.
+Integers are little endian. Byte arrays and UTF-8 use a u16 length unless
+fixed by the operation. Canonical booleans are zero or one. Enum numbers
+and field order follow the independent SDK codecs in sdk/compat/protocol.rs.
+There are no pointers or serialized native structs.
+
+- Shell to service. Select an installed index, CPU and preference. On a
+  strictly increasing view epoch, send one event, lifecycle operation,
+  terminal input, owner retirement or resize for the current invocation.
+  Only at the idle boundary may the lab request the isolation probe.
+- Service to shell. Open a release, check authority, publish private state,
+  request a fix, post a notification or close. The corresponding response
+  is one lease, acknowledgement, revision, position or rejection. An
+  invalid reply terminates the conversation. Transport failure on a commit
+  is ambiguous. Discarding the service never authorizes a retry.
+- View messages carry a validated control tree or bounded terminal data
+  including up to 2048 stdout bytes, 1024 stderr bytes and one optional
+  128 by 80 XRGB frame. Hidden states report only their identity and
+  phase. Recheck foreground and release route at presentation. Only a
+  successful lease observation can update the screen. Treat recorded
+  instruction, operation and peak usage counters as diagnostic.
+- After close the service reports completion. The shell can explicitly
+  quiesce an activity at a completed view for a selected update, suppress
+  retirement of its grant record while the old execution is discarded,
+  then permit only the new verified open. Any interrupted transition
+  retires the old actor. No grant is cached in a worker.
+- Endpoints park when idle. Timeouts, malformed frames, missing peers and
+  oversize operations fail closed. A failed channel never re-synchronizes
+  with another invocation. Data words are zeroed again on kernel teardown.
+
+The guest catalog carries fixed signed inputs only. The current tighter
+board limits are 16 KiB per source, 1 KiB per detached statement or
+publisher, 16 KiB each for DEX and extraction, and 160 KiB per software
+address space with at most two spaces. Reject before copying an oversize
+container and before opening a lease on oversize contents. The larger
+independent format ceilings are applicable to host tests. Executable,
+static and stack usage must fit the existing private mappings.

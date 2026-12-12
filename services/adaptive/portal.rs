@@ -1,0 +1,487 @@
+//! Native shell side of the optional service. Only this endpoint chooses a
+//! package, approves authority, changes focus or grants a presentation slot.
+#![forbid(unsafe_code)]
+use super::{
+    catalog::{Catalog, Choice, Consent, Store},
+    contract::{
+        bridge::{Bridge, Route},
+        protocol::{
+            Action, Channel, Command, Console, Item, Message, SCREEN_BYTES, Start, State, Stats,
+        },
+        types::{Error, Origin, Result, Rights},
+        view::{Event, Phase, Surface},
+    },
+    library,
+};
+
+const EXCHANGES: usize = 512;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Delivery {
+    Visible,
+    Hidden(Phase),
+    Finished,
+    Refused(Error),
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Expect {
+    Opening,
+    View,
+    Hidden(Phase),
+    Finish,
+    Quiesce,
+    Examine,
+}
+
+pub struct Picture {
+    pub controls: Surface,
+    pub stats: Stats,
+    state: Option<State>,
+    output: [u8; 2048],
+    errors: [u8; 1024],
+    out: usize,
+    err: usize,
+    image: [u8; SCREEN_BYTES],
+    frame: u64,
+}
+impl Picture {
+    pub const EMPTY: Self = Self {
+        controls: Surface::EMPTY,
+        stats: Stats {
+            instructions: 0,
+            native: 0,
+            calls: 0,
+            translated: 0,
+            peak: 0,
+            revision: 0,
+        },
+        state: None,
+        output: [0; 2048],
+        errors: [0; 1024],
+        out: 0,
+        err: 0,
+        image: [0; SCREEN_BYTES],
+        frame: 0,
+    };
+    fn clear(&mut self) {
+        self.output[..self.out].fill(0);
+        self.errors[..self.err].fill(0);
+        if self.frame > 0 {
+            self.image.fill(0);
+        }
+        self.out = 0;
+        self.err = 0;
+        self.frame = 0;
+        self.state = None;
+        self.controls = Surface::EMPTY;
+        self.stats = Stats::default();
+        core::hint::black_box(self);
+    }
+    fn terminal(&mut self, c: Console<'_>, stats: Stats) -> Result<()> {
+        if c.stdout.len() > self.output.len()
+            || c.stderr.len() > self.errors.len()
+            || c.screen.is_some_and(|s| s.len() != SCREEN_BYTES)
+            || (c.frame == 0) != c.screen.is_none()
+        {
+            return Err(Error::Bounds);
+        }
+        self.output[..c.stdout.len()].copy_from_slice(c.stdout);
+        self.errors[..c.stderr.len()].copy_from_slice(c.stderr);
+        self.out = c.stdout.len();
+        self.err = c.stderr.len();
+        self.frame = c.frame;
+        if let Some(image) = c.screen {
+            self.image.copy_from_slice(image);
+        }
+        self.state = Some(c.state);
+        self.stats = stats;
+        Ok(())
+    }
+    pub fn state(&self) -> Option<State> {
+        self.state
+    }
+    pub fn stdout(&self) -> &[u8] {
+        &self.output[..self.out]
+    }
+    pub fn stderr(&self) -> &[u8] {
+        &self.errors[..self.err]
+    }
+    pub fn image(&self) -> Option<&[u8]> {
+        (self.frame > 0).then_some(&self.image)
+    }
+    pub fn frame(&self) -> u64 {
+        self.frame
+    }
+}
+impl Drop for Picture {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+pub struct Portal<S, C> {
+    gate: Catalog<S>,
+    channel: C,
+    current: Option<Choice>,
+    id: u64,
+    epoch: u64,
+    revision: u64,
+    phase: Phase,
+    picture: Picture,
+    failed: bool,
+    exchanges: u64,
+}
+impl<S: Store, C: Channel> Portal<S, C> {
+    pub fn new(gate: Catalog<S>, channel: C) -> Self {
+        Self {
+            gate,
+            channel,
+            current: None,
+            id: 0,
+            epoch: 0,
+            revision: 0,
+            phase: Phase::Destroyed,
+            picture: Picture::EMPTY,
+            failed: false,
+            exchanges: 0,
+        }
+    }
+    pub fn catalog(&mut self) -> &mut Catalog<S> {
+        &mut self.gate
+    }
+    pub fn exchanges(&self) -> u64 {
+        self.exchanges
+    }
+    pub fn failed(&self) -> bool {
+        self.failed
+    }
+    pub fn selected(&self) -> Result<Choice> {
+        self.current.ok_or(Error::Closed)
+    }
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+    pub fn command(&self, action: Action) -> Command {
+        Command {
+            invocation: self.id,
+            epoch: self.epoch,
+            action,
+        }
+    }
+    pub fn picture(&mut self) -> Result<&Picture> {
+        if self.phase != Phase::Foreground {
+            return Err(Error::State);
+        }
+        self.gate.can_display(self.id, self.selected()?.route)?;
+        Ok(&self.picture)
+    }
+    /// Called while waiting for trusted input, including during suspension.
+    /// An expired actor is disconnected without asking it to run cleanup.
+    pub fn tick(&mut self, now: u64) -> Result<bool> {
+        let state = self.gate.time(now);
+        let retired = self.id != 0 && self.gate.invocation() != Some(self.id);
+        if retired {
+            self.discard()?;
+        }
+        state.map(|_| retired)
+    }
+    pub fn discard(&mut self) -> Result<()> {
+        if self.id != 0 {
+            let cmd = self.command(Action::Quiesce);
+            self.gate.close(self.id);
+            if self.drive(Message::Command(cmd), Expect::Quiesce)? != Delivery::Finished {
+                return Err(Error::State);
+            }
+        }
+        Ok(())
+    }
+    pub fn start(&mut self, s: Start, rights: Rights, until: u64, uses: u32) -> Result<Delivery> {
+        self.idle()?;
+        let choice = library::review(s)?;
+        self.gate.approve(
+            choice,
+            Consent::Launch {
+                rights,
+                until,
+                uses,
+            },
+        )?;
+        self.current = Some(choice);
+        self.drive(Message::Start(s), Expect::Opening)
+    }
+    fn idle(&self) -> Result<()> {
+        if self.failed {
+            return Err(Error::Closed);
+        }
+        if self.current.is_some() || self.id != 0 || self.gate.invocation().is_some() {
+            return Err(Error::State);
+        }
+        Ok(())
+    }
+    /// A deliberately invalid publication must fail admission in isolation.
+    /// There is no approval and no service request is ever accepted.
+    pub fn examine(&mut self, s: Start) -> Result<Delivery> {
+        self.idle()?;
+        if !matches!(s.item, Item::Denied | Item::Corrupt | Item::Unsupported) {
+            return Err(Error::Policy);
+        }
+        self.drive(Message::Start(s), Expect::Examine)
+    }
+    pub fn isolate(mut self) -> Result<()> {
+        self.idle()?;
+        self.gate.lock();
+        self.channel.send(&Message::Isolation)
+    }
+
+    pub fn update(&mut self, s: Start, retain: Rights) -> Result<Delivery> {
+        self.picture()?;
+        let choice = library::review(s)?;
+        self.gate.approve(
+            choice,
+            Consent::Update {
+                current: self.id,
+                retain,
+            },
+        )?;
+        let cmd = self.command(Action::Quiesce);
+        let end = self.drive(Message::Command(cmd), Expect::Quiesce)?;
+        if end != Delivery::Finished {
+            return Ok(end);
+        }
+        self.current = Some(choice);
+        self.drive(Message::Start(s), Expect::Opening)
+    }
+
+    pub fn deliver(&mut self, cmd: Command) -> Result<Delivery> {
+        if self.failed {
+            return Err(Error::Closed);
+        }
+        if self.id == 0 || cmd.invocation != self.id || cmd.epoch != self.epoch {
+            return Err(Error::Stale);
+        }
+        let choice = self.selected()?;
+        let android = choice.release.origin == Origin::Android;
+        let visible = self.phase == Phase::Foreground;
+        if visible {
+            self.gate.can_display(self.id, choice.route)?;
+        }
+        let next = match cmd.action {
+            Action::Event(input) if visible && android => {
+                self.picture.controls.accepts(&Event {
+                    invocation: cmd.invocation,
+                    epoch: cmd.epoch,
+                    input,
+                })?;
+                Expect::View
+            }
+            Action::Keys(_) | Action::Eof
+                if visible && self.picture.state == Some(State::Input) =>
+            {
+                Expect::View
+            }
+            Action::Drain if visible && self.picture.state == Some(State::Output) => Expect::View,
+            Action::Resize if visible => Expect::View,
+            Action::Resume if matches!(self.phase, Phase::Paused | Phase::Stopped) => {
+                self.gate.focus(self.id, true)?;
+                Expect::View
+            }
+            Action::Pause
+                if visible
+                    && (android
+                        || matches!(self.picture.state, Some(State::Input | State::Output))) =>
+            {
+                self.gate.focus(self.id, false)?;
+                Expect::Hidden(Phase::Paused)
+            }
+            Action::Stop if android && matches!(self.phase, Phase::Paused | Phase::Foreground) => {
+                self.gate.focus(self.id, false)?;
+                Expect::Hidden(Phase::Stopped)
+            }
+            Action::Finish => {
+                self.gate.focus(self.id, false)?;
+                Expect::Finish
+            }
+            _ => return Err(Error::State),
+        };
+        self.drive(Message::Command(cmd), next)
+    }
+    pub fn act(&mut self, action: Action) -> Result<Delivery> {
+        self.deliver(self.command(action))
+    }
+
+    fn clear(&mut self, retain: bool) {
+        if !retain {
+            self.gate.cancel();
+            if let Some(id) = self.gate.invocation() {
+                self.gate.close(id);
+            }
+        }
+        self.current = None;
+        self.epoch = 0;
+        self.id = 0;
+        self.revision = 0;
+        self.phase = Phase::Destroyed;
+        self.picture.clear();
+    }
+    fn drive(&mut self, request: Message<'_>, expected: Expect) -> Result<Delivery> {
+        self.picture.clear();
+        let outcome = self.exchange(&request, expected);
+        match outcome {
+            Ok(Delivery::Finished) => self.clear(expected == Expect::Quiesce),
+            Ok(Delivery::Refused(_)) => self.clear(false),
+            Err(_) => {
+                self.failed = true;
+                self.clear(false);
+                self.gate.lock();
+            }
+            _ => (),
+        }
+        outcome
+    }
+
+    /// All results must correspond to one exact operation in this turn.
+    /// The trusted side never repeats a request following a transport error.
+    #[inline(never)]
+    fn exchange(&mut self, request: &Message<'_>, expected: Expect) -> Result<Delivery> {
+        self.channel.send(request)?;
+        let mut opening = expected == Expect::Opening;
+        let mut closed = false;
+        let mut fatal = None;
+        let mut writes = 0;
+        for _ in 0..EXCHANGES {
+            self.exchanges = self.exchanges.checked_add(1).ok_or(Error::Budget)?;
+            let msg = self.channel.receive()?;
+            if let Message::Done(cause) = msg {
+                if self.id != 0 && !closed {
+                    return Err(Error::State);
+                }
+                if let Some(error) = fatal.or(cause) {
+                    return Ok(Delivery::Refused(error));
+                }
+                if !closed || opening {
+                    return Err(Error::State);
+                }
+                return Ok(Delivery::Finished);
+            }
+            if closed || expected == Expect::Examine {
+                return Err(Error::Policy);
+            }
+            if opening {
+                let Message::Open(release, route) = msg else {
+                    return Err(Error::State);
+                };
+                opening = false;
+                match self.gate.open(&release, route) {
+                    Ok(lease) => {
+                        self.id = lease.invocation;
+                        self.revision = lease.revision;
+                        self.channel.send(&Message::Lease(lease))?;
+                    }
+                    Err(e) => {
+                        fatal = Some(e);
+                        closed = true;
+                        self.channel.send(&Message::Rejected(e))?;
+                    }
+                }
+                continue;
+            }
+            let id = self.id;
+            if id == 0 {
+                return Err(Error::Closed);
+            }
+            if let Message::Close(owner) = msg {
+                if owner != id {
+                    return Err(Error::Stale);
+                }
+                if expected != Expect::Quiesce {
+                    self.gate.close(id);
+                }
+                closed = true;
+                self.channel.send(&Message::Ok)?;
+                continue;
+            }
+            if fatal.is_some() || expected == Expect::Quiesce {
+                return Err(Error::State);
+            }
+            let choice = self.current.ok_or(Error::State)?;
+            let next = self.epoch.checked_add(1).ok_or(Error::Budget)?;
+            let allowed = matches!(expected, Expect::Opening | Expect::View);
+            let reply = match msg {
+                Message::Check(owner, right) if owner == id => {
+                    self.gate.check(id, right).map(|_| Message::Ok)
+                }
+                Message::Position(owner, fine) if owner == id => {
+                    self.gate.position(id, fine).map(Message::Location)
+                }
+                Message::Notify(owner, n, title, body) if owner == id => self
+                    .gate
+                    .notify(id, n, title.as_str(), body.as_str())
+                    .map(|_| Message::Ok),
+                Message::Commit(owner, before, files) if owner == id => {
+                    writes += 1;
+                    let receipt = if writes > 2 {
+                        Err(Error::Budget)
+                    } else {
+                        self.gate.commit(id, before, &files)
+                    };
+                    match receipt {
+                        Ok(revision) => {
+                            self.revision = revision;
+                            Ok(Message::Receipt(revision))
+                        }
+                        Err(e) => {
+                            fatal = Some(e);
+                            Err(e)
+                        }
+                    }
+                }
+                Message::Hidden(owner, epoch, phase)
+                    if owner == id && epoch == next && expected == Expect::Hidden(phase) =>
+                {
+                    self.gate.check(id, Rights::VIEW)?;
+                    self.epoch = next;
+                    self.phase = phase;
+                    return Ok(Delivery::Hidden(phase));
+                }
+                Message::View(s, stats)
+                    if allowed
+                        && s.invocation == id
+                        && s.epoch == next
+                        && s.phase == Phase::Foreground
+                        && choice.release.origin == Origin::Android =>
+                {
+                    s.validate()?;
+                    check_stats(stats, self.revision, choice.route)?;
+                    self.gate.can_display(id, choice.route)?;
+                    self.picture.controls = s;
+                    self.picture.stats = stats;
+                    self.phase = Phase::Foreground;
+                    self.epoch = next;
+                    return Ok(Delivery::Visible);
+                }
+                Message::Terminal(c, stats)
+                    if allowed
+                        && c.invocation == id
+                        && c.epoch == next
+                        && choice.release.origin == Origin::Linux =>
+                {
+                    check_stats(stats, self.revision, choice.route)?;
+                    self.gate.can_display(id, choice.route)?;
+                    self.picture.terminal(c, stats)?;
+                    self.phase = Phase::Foreground;
+                    self.epoch = next;
+                    return Ok(Delivery::Visible);
+                }
+                _ => return Err(Error::State),
+            };
+            self.channel
+                .send(&reply.unwrap_or_else(Message::Rejected))?;
+        }
+        Err(Error::Budget)
+    }
+}
+fn check_stats(stats: Stats, revision: u64, route: Route) -> Result<()> {
+    if stats.revision != revision || route.original() != (stats.translated == 0) {
+        return Err(Error::Stale);
+    }
+    Ok(())
+}

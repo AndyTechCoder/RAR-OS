@@ -1,0 +1,402 @@
+//! The actual optional worker and shell, separated by two bounded pipes.
+//! Only canonical bytes cross a direction. There is no shared service double.
+use super::{
+    agent::{self, Buffers, Step},
+    catalog::Catalog,
+    contract::{
+        Cpu, Error, Result, Rights, Text,
+        bridge::{Preference, Route, Unsupported},
+        digest,
+        protocol::{Action, Item, LIMIT, Link, Port, Start, State},
+        view::{Input, Phase, Role},
+    },
+    library,
+    portal::{Delivery, Portal},
+    tests::{Memory, broker},
+};
+use std::{
+    sync::mpsc::{Receiver, SyncSender, sync_channel},
+    thread,
+    time::Duration,
+};
+
+struct Endpoint {
+    rx: Receiver<Vec<u8>>,
+    tx: SyncSender<Vec<u8>>,
+}
+impl Port for Endpoint {
+    fn put(&mut self, data: &[u8]) -> Result<()> {
+        self.tx.try_send(data.to_vec()).map_err(|_| Error::Closed)
+    }
+    fn get(&mut self, out: &mut [u8]) -> Result<usize> {
+        let value = self
+            .rx
+            .recv_timeout(Duration::from_secs(20))
+            .map_err(|_| Error::Closed)?;
+        let n = value.len();
+        out[..n].copy_from_slice(&value);
+        Ok(n)
+    }
+}
+type Shell<'a> = Portal<Memory, Link<'a, Endpoint>>;
+
+fn lab(work: impl FnOnce(&mut Shell<'_>) + Send + 'static) {
+    let (sx, wr) = sync_channel(1);
+    let (wx, sr) = sync_channel(1);
+    let worker = thread::Builder::new()
+        .stack_size(6 << 20)
+        .spawn(move || {
+            let mut page = [0; LIMIT];
+            let mut link = Link::new(Endpoint { rx: wr, tx: wx }, &mut page, false);
+            let mut buffers = Buffers::EMPTY;
+            loop {
+                match agent::serve(&mut link, &mut buffers) {
+                    Ok(Step::Complete) => (),
+                    Ok(Step::Isolation) => break,
+                    other => panic!("worker failure: {other:?}"),
+                }
+            }
+        })
+        .unwrap();
+    let shell = thread::Builder::new()
+        .stack_size(6 << 20)
+        .spawn(move || {
+            let mut page = [0; LIMIT];
+            let link = Link::new(Endpoint { rx: sr, tx: sx }, &mut page, true);
+            let mut portal = Portal::new(Catalog::new(Memory::default(), broker(), 10), link);
+            work(&mut portal);
+            assert!(!portal.failed());
+            assert!(portal.exchanges() > 0);
+            portal.isolate().unwrap();
+        })
+        .unwrap();
+    shell.join().unwrap();
+    worker.join().unwrap();
+}
+fn begin(p: &mut Shell<'_>, s: Start) {
+    let choice = library::review(s).unwrap();
+    assert_eq!(
+        p.start(s, choice.release.request, 500, 4),
+        Ok(Delivery::Visible),
+        "{s:?}"
+    );
+    assert_eq!(p.selected().unwrap().release, choice.release);
+    assert_eq!(p.selected().unwrap().route, choice.route);
+    assert!(p.picture().unwrap().stats.instructions > 0);
+}
+fn activate(p: &mut Shell<'_>) -> Result<Delivery> {
+    let id = p
+        .picture()?
+        .controls
+        .nodes()
+        .iter()
+        .find(|node| node.role == Role::Button)
+        .unwrap()
+        .id;
+    p.act(Action::Event(Input::Activate(id)))
+}
+fn finish(p: &mut Shell<'_>) {
+    assert_eq!(p.act(Action::Finish), Ok(Delivery::Finished));
+    assert!(p.picture().is_err());
+    assert_eq!(p.catalog().invocation(), None);
+}
+const CPUS: [Cpu; 2] = [Cpu::X64, Cpu::Arm64];
+const PREFS: [Preference; 2] = [Preference::Automatic, Preference::Direct];
+
+#[test]
+fn activity_end_to_end_on_both_routes_and_cpus() {
+    for cpu in CPUS {
+        for preference in PREFS {
+            lab(move |p| {
+                let s = Start {
+                    cpu,
+                    preference,
+                    item: Item::Trail,
+                };
+                begin(p, s);
+                let old = p.command(Action::Event(Input::Next));
+                assert_eq!(p.act(Action::Resize), Ok(Delivery::Visible));
+                assert_eq!(p.deliver(old), Err(Error::Stale));
+                assert_eq!(activate(p), Ok(Delivery::Visible));
+                assert_eq!(p.picture().unwrap().controls.nodes()[2].text.as_str(), "1");
+                let n = p.catalog().notice(old.invocation).unwrap().unwrap();
+                assert_eq!((n.title(), n.body()), ("Walking log", "Distance saved"));
+                assert_eq!(p.act(Action::Pause), Ok(Delivery::Hidden(Phase::Paused)));
+                assert!(p.picture().is_err());
+                assert_eq!(p.act(Action::Stop), Ok(Delivery::Hidden(Phase::Stopped)));
+                assert_eq!(p.act(Action::Resume), Ok(Delivery::Visible));
+                let rights = p.selected().unwrap().release.request;
+                let choice = Start {
+                    item: Item::Update,
+                    preference: Preference::Automatic,
+                    ..s
+                };
+                assert_eq!(p.update(choice, rights), Ok(Delivery::Visible));
+                assert_eq!(p.deliver(old), Err(Error::Stale));
+                assert_eq!(p.picture().unwrap().controls.nodes()[2].text.as_str(), "1");
+                assert_eq!(activate(p), Ok(Delivery::Visible));
+                assert_eq!(p.picture().unwrap().controls.nodes()[2].text.as_str(), "3");
+                assert!(p.picture().unwrap().stats.native > 0);
+                finish(p);
+                assert_eq!(
+                    p.start(s, rights, 500, 1),
+                    Ok(Delivery::Refused(Error::Rollback))
+                );
+                let s = Start {
+                    item: Item::Pages,
+                    ..s
+                };
+                begin(p, s);
+                assert_eq!(activate(p), Ok(Delivery::Visible));
+                let bar = &p.picture().unwrap().controls.nodes()[3];
+                assert_eq!((bar.role, bar.value, bar.maximum), (Role::Progress, 5, 100));
+                assert_eq!(
+                    p.selected().unwrap().route,
+                    if preference == Preference::Automatic {
+                        Route::Fallback(Unsupported::ProgressIndicator)
+                    } else {
+                        Route::Direct
+                    }
+                );
+                finish(p);
+                let s = Start {
+                    item: Item::Card,
+                    ..s
+                };
+                begin(p, s);
+                let edit = p.picture().unwrap().controls.focus;
+                let text = Text::new("Café · 水").unwrap();
+                p.act(Action::Event(Input::Replace(edit, text))).unwrap();
+                activate(p).unwrap();
+                assert_eq!(
+                    p.picture().unwrap().controls.nodes()[1].text.as_str(),
+                    "Saved card"
+                );
+                p.act(Action::Event(Input::Back)).unwrap();
+                assert_eq!(p.picture().unwrap().controls.nodes()[2].text, text);
+                finish(p);
+                begin(p, s);
+                assert_eq!(p.picture().unwrap().controls.nodes()[2].text, text);
+                finish(p);
+            });
+        }
+    }
+}
+
+#[test]
+fn private_process_console_clone_and_framebuffer() {
+    for cpu in CPUS {
+        for preference in PREFS {
+            lab(move |p| {
+                let s = Start {
+                    cpu,
+                    preference,
+                    item: Item::Journal,
+                };
+                assert_eq!(p.start(s, Rights::VIEW, 500, 1), Ok(Delivery::Visible));
+                assert_eq!(p.picture().unwrap().state(), Some(State::Exit(23)));
+                assert!(
+                    p.picture()
+                        .unwrap()
+                        .stdout()
+                        .ends_with(b"Cannot open journal\n")
+                );
+                finish(p);
+                begin(p, s);
+                p.act(Action::Keys(Text::new("Day 1\n").unwrap())).unwrap();
+                assert!(p.picture().unwrap().stdout().ends_with(b"Day 1\nSaved\n> "));
+                p.act(Action::Pause).unwrap();
+                p.act(Action::Resume).unwrap();
+                p.act(Action::Eof).unwrap();
+                assert_eq!(p.picture().unwrap().state(), Some(State::Exit(0)));
+                finish(p);
+                begin(p, s);
+                assert_eq!(p.picture().unwrap().stdout(), b"Field journal\nDay 1\n> ");
+                finish(p);
+                begin(
+                    p,
+                    Start {
+                        item: Item::Family,
+                        ..s
+                    },
+                );
+                assert_eq!(p.picture().unwrap().stdout(), b"ABC");
+                assert_eq!(p.picture().unwrap().state(), Some(State::Exit(0)));
+                finish(p);
+                begin(
+                    p,
+                    Start {
+                        item: Item::Coast,
+                        ..s
+                    },
+                );
+                assert!(p.selected().unwrap().route.original());
+                let first = digest(&[p.picture().unwrap().image().unwrap()]);
+                p.act(Action::Keys(Text::new("n").unwrap())).unwrap();
+                assert_ne!(digest(&[p.picture().unwrap().image().unwrap()]), first);
+                assert_eq!(p.picture().unwrap().frame(), 2);
+                finish(p);
+            });
+        }
+    }
+}
+
+#[test]
+fn faults_and_rejected_publications_do_not_poison_following_sessions() {
+    for cpu in CPUS {
+        lab(move |p| {
+            let s = Start {
+                cpu,
+                preference: Preference::Automatic,
+                item: Item::Trail,
+            };
+            for (item, cause) in [
+                (Item::Denied, Error::Policy),
+                (Item::Unsupported, Error::Unsupported),
+                (Item::Corrupt, Error::Signature),
+            ] {
+                assert_eq!(p.examine(Start { item, ..s }), Ok(Delivery::Refused(cause)));
+                assert_eq!(p.catalog().invocation(), None);
+            }
+            for (item, cause) in [(Item::Fault, Error::Address), (Item::Spin, Error::Budget)] {
+                assert_eq!(
+                    p.start(Start { item, ..s }, Rights::VIEW, 500, 1),
+                    Ok(Delivery::Refused(cause))
+                );
+                assert_eq!(p.catalog().invocation(), None);
+            }
+            begin(
+                p,
+                Start {
+                    item: Item::Divide,
+                    ..s
+                },
+            );
+            assert_eq!(activate(p), Ok(Delivery::Refused(Error::Execute)));
+            assert_eq!(p.catalog().invocation(), None);
+            begin(p, s);
+            p.catalog().store().stop.set(Some(Error::Uncertain));
+            assert_eq!(activate(p), Ok(Delivery::Refused(Error::Uncertain)));
+            assert!(p.catalog().frozen());
+            assert_eq!(p.start(s, Rights::VIEW, 500, 1), Err(Error::Uncertain));
+        })
+    }
+}
+
+#[test]
+fn expiry_or_account_change_discards_a_suspended_peer() {
+    lab(|p| {
+        let s = Start {
+            item: Item::Journal,
+            cpu: Cpu::Arm64,
+            preference: Preference::Automatic,
+        };
+        begin(p, s);
+        let old = p.command(Action::Resize);
+        assert_eq!(p.act(Action::Pause), Ok(Delivery::Hidden(Phase::Paused)));
+        assert!(!p.tick(499).unwrap());
+        assert!(p.tick(500).unwrap());
+        assert_eq!(p.selected().err(), Some(Error::Closed));
+        assert_eq!(
+            p.start(s, Rights::VIEW.with(Rights::DOCUMENT), 900, 4),
+            Ok(Delivery::Visible)
+        );
+        assert_eq!(p.deliver(old), Err(Error::Stale));
+        p.catalog().account(1).unwrap();
+        assert!(p.picture().is_err());
+        assert!(p.tick(505).unwrap());
+        assert_eq!(p.start(s, Rights::VIEW, 900, 4), Ok(Delivery::Visible));
+        finish(p);
+    })
+}
+
+#[test]
+fn worker_cannot_forge_open_epochs_or_commit_after_close() {
+    use super::contract::protocol::{Channel, Message, Stats};
+    use super::contract::storage::Files;
+    use super::contract::view::{Node, Surface};
+    struct Script {
+        attack: u8,
+        step: u32,
+        id: u64,
+        choice: super::catalog::Choice,
+    }
+    impl Channel for Script {
+        fn send(&mut self, msg: &Message<'_>) -> Result<()> {
+            if let Message::Lease(lease) = msg {
+                self.id = lease.invocation;
+            }
+            Ok(())
+        }
+        fn receive(&mut self) -> Result<Message<'_>> {
+            self.step += 1;
+            let mut app = self.choice.release;
+            if self.step == 1 {
+                if self.attack == 0 {
+                    app.version += 1;
+                }
+                return Ok(Message::Open(app, self.choice.route));
+            }
+            if self.attack == 0 {
+                return Ok(Message::Open(app, self.choice.route));
+            }
+            if self.attack == 1 {
+                return Ok(Message::Commit(self.id + 1, 1, Files::EMPTY));
+            }
+            if self.attack == 2 {
+                if self.step == 2 {
+                    return Ok(Message::Close(self.id));
+                }
+                return Ok(Message::Commit(self.id, 1, Files::EMPTY));
+            }
+            if self.attack == 3 {
+                return Ok(Message::Check(self.id, Rights::VIEW));
+            }
+            if self.attack == 4 {
+                return Ok(Message::Done(None));
+            }
+            let mut s = Surface::EMPTY;
+            s.title = Text::new("View").unwrap();
+            s.phase = Phase::Foreground;
+            s.epoch = if self.attack == 5 { 2 } else { 1 };
+            s.invocation = self.id;
+            s.add(Node {
+                id: 55,
+                ..Node::EMPTY
+            })
+            .unwrap();
+            Ok(Message::View(
+                s,
+                Stats {
+                    revision: 2,
+                    translated: 1,
+                    ..Stats::default()
+                },
+            ))
+        }
+    }
+    let s = Start {
+        item: Item::Trail,
+        cpu: Cpu::Arm64,
+        preference: Preference::Automatic,
+    };
+    let choice = library::review(s).unwrap();
+    for attack in 0..=6 {
+        let gate = Catalog::new(Memory::default(), broker(), 10);
+        let mut p = Portal::new(
+            gate,
+            Script {
+                attack,
+                step: 0,
+                id: 0,
+                choice,
+            },
+        );
+        assert!(p.start(s, choice.release.request, 500, 2).is_err());
+        assert!(p.failed());
+        assert!(p.picture().is_err());
+        assert_eq!(p.catalog().invocation(), None);
+        assert_eq!(p.start(s, Rights::VIEW, 500, 2), Err(Error::Closed));
+        assert!(p.exchanges() <= 512);
+    }
+}
