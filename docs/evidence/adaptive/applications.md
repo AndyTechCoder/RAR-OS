@@ -280,3 +280,78 @@ A missing reply, wrong reply, failed dispatch, failed release, repeated
 request and disconnect are covered separately in the host harness. The
 same revision fixes bundled pointer clicks on inactive areas. The host
 compares both cursor positions with a full redraw at all four edges.
+
+## Compiler interoperability and execution time
+
+The [Sum application build record](checksum-build.json) is for b958c9f4de1a.
+See [the original program and reproduction procedure](../../../tests/compat/README.md)
+and [the admitted ABI](../../interfaces/compiler-abi-v0.md). Each ISA and
+revision reproduced its object listing and stripped 8616-byte executable in
+two separate build directories. The only retained executable form is the
+hexadecimal fixture. The initial unsigned object failed a dependency
+check because it would need a panic handler. An explicit length overflow
+branch fixed that without turning off the compiler's overflow checks.
+
+At a9e600fd86c3 the pinned offline host ran 61 compatibility tests,
+including raw and translated execution, and 278 combined tests. These
+counts overlap. The 73 regenerated reference vectors matched. The
+independent structure check verified 22 original static executables.
+Tests compare every register and memory byte after each admitted
+operation on both architectures, including both revisions and five
+scripted service behaviors. Separate process tests exercise EOF,
+one-byte progress, failed reads, failed writes, zero-progress writes,
+fragments, pause and resume at a blocked read, admission, a revoked
+display grant and fuel limits. The only rights requested are VIEW.
+The independent review confirmed the four artifact hashes against the
+signed headers and noted an ELF header ordering check and an oracle
+edge case around LF at the limit. See the follow-up tests for both.
+
+[Host graphics timing](cpu-host.json) compares b958c9f4de1a with
+a9e600fd86c3. The workload is the first frame of the unmodified Coast
+program in direct execution. Each batch measures 31 runs after one
+warm-up. Verify the 40,960-byte frame against its SHA-256 each time.
+The clock covers the call to run the already admitted process up to
+its first input wait. It excludes signature checks, setup, the host
+oracle, native presentation and guest IPC.
+
+| Software CPU | Instructions | Previous median | New median | Change |
+| --- | ---: | ---: | ---: | ---: |
+| x86-64 | 53,163 | 2.879 ms | 2.033 ms | −29.4% |
+| ARM64 | 53,170 | 1.285 ms | 1.085 ms | −15.5% |
+
+Numbers are the medians of four batch medians per version and ISA on
+the same cloud host. Program metadata grew from 33,488 to 34,512 bytes,
+including the 1 KiB PC index. The first expanded representation measured
+43,728 bytes. Compact operands recovered 9 KiB. These observations apply
+only to direct Coast, on the pinned host, at this revision.
+
+To reproduce, extract both trees beside one another in an isolated
+build container, with the same core, services, SDK and tests directories.
+Supply only the new throughput.rs and its module declaration at the
+end of the old tests/compat/process.rs. Compile each services/compat/lib.rs
+once with rustc --edition 2024 --test -Copt-level=2 -Coverflow-checks=yes
+-Dwarnings. Run only throughput::draw_cost with --nocapture and
+RAR_CPU_CLOCK=31 in old, new, new, old, old, new, new, old order.
+The two final fields report instructions and bytes in the Program value.
+
+[Guest regression at a9e600fd86c3](cpu-boards.json) used controller
+a95a1cadd725. The four board and application ISA combinations completed
+eight boots and 64 measured opens. All 104 readbacks, eight application
+model digests and damage totals matched independent host replays.
+One additional x86-64 launch attempt with nonce 9ce041f2 stopped in
+QEMU before emitting guest bytes. Its standard error reported a thread
+creation resource failure. Both builds matched. The separate rerun with
+nonce 0bec0f94 used identical artifact bytes with unchanged sandbox
+limits. Only completed runs contribute to the measurements.
+
+| Board | Program | Median open ticks | Maximum ticks | Coast dispatch ticks, fallback / direct |
+| --- | --- | ---: | ---: | ---: |
+| ARM64 | ARM64 | 2 | 5 | 2 / 2 |
+| ARM64 | x86-64 | 3 | 8 | 6 / 6 |
+| x86-64 | ARM64 | 2 | 5 | 3 / 2 |
+| x86-64 | x86-64 | 2 | 5 | 3 / 3 |
+
+One tick is 10 ms. Guest scheduling, timer phase and host contention
+vary. These are individual lab observations for the existing catalog,
+before adding Sum to the launcher. The interleaved host timings have
+a narrower scope and more repetitions.

@@ -53,7 +53,7 @@ tails and pure BSS. Reject W+X, page aliases, executable stacks, stack
 collisions, interpreter, dynamic dependencies, TLS and unresolved
 relocations. Entry must lie in file-backed executable code. Accept only
 checked inert metadata, non-executable GNU stack and accurate resident
-PT_PHDR. Never rely on sections, symbols, fixed offsets or the entry being
+PT_PHDR before the first PT_LOAD. Never rely on sections, symbols, fixed offsets or the entry being
 the first byte of a segment.
 
 ## Process entry and execution

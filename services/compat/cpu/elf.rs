@@ -195,7 +195,8 @@ impl<'a> Image<'a> {
                 }
                 6 => {
                     require(
-                        declared_phdr.is_none()
+                        image.len == 0
+                            && declared_phdr.is_none()
                             && flags == 4
                             && n == headers.len()
                             && n == mem

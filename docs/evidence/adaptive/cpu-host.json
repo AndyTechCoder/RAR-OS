@@ -1,0 +1,144 @@
+{
+  "test": "process::throughput::draw_cost",
+  "old": "b958c9f4de1a2edeed12e57a5899d251855ebfd4",
+  "new": "a9e600fd86c3a671ff43ed9937c8400d8176c6e1",
+  "image": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+  "batches": [
+    {
+      "binary": "old",
+      "X64": {
+        "rounds": 31,
+        "median_ns": 2877712,
+        "p90_ns": 2947124,
+        "instructions": 53163,
+        "program_bytes": 33488
+      },
+      "Arm64": {
+        "rounds": 31,
+        "median_ns": 1286837,
+        "p90_ns": 1297813,
+        "instructions": 53170,
+        "program_bytes": 33488
+      }
+    },
+    {
+      "binary": "new",
+      "X64": {
+        "rounds": 31,
+        "median_ns": 2032936,
+        "p90_ns": 2114828,
+        "instructions": 53163,
+        "program_bytes": 34512
+      },
+      "Arm64": {
+        "rounds": 31,
+        "median_ns": 1084599,
+        "p90_ns": 1166499,
+        "instructions": 53170,
+        "program_bytes": 34512
+      }
+    },
+    {
+      "binary": "new",
+      "X64": {
+        "rounds": 31,
+        "median_ns": 2081388,
+        "p90_ns": 2253372,
+        "instructions": 53163,
+        "program_bytes": 34512
+      },
+      "Arm64": {
+        "rounds": 31,
+        "median_ns": 1085870,
+        "p90_ns": 1112409,
+        "instructions": 53170,
+        "program_bytes": 34512
+      }
+    },
+    {
+      "binary": "old",
+      "X64": {
+        "rounds": 31,
+        "median_ns": 2881036,
+        "p90_ns": 2945632,
+        "instructions": 53163,
+        "program_bytes": 33488
+      },
+      "Arm64": {
+        "rounds": 31,
+        "median_ns": 1281970,
+        "p90_ns": 1310632,
+        "instructions": 53170,
+        "program_bytes": 33488
+      }
+    },
+    {
+      "binary": "old",
+      "X64": {
+        "rounds": 31,
+        "median_ns": 2880306,
+        "p90_ns": 2928978,
+        "instructions": 53163,
+        "program_bytes": 33488
+      },
+      "Arm64": {
+        "rounds": 31,
+        "median_ns": 1285184,
+        "p90_ns": 1326845,
+        "instructions": 53170,
+        "program_bytes": 33488
+      }
+    },
+    {
+      "binary": "new",
+      "X64": {
+        "rounds": 31,
+        "median_ns": 2029011,
+        "p90_ns": 2044594,
+        "instructions": 53163,
+        "program_bytes": 34512
+      },
+      "Arm64": {
+        "rounds": 31,
+        "median_ns": 1076137,
+        "p90_ns": 1101063,
+        "instructions": 53170,
+        "program_bytes": 34512
+      }
+    },
+    {
+      "binary": "new",
+      "X64": {
+        "rounds": 31,
+        "median_ns": 2033347,
+        "p90_ns": 2142649,
+        "instructions": 53163,
+        "program_bytes": 34512
+      },
+      "Arm64": {
+        "rounds": 31,
+        "median_ns": 1094934,
+        "p90_ns": 1121694,
+        "instructions": 53170,
+        "program_bytes": 34512
+      }
+    },
+    {
+      "binary": "old",
+      "X64": {
+        "rounds": 31,
+        "median_ns": 2875388,
+        "p90_ns": 2907085,
+        "instructions": 53163,
+        "program_bytes": 33488
+      },
+      "Arm64": {
+        "rounds": 31,
+        "median_ns": 1284673,
+        "p90_ns": 1292866,
+        "instructions": 53170,
+        "program_bytes": 33488
+      }
+    }
+  ]
+}

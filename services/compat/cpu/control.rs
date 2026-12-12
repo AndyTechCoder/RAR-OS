@@ -298,3 +298,63 @@ fn integer_widths_carries_shifts_and_selectors_match_across_backends() {
         compare(Cpu::Arm64, vec![], vec![w]);
     }
 }
+
+#[test]
+fn signed_unsigned_and_zero_conditions_have_fixed_expected_values() {
+    // N,Z,C,V. Subtraction sets C for borrow on AMD64 and for no borrow
+    // on Arm. Values are expected constants independent of either backend.
+    for (x, y, n, sub, answer, x86, arm) in [
+        (0, 1, 1, true, 255, 0b1010, 0b1000),
+        (0x8000_0000, 1, 4, true, 0x7fff_ffff, 0b0001, 0b0011),
+        (0x80, 0xff, 1, true, 0x81, 0b1010, 0b1000),
+        (9, 9, 4, true, 0, 0b0100, 0b0110),
+        (u64::MAX, 1, 8, false, 0, 0b0110, 0b0110),
+        (0x7f, 1, 1, false, 128, 0b1001, 0b1001),
+        (0x8000_0000, 0x8000_0000, 4, false, 0, 0b0111, 0b0111),
+    ] {
+        for (is_arm, expected) in [(true, arm), (false, x86)] {
+            let mut f = Flags::default();
+            assert_eq!(f.arithmetic(x, y, n, sub, is_arm), answer);
+            let actual = u8::from(f.n) * 8 + u8::from(f.z) * 4 + u8::from(f.c) * 2 + u8::from(f.v);
+            assert_eq!(actual, expected);
+        }
+    }
+}
+
+#[test]
+fn shifts_do_not_leak_the_high_half_or_shift_by_the_width() {
+    for (op, count, expected) in [
+        (0xe8, 0, 0x8000_0001),
+        (0xe8, 32, 0x8000_0001),
+        (0xe8, 1, 0x4000_0000),
+        (0xe8, 31, 1),
+        (0xf8, 31, 0xffff_ffff),
+        (0xe0, 33, 2),
+    ] {
+        let mut code = vec![0xc1, op, count];
+        code.extend(&X[5..12]);
+        with_program(Cpu::X64, &code, &[], |image| {
+            let plan = Plan::<Operation>::compile(image).unwrap();
+            let mut buf = vec![0; 160 * 1024];
+            let mut m = Space::load(image, &mut buf).unwrap();
+            for direct in [true, false] {
+                let mut r = Registers::new(Cpu::X64, image.entry(), STACK_TOP);
+                r.g[0] = 0x1234_5678_8000_0001;
+                r.flags.v = true;
+                let mut fuel = 1;
+                if direct {
+                    plan.original(&mut r, &mut m, &mut fuel).unwrap();
+                } else {
+                    plan.step(&mut r, &mut m, &mut fuel).unwrap();
+                }
+                assert_eq!(r.g[0], expected);
+                assert_eq!(fuel, 0);
+                if count & 31 == 0 {
+                    assert!(!r.flags.c && r.flags.v);
+                } else if count & 31 == 1 {
+                    assert!(r.flags.c && r.flags.v);
+                }
+            }
+        });
+    }
+}

@@ -82,6 +82,9 @@ fn compiler_output_has_checked_geometry_and_private_entry() {
 fn static_programs_refuse_loader_work_bad_headers_or_platform_features() {
     for isa in CPUS {
         let (raw, _) = data!("sum", isa);
+        let mut reordered = raw.clone();
+        reordered[64..64 + 2 * 56].rotate_left(56);
+        assert!(Image::parse(&reordered, isa, Format::Static).is_err());
         let sh = u64_at(&raw, 40) as usize;
         let invalid = |pos: usize, value: &[u8]| {
             let mut bad = raw.clone();
@@ -212,6 +215,7 @@ fn raw_compiler_output_handles_fragmentation_eof_and_negative_results() {
         b"Text to check\n4F9F2CAB  005 bytes\n"
     );
     let long = [0xaa; 256];
+    let final_lf = [&long[..255], b"\nignored beyond LF"].concat();
     for cpu in CPUS {
         for (i, (raw, _)) in [data!("sum", cpu), data!("sum2", cpu)]
             .into_iter()
@@ -222,10 +226,11 @@ fn raw_compiler_output_handles_fragmentation_eof_and_negative_results() {
                 b"hello\nskip",
                 b"\0\x80\r\n",
                 &long[..255],
+                final_lf.as_slice(),
                 &long,
             ] {
                 let (status, out, err, _) = exercise(cpu, &raw, Failure::None, line);
-                let large = line.len() > 255;
+                let large = line.iter().take_while(|&&b| b != b'\n').count() > 255;
                 assert_eq!(out, checksum(line, i as u32 + 1));
                 assert_eq!(status, if large { 65 } else { 0 });
                 assert_eq!(err, if large { LONG } else { b"" });
@@ -269,12 +274,14 @@ fn application_service_runs_original_compiler_bytes_on_both_routes() {
             assert_eq!(release.name.as_str(), "org.example.sum");
             assert!((50..=256).contains(&program.operations()));
             let block = [b'Q'; 256];
+            let final_lf = [&block[..255], b"\nignore this suffix"].concat();
             for input in [
                 b"".as_slice(),
                 b"hello\n",
                 "Café 新しい\n".as_bytes(),
                 b"\0\r\xff",
                 &block[..255],
+                final_lf.as_slice(),
                 &block,
             ] {
                 let mut expected = None;
@@ -296,6 +303,9 @@ fn application_service_runs_original_compiler_bytes_on_both_routes() {
                     assert_eq!(p.terminal().stdout(), PROMPT);
                     let mut state = INPUT;
                     for fragment in input.chunks(7) {
+                        if state != INPUT {
+                            break;
+                        }
                         let before = p.costs();
                         assert_eq!(p.pump(1), Ok(INPUT));
                         p.pause().unwrap();
@@ -309,7 +319,7 @@ fn application_service_runs_original_compiler_bytes_on_both_routes() {
                         p.eof().unwrap();
                         state = run(&mut p, 1).unwrap();
                     }
-                    let large = input.len() > 255;
+                    let large = input.iter().take_while(|&&b| b != b'\n').count() > 255;
                     assert_eq!(state, Status::Exited(if large { 65 } else { 0 }));
                     assert_eq!(p.terminal().stdout(), checksum(input, v));
                     assert_eq!(p.terminal().stderr(), if large { LONG } else { b"" });
