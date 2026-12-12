@@ -278,3 +278,7 @@ commits a single line to standard input. Docking dismisses the keyboard
 and preserves both kinds of text. Loss of presentation authority hides
 entry and invalidates further actions on the old view. Never submit a
 line or save an activity on dismissal, retirement or permission loss.
+
+Navigation uses Pause while work is running and Resume when it is hidden.
+A terminal exit code or signal changes this control to Done. It closes
+the completed invocation. The terminal field is inert on a finished task.

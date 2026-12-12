@@ -18,6 +18,7 @@ pub mod paint;
 pub mod scanout;
 pub mod theme;
 pub mod art;
+pub mod keyboard;
 pub mod layout;
 pub mod render;
 pub mod input;

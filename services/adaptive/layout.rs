@@ -21,7 +21,7 @@ impl Geometry {
         let screen=Rect::new(0,0,width,height);
         let hit=i32::from(l.target);
         let wide=l.sidebar!=0 && height>=360;
-        let key_h=if w.keyboard && w.seat.inputs()&TOUCH!=0{(height*4/10).clamp(112,234)}else{0};
+        let key_h=if w.keyboard && w.seat.inputs()&TOUCH!=0{super::keyboard::bounds(screen).h}else{0};
         let keyboard=Rect::new(0,height-key_h,width,key_h);
         let usable=height-key_h;
         let dock_width=if w.app_library{264}else{214};
@@ -135,7 +135,10 @@ impl<'a,'b> Scene<'a,'b>{
         match w.app(){
             App::Notes=>{
                 push(cell(if g.wide{w.docs().get(w.note_folder()).map_or("Notes",|d|d.name)}else{"Notes"},
-                          Role::Button,head(3),Action::Switch(App::Files),Look::Label));
+                          Role::Button,head(if g.wide{3}else{4}),Action::Switch(App::Files),Look::Label));
+                if !g.wide{
+                    push(button("New note",top(3),Action::New).enabled(writable&&!w.note.dirty()));
+                }
                 push(button("Undo",top(2),Action::Undo).enabled(editable&&w.note.can_undo()));
                 push(button("Redo",top(1),Action::Redo).enabled(editable&&w.note.can_redo()));
                 push(button("Save",top(0),Action::Save).enabled(writable&&w.dirty()));
@@ -226,23 +229,10 @@ impl<'a,'b> Scene<'a,'b>{
             }
         }
         if !g.keyboard.empty(){
-            let b=g.keyboard.inset(1,2);
-            for (i,row) in ["1234567890","qwertyuiop","asdfghjkl","⇧zxcvbnm⌫","⤓. ,↵"].into_iter().enumerate(){
-                let total=if i==4{10}else{row.chars().count()as i32};
-                let mut col=0;
-                for ch in row.chars(){
-                    let k=match ch{'⤓'|'↵'=>2,' '=>4,_=>1};
-                    let r=Rect::new(b.x+col*b.w/total,b.y+i as i32*b.h/5,(col+k)*b.w/total-col*b.w/total,b.h/5);
-                    let (name,action)=match ch{
-                        '⌫'=>("Backspace",Action::Erase),'⤓'=>("Hide keyboard",Action::Keyboard),
-                        '↵'=>("Enter",Action::Submit),' '=>("Space",Action::Key(' ')),
-                        '⇧'=>("Shift",Action::Key(ch)),
-                        _=>{let at=row.find(ch).unwrap();(&row[at..at+ch.len_utf8()],Action::Key(ch))},
-                    };
-                    visit(cell(name,Role::Button,r,action,Look::Key).selected(ch=='⇧'&&w.shift));
-                    col+=k;
-                }
-            }
+            use super::keyboard::Return;
+            let primary=if w.dialog.is_some(){Return::Done}
+                else if w.app()==App::Terminal{Return::Send}else{Return::Enter};
+            w.keys.visit(g.keyboard,primary,|node|visit(Cell{node,look:Look::Key}));
         }
     }
     pub fn hit(&self,x:i32,y:i32)->Option<Action>{

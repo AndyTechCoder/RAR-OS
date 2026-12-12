@@ -500,3 +500,191 @@ fn asynchronous_save_failure_replaces_the_previous_cursor_damage() {
         assert!(d.client.workspace.dirty() && d.client.workspace.save_error.is_some());
     });
 }
+
+impl Display<'_, '_, '_> {
+    fn open_entry(&mut self) {
+        use crate::services::keyboard::Return;
+        let window = self.client.window().unwrap();
+        let (field, primary) = if self.client.active().unwrap().item == Item::Card {
+            let surface = &self.client.portal.picture().unwrap().controls;
+            let id = surface
+                .nodes()
+                .iter()
+                .find(|n| n.role == Role::Edit)
+                .unwrap()
+                .id;
+            let layout = Layout::new(window, surface, 0, true).unwrap();
+            (
+                layout.find(id).unwrap().area.clip(window.viewport),
+                Return::Done,
+            )
+        } else {
+            (window.field(), Return::Send)
+        };
+        assert!(!field.empty());
+        self.tap(field);
+        assert_eq!(self.client.keyboard(), Some((Default::default(), primary)));
+        let open = self.client.window().unwrap();
+        let keys = crate::services::keyboard::bounds(window.screen);
+        assert_eq!(open.nav.bottom(), keys.y);
+        assert!(open.content.bottom() <= open.nav.y);
+        assert!(open.cover.empty());
+        if primary == Return::Done {
+            let surface = &self.client.portal.picture().unwrap().controls;
+            let area = Layout::new(open, surface, 0, true)
+                .unwrap()
+                .find(surface.focus)
+                .unwrap()
+                .area;
+            assert_eq!(area.clip(open.viewport), area);
+        } else {
+            assert_eq!(open.field().clip(open.viewport), open.field());
+        }
+    }
+    fn type_key(&mut self, key: crate::services::ui::Action) {
+        let (page, primary) = self.client.keyboard().expect("keyboard dismissed");
+        let mut bounds = None;
+        let keys = crate::services::keyboard::bounds(self.client.screen());
+        page.visit(keys, primary, |n| {
+            if n.action == key {
+                assert!(bounds.is_none());
+                bounds = Some(n.bounds);
+            }
+        });
+        self.tap(bounds.expect("key not on current page"));
+    }
+}
+
+#[test]
+fn activity_touch_entry_is_scoped_to_an_enabled_recipient_and_never_implies_save() {
+    use crate::services::ui::Action::{Erase, Key, Layer, Shift, Submit};
+    for cpu in CPUS {
+        for direct in [false, true] {
+            interact(cpu, move |d| {
+                let note = d.client.workspace.note.text().to_owned();
+                d.begin(Item::Card, direct);
+                d.step(Event::Scale(125));
+                d.open_entry();
+                for action in [Shift, Key('C'), Key('a'), Key('f'), Layer, Shift, Key('é')] {
+                    d.type_key(action);
+                }
+                assert_eq!(d.label(2), "Café");
+                d.step(Event::Text(TOUCH, "e\u{301}"));
+                d.type_key(Erase);
+                assert_eq!(d.label(2), "Café");
+                let n = d.client.portal.exchanges();
+                d.type_key(Submit);
+                assert_eq!(d.client.portal.exchanges(), n);
+                assert_eq!(d.client.keyboard(), None);
+                assert_eq!(d.label(1), "One thing to remember");
+                d.open_entry();
+                d.type_key(Layer);
+                d.tap(d.client.window().unwrap().back);
+                assert_eq!(d.client.keyboard(), None);
+                assert_eq!(d.label(2), "Café");
+                d.open_entry();
+                d.type_key(Shift);
+                d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+                assert_eq!(d.client.keyboard(), None);
+                assert_eq!(d.label(2), "Café");
+                d.step(Event::Text(KEYBOARD, " 2"));
+                d.step(Event::Change(Device::Undock(2, TOUCH)));
+                assert_eq!(d.label(2), "Café 2");
+                d.open_entry();
+                d.tap(d.client.window().unwrap().pause);
+                assert_eq!(d.client.keyboard(), None);
+                assert_ne!(d.client.portal.phase(), Phase::Foreground);
+                d.tap(d.client.window().unwrap().pause);
+                assert_eq!(d.label(2), "Café 2");
+                d.close();
+                d.begin(Item::Card, !direct);
+                assert!(d.label(2).is_empty());
+                d.open_entry();
+                d.type_key(Key('x'));
+                d.type_key(Submit);
+                d.button();
+                assert_eq!(d.label(1), "Saved card");
+                d.close();
+                d.begin(Item::Card, direct);
+                assert_eq!(d.label(2), "x");
+                d.open_entry();
+                d.type_key(Key('y'));
+                d.clock += 60001;
+                assert!(d.client.tick(d.clock).unwrap());
+                assert_eq!(d.client.keyboard(), None);
+                assert_eq!(d.client.page(), Page::Library);
+                d.paint();
+                d.begin(Item::Card, !direct);
+                assert_eq!(d.label(2), "x");
+                d.close();
+                assert_eq!(d.client.workspace.note.text(), note);
+            });
+        }
+    }
+}
+
+#[test]
+fn terminal_taps_remain_local_until_one_line_is_sent_and_retirement_drops_a_draft() {
+    use crate::services::ui::Action::{Erase, Key, Keyboard, Layer, Shift, Submit};
+    for cpu in CPUS {
+        for direct in [false, true] {
+            interact(cpu, move |d| {
+                d.begin(Item::Journal, direct);
+                d.step(Event::Scale(125));
+                let before = d.client.portal.exchanges();
+                d.open_entry();
+                for action in [
+                    Shift,
+                    Key('H'),
+                    Key('i'),
+                    Layer,
+                    Key('!'),
+                    Key('!'),
+                    Erase,
+                    Keyboard,
+                ] {
+                    d.type_key(action);
+                }
+                assert_eq!(d.client.keyboard(), None);
+                assert_eq!(d.client.portal.exchanges(), before);
+                assert_eq!(d.client.draft(), "Hi!");
+                d.open_entry();
+                d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+                d.step(Event::Text(KEYBOARD, " 1"));
+                assert_eq!(d.client.keyboard(), None);
+                assert_eq!(d.client.draft(), "Hi! 1");
+                d.step(Event::Change(Device::Undock(2, TOUCH)));
+                d.open_entry();
+                d.type_key(Submit);
+                assert_eq!(d.client.keyboard(), None);
+                assert!(d.client.draft().is_empty());
+                assert_eq!(
+                    d.client.portal.picture().unwrap().stdout(),
+                    b"Field journal\n> Hi! 1\nSaved\n> "
+                );
+                d.open_entry();
+                d.type_key(Key('z'));
+                d.close();
+                assert_eq!(d.client.keyboard(), None);
+                assert!(d.client.draft().is_empty());
+                d.begin(Item::Journal, !direct);
+                assert_eq!(
+                    d.client.portal.picture().unwrap().stdout(),
+                    b"Field journal\nHi! 1\n> "
+                );
+                d.close();
+                d.pick(Target::Package(Item::Journal));
+                d.pick(Target::Toggle(Rights::DOCUMENT));
+                d.pick(Target::Confirm);
+                assert_eq!(
+                    d.client.portal.picture().unwrap().state(),
+                    Some(State::Exit(23))
+                );
+                d.tap(d.client.window().unwrap().field());
+                assert_eq!(d.client.keyboard(), None);
+                d.tap(d.client.window().unwrap().pause);
+                assert_eq!(d.client.page(), Page::Library);
+            });
+        }
+    }
+}

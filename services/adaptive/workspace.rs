@@ -4,6 +4,7 @@
 use super::{
     display::{Change,Contact,Display,Error as SeatError,Phase,Point,Seat,KEYBOARD,POINTER,TOUCH},
     editor::{Editor,Movement,Position,SAVE_AFTER,MAX_DIRTY},
+    keyboard::Keys,
     terminal::{Effect,Terminal,Text}, tree::{Error as FileError,Tree,ROOT},
     ui::{Action,App,Preferences,Theme},
 };
@@ -46,7 +47,7 @@ pub struct Workspace<'a>{
     pub dialog:Option<Dialog>,
     pub field:Text<62>,
     pub keyboard:bool,
-    pub shift:bool,
+    pub keys:Keys,
     pub cursor:Option<Point>,
     pub(super) captured:[Option<Action>;11],
     pub focus:Focus,
@@ -76,7 +77,7 @@ impl<'a> Workspace<'a>{
         instances[0]=Instance{id:1,status:Life::Foreground};
         Ok(Self{session,docs,note,seat:Seat::new(PANEL,TOUCH)?,terminal:Terminal::new(),
                 preferences,folder,selected:id,first_visible:0,trash:false,dialog:None,
-                field:Text::new(),keyboard:false,shift:false,cursor:None,captured:[None;11],focus:Focus::Editor,
+                field:Text::new(),keyboard:false,keys:Keys::Letters,cursor:None,captured:[None;11],focus:Focus::Editor,
                 error:None,save_error:None,gallery:0,app_library:false,app:App::Notes,instances,next_instance:2,readonly,
                 changes:None,last_theme:Theme::Paper,note_folder:folder})
     }
@@ -177,7 +178,7 @@ impl<'a> Workspace<'a>{
         self.instances[self.app.index()].status=Life::Background;
         self.app=target;
         self.focus=self.normal_focus();
-        self.keyboard=false;
+        self.keyboard=false;self.keys=Keys::Letters;
         Ok(())
     }
     pub fn suspend(&mut self,app:App)->Result<(),Failure>{
@@ -196,7 +197,7 @@ impl<'a> Workspace<'a>{
         self.seat.change(epoch,change)?;
         self.cursor=None;
         self.captured.fill(None);
-        if self.seat.inputs()&TOUCH==0{self.keyboard=false;}
+        if self.seat.inputs()&TOUCH==0{self.keyboard=false;self.keys=Keys::Letters;}
         Ok(())
     }
     pub fn contact(&mut self,c:Contact)->Result<Option<Point>,Failure>{
@@ -275,13 +276,14 @@ impl<'a> Workspace<'a>{
         self.focus=Focus::Dialog;
         self.dialog=Some(dialog);
         self.keyboard=self.seat.inputs()&TOUCH!=0;
+        self.keys=Keys::Letters;
         Ok(())
     }
     fn dismiss(&mut self){
         self.dialog=None;
         self.field.clear();
         self.focus=self.normal_focus();
-        self.keyboard=false;
+        self.keyboard=false;self.keys=Keys::Letters;
     }
     fn confirm(&mut self,dialog:Dialog,now:u64)->Result<(),Failure>{
         self.may_write()?;
@@ -321,7 +323,7 @@ impl<'a> Workspace<'a>{
     }
     fn apply(&mut self,action:Action,now:u64)->Result<Resulting,Failure>{
         use Action::*;
-        if self.dialog.is_some() && !matches!(action,Key(_)|Erase|Submit|Dismiss|Back|Keyboard|FocusField){
+        if self.dialog.is_some() && !matches!(action,Key(_)|Erase|Submit|Dismiss|Back|Keyboard|Shift|Layer|FocusField){
             return Err(Failure::Busy);
         }
         match action{
@@ -343,8 +345,8 @@ impl<'a> Workspace<'a>{
                     self.commit_text(self.seat.epoch(),source,"\n",now)?;
                 }else{return Err(Failure::Unsupported);}
             }
+            Back if self.keyboard=>{self.keyboard=false;self.keys=Keys::Letters;}
             Back if self.dialog.is_some()=>self.dismiss(),
-            Back if self.keyboard=>self.keyboard=false,
             Back if self.app==App::Files=>{
                 if self.trash{self.trash=false;}
                 else if self.folder!=ROOT{self.folder=self.docs.get(self.folder)?.parent;}
@@ -405,16 +407,23 @@ impl<'a> Workspace<'a>{
                 if !changed{return Ok(Resulting::Unchanged);}
             }
             Edit if self.app==App::Notes=>{self.focus=Focus::Editor;return Ok(Resulting::PlaceCaret);}
-            FocusCommand if self.app==App::Terminal=>self.focus=Focus::Command,
-            FocusField if self.dialog.is_some()=>self.focus=Focus::Dialog,
-            Keyboard if self.seat.inputs()&TOUCH!=0=>self.keyboard=!self.keyboard,
+            FocusCommand if self.app==App::Terminal=>{
+                self.focus=Focus::Command;
+                self.keyboard=self.seat.inputs()&TOUCH!=0;
+            }
+            FocusField if self.dialog.is_some()=>{
+                self.focus=Focus::Dialog;
+                self.keyboard=self.seat.inputs()&TOUCH!=0;
+            }
+            Keyboard if self.seat.inputs()&TOUCH!=0=>{
+                self.keyboard=!self.keyboard;
+                self.keys=Keys::Letters;
+                self.focus=if self.dialog.is_some(){Focus::Dialog}else{self.normal_focus()};
+            }
+            Shift|Layer if self.keyboard&&self.seat.inputs()&TOUCH!=0=>self.keys.toggle(action),
             Key(c)=>{
-                if c=='⇧'{self.shift=!self.shift;}
-                else {
-                    let key=if self.shift {c.to_ascii_uppercase()}else{c};
-                    self.commit_text(self.seat.epoch(),TOUCH,key.encode_utf8(&mut[0;4]),now)?;
-                    self.shift=false;
-                }
+                self.commit_text(self.seat.epoch(),TOUCH,c.encode_utf8(&mut[0;4]),now)?;
+                self.keys.consumed();
             }
             Erase=>match self.focus{
                 Focus::Editor=>{self.may_edit()?;self.note.delete(true,now)?;}

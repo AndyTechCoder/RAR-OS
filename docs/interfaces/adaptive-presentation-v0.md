@@ -120,3 +120,10 @@ recipient. Never carry a shift state or character page across application
 switch, suspension, dismissal or loss of touch. The keyboard has no
 clipboard, stored history, prediction or network access. Never store
 an app draft in the native Notes editor or the Terminal history.
+
+Compact Notes and the desktop sidebar both offer New note. Complete the
+current note save before creating another. Files can create a note in
+the current directory. Dismissed keyboards can be reopened from a name
+field or the native terminal prompt. Back with a keyboard dismisses
+entry first. Normal letter and symbol taps may reuse note edit damage.
+Changing a key label requires repainting the keyboard too.

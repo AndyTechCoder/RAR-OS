@@ -74,6 +74,17 @@ fn edit(w:&mut Workspace<'_>,epoch:u64,device:u8,text:&str,now:u64)->Result<Disp
 }
 
 fn activate(w:&mut Workspace<'_>,action:Action,now:u64,point:Option<(i32,i32)>)->Result<Dispatch,Failure>{
+    // On the stable letter/symbol pages a key does not change the
+    // keyboard itself. Use the same wrapping and edit damage as a hardware
+    // text commitment. A one-shot page also needs its labels repainted.
+    if let Action::Key(ch)=action && w.keyboard && w.dialog.is_none() &&
+       w.focus==Focus::Editor && w.cursor.is_none() &&
+       matches!(w.keys,super::keyboard::Keys::Letters|super::keyboard::Keys::Symbols) {
+        w.captured.fill(None);
+        let result=edit(w,w.seat.epoch(),TOUCH,ch.encode_utf8(&mut [0;4]),now);
+        w.error=result.as_ref().err().copied();
+        return result;
+    }
     let change=w.perform(action,now)?;
     match change{
         Resulting::Applications=>return Ok(Dispatch::Applications),
@@ -84,6 +95,10 @@ fn activate(w:&mut Workspace<'_>,action:Action,now:u64,point:Option<(i32,i32)>)-
             w.note.select(offset,offset)?;
         },
         _=>(),
+    }
+    if w.focus==Focus::Editor&&matches!(action,Action::Key(_)|Action::Erase|Action::Submit|
+                                        Action::Undo|Action::Redo|Action::Keyboard){
+        reveal(w)?;
     }
     Ok(Dispatch::Redraw(Scene::new(w).g.screen))
 }
@@ -321,6 +336,88 @@ mod tests{
         w.save(|_|Ok(())).unwrap();
         assert_eq!(w.docs().get(2).unwrap().version,4);
     }
+    #[test]
+    fn ordinary_key_taps_skip_the_keyboard_pixels(){
+        let (mut docs,mut buf)=([0;8192],[0;8192]);
+        let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+        let mut cache=Cache::new();
+        let mut prior=vec![0;320*480];
+        w.save(|_|Ok(())).unwrap();
+        w.perform(Action::Keyboard,0).unwrap();
+        check_damage(&w,&mut cache,&mut prior,Dispatch::Mode);
+        for ch in "type several words on screen and keep on going with a longer paragraph".chars(){
+            let scene=Scene::new(&w);
+            let keys=scene.g.keyboard;
+            let mut target=Rect::default();
+            scene.visit(|c|if c.node.action==Action::Key(ch){target=c.node.bounds});
+            assert!(!target.empty());
+            let (x,y)=target.center();
+            let d=order(&mut w,Event::Touch(x as u16,y as u16),3).unwrap();
+            let Dispatch::Edit(regions)=d else{panic!("full update");};
+            assert!(regions.iter().all(|r|r.clip(keys).empty()));
+            check_damage(&w,&mut cache,&mut prior,d);
+        }
+    }
+
+    #[test]
+    fn native_touch_fields_share_keys_without_carrying_state(){
+        use super::super::keyboard::Keys;
+        use Action::*;
+        fn tap(w:&mut Workspace<'_>,a:Action,time:u64){
+            let scene=Scene::new(w);
+            let mut bounds=Rect::default();
+            scene.visit(|c|if c.node.action==a&&c.interactive(){bounds=c.node.bounds});
+            assert!(!bounds.empty(),"{a:?}");
+            let (x,y)=bounds.center();
+            assert_eq!(scene.hit(x,y),Some(a));
+            let scale=w.seat.active().scale as i32;
+            order(w,Event::Touch((x*scale/100) as u16,(y*scale/100) as u16),time).unwrap();
+        }
+        for scale in [100,110,125]{
+            let (mut docs,mut buf)=([0;8192],[0;8192]);
+            let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+            order(&mut w,Event::Scale(scale),1).unwrap();
+            tap(&mut w,Keyboard,1);
+            assert!(w.keyboard);
+            for key in [Shift,Key('C'),Key('a'),Key('f'),Layer,Shift,Key('é'),Layer,Key('!'),Key('!'),Erase,Layer]{
+                tap(&mut w,key,2);
+            }
+            assert!(w.note.text().starts_with("Café!"));
+            let draft=w.continuity();
+            assert_eq!(Scene::new(&w).index_of(New),Option::None);
+            assert_eq!(w.perform(New,3),Err(Failure::Busy));
+            assert_eq!(w.continuity(),draft);
+            for i in 0..20{
+                tap(&mut w,Submit,3+i);
+                tap(&mut w,Key('x'),3+i);
+                let at=w.note.position().caret;
+                assert!(Scene::new(&w).rows().any(|r|r.start<=at&&r.end>=at));
+            }
+            tap(&mut w,Shift,24);
+            let editing=w.continuity();
+            order(&mut w,Event::Change(Change::Dock(EXTERNAL,KEYBOARD|POINTER)),25).unwrap();
+            assert_eq!(editing,w.continuity());
+            assert!(!w.keyboard&&w.keys==Keys::Letters);
+            order(&mut w,Event::Change(Change::Undock(2,TOUCH)),26).unwrap();
+            w.save(|_|Ok(())).unwrap();
+            if scale==100 {tap(&mut w,Switch(App::Files),26);}
+            tap(&mut w,New,27);
+            tap(&mut w,Layer,27);
+            tap(&mut w,Keyboard,27);
+            assert!(!w.keyboard);
+            tap(&mut w,FocusField,27);
+            assert!(w.keyboard&&w.keys==Keys::Letters);
+            for key in [Shift,Key('N'),Key('2'),Layer,Key('-'),Layer,Shift,Key('B'),Submit]{tap(&mut w,key,28);}
+            assert_eq!(w.title(),"N2-B");
+            assert!(!w.keyboard);
+            tap(&mut w,Switch(App::Terminal),29);
+            for key in [Keyboard,Key('p'),Key('w'),Key('d'),Submit,Layer,Keyboard]{tap(&mut w,key,30);}
+            assert!(!w.terminal.output.as_str().is_empty());
+            assert!(!w.keyboard&&w.keys==Keys::Letters);
+            assert!(w.note.text().is_empty());
+        }
+    }
+
     #[test]
     fn wrap_scroll_both_directions(){
         let (mut docs,mut buf)=([0;4096],[0;4096]);

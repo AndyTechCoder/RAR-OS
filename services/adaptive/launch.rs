@@ -21,11 +21,12 @@ use super::{
         editor::cluster_len,
         font::{Cache, Face},
         input::{self, Dispatch},
+        keyboard::{self, Keys, Return},
         paint::Canvas,
         render,
         theme::Style,
         tree::{Error as FileError, Tree},
-        ui::{Preferences, Rect},
+        ui::{Action as KeyAction, Preferences, Rect},
         workspace::{Failure, Workspace},
     },
     surface::{Hit, Layout, Window},
@@ -60,6 +61,27 @@ struct Stamp {
     epoch: u64,
 }
 
+/// A page belongs to one live recipient. The editor and the terminal
+/// continue to own their respective bytes. Focus changes close entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Recipient {
+    Field(u32),
+    Line,
+}
+impl Recipient {
+    fn primary(self) -> Return {
+        match self {
+            Self::Field(_) => Return::Done,
+            Self::Line => Return::Send,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Keypad {
+    recipient: Recipient,
+    page: Keys,
+}
+
 pub struct Front<'a, 'b, S, C> {
     pub workspace: &'a mut Workspace<'b>,
     pub portal: &'a mut Portal<S, C>,
@@ -73,6 +95,7 @@ pub struct Front<'a, 'b, S, C> {
     native_damage: Option<[Rect; 4]>,
     edited: bool,
     draft: Text<512>,
+    keys: Option<Keypad>,
     scroll: i32,
     reveal: bool,
     notice: Option<(Text<64>, Text<192>)>,
@@ -93,6 +116,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             native_damage: None,
             edited: false,
             draft: Text::EMPTY,
+            keys: None,
             scroll: 0,
             reveal: true,
             notice: None,
@@ -116,6 +140,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     pub fn draft(&self) -> &str {
         self.draft.as_str()
     }
+    pub fn keyboard(&self) -> Option<(Keys, Return)> {
+        self.keys.map(|k| (k.page, k.recipient.primary()))
+    }
     pub fn screen(&self) -> Rect {
         let d = self.workspace.seat.layout();
         Rect::new(0, 0, d.width.into(), d.height.into())
@@ -123,13 +150,18 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     pub fn window(&self) -> Result<Window> {
         let start = self.active.ok_or(Error::Closed)?;
         let d = self.workspace.seat.layout();
-        Window::new(
+        let w = Window::new(
             d.width,
             d.height,
             self.workspace.preferences,
             start.item,
             self.portal.selected()?.route,
-        )
+        )?;
+        if self.keys.is_some() {
+            w.editing()
+        } else {
+            Ok(w)
+        }
     }
     pub fn drawer(&self) -> Result<Drawer> {
         let review = match self.page {
@@ -150,6 +182,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     }
     fn show(&mut self, page: Page) {
         self.page = page;
+        self.keys = None;
         self.focus = None;
         self.painted = None;
         // Asynchronous storage or lease changes have no input damage.
@@ -328,12 +361,17 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     self.notice = Some((Text::new(n.title())?, Text::new(n.body())?));
                 }
             }
-            Delivery::Hidden(_) => (),
+            Delivery::Hidden(_) => self.keys = None,
             Delivery::Finished => self.retire(),
             Delivery::Refused(e) => {
                 self.retire();
                 self.show(Page::Problem(e));
             }
+        }
+        if let Some(keys) = self.keys
+            && (self.notice.is_some() || self.recipient()? != Some(keys.recipient))
+        {
+            self.keys = None;
         }
         Ok(())
     }
@@ -346,6 +384,10 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         let w = self.window()?;
         match target {
             Hit::Close | Hit::Library => self.invoke(Action::Finish),
+            Hit::Back if self.keys.is_some() => {
+                self.dismiss_keys();
+                Ok(())
+            }
             Hit::Back if !foreground || self.portal.picture()?.state().is_some() => {
                 self.invoke(Action::Finish)
             }
@@ -357,7 +399,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     Some(State::Exit(_) | State::Signal(_))
                 ) =>
             {
-                Ok(())
+                self.invoke(Action::Finish)
             }
             Hit::Pause => self.invoke(Action::Pause),
             _ if !foreground => Ok(()),
@@ -393,6 +435,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 self.invoke(Action::Keys(Text::new("n")?))
             }
             Some(State::Input) => {
+                self.dismiss_keys();
                 let mut text = self.draft;
                 text.push("\n")?;
                 self.invoke(Action::Keys(text))?;
@@ -432,7 +475,11 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 None
             }
             None => {
-                let Some(n) = picture.controls.focused().filter(|n| n.role == Role::Edit) else {
+                let Some(n) = picture
+                    .controls
+                    .focused()
+                    .filter(|n| n.role == Role::Edit && picture.controls.available(n.id))
+                else {
                     return Ok(());
                 };
                 edited.push(n.text.as_str())?;
@@ -473,7 +520,49 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         }
     }
 
-    fn tap(&mut self, x: i32, y: i32, now: u64) -> Result<()> {
+    fn recipient(&mut self) -> Result<Option<Recipient>> {
+        if self.page != Page::Application || self.portal.phase() != Phase::Foreground {
+            return Ok(None);
+        }
+        let picture = self.portal.picture()?;
+        Ok(match picture.state() {
+            Some(State::Input) if picture.image().is_none() => Some(Recipient::Line),
+            None => picture
+                .controls
+                .focused()
+                .filter(|n| n.role == Role::Edit && picture.controls.available(n.id))
+                .map(|n| Recipient::Field(n.id)),
+            _ => None,
+        })
+    }
+    fn dismiss_keys(&mut self) {
+        self.keys = None;
+        self.reveal = true;
+    }
+    fn type_key(&mut self, mut keys: Keypad, action: KeyAction) -> Result<()> {
+        if self.recipient()? != Some(keys.recipient) {
+            self.dismiss_keys();
+            return Ok(());
+        }
+        match action {
+            KeyAction::Shift | KeyAction::Layer => {
+                keys.page.toggle(action);
+                self.keys = Some(keys);
+            }
+            KeyAction::Key(c) => {
+                keys.page.consumed();
+                self.keys = Some(keys);
+                self.text(Some(c.encode_utf8(&mut [0; 4])))?;
+            }
+            KeyAction::Erase => self.text(None)?,
+            KeyAction::Keyboard => self.dismiss_keys(),
+            KeyAction::Submit if keys.recipient == Recipient::Line => self.enter()?,
+            KeyAction::Submit => self.dismiss_keys(),
+            _ => return Err(Error::State),
+        }
+        Ok(())
+    }
+    fn tap(&mut self, x: i32, y: i32, now: u64, touch: bool) -> Result<()> {
         if self.notice.take().is_some() {
             return Ok(());
         }
@@ -485,17 +574,51 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 }
             }
             Page::Application => {
+                let region = keyboard::bounds(self.screen());
+                if let Some(keys) = self.keys
+                    && region.contains(x, y)
+                {
+                    if let Some(action) = keys.page.hit(region, x, y) {
+                        self.type_key(keys, action)?;
+                    }
+                    return Ok(());
+                }
                 let w = self.window()?;
                 let mut target = w.hit(x, y);
+                let mut request = None;
                 if target == Some(Hit::Body) && self.portal.phase() == Phase::Foreground {
                     let picture = self.portal.picture()?;
                     if picture.state().is_none() {
                         let layout = Layout::new(w, &picture.controls, self.scroll, false)?;
                         target = layout.hit(x, y);
+                        if let Some(Hit::Control(cmd)) = target
+                            && let Action::Event(Input::Focus(id)) = cmd.action
+                        {
+                            request = Some(Recipient::Field(id));
+                        }
+                    } else if picture.state() == Some(State::Input)
+                        && picture.image().is_none()
+                        && w.field().contains(x, y)
+                        && !w.send().contains(x, y)
+                    {
+                        request = Some(Recipient::Line);
                     }
                 }
                 if let Some(hit) = target {
                     self.press(hit, x, y)?;
+                    if touch
+                        && let Some(recipient) = request
+                        && self.notice.is_none()
+                        && self.recipient()? == Some(recipient)
+                    {
+                        if self.keys.is_none_or(|k| k.recipient != recipient) {
+                            self.keys = Some(Keypad {
+                                recipient,
+                                page: Keys::Letters,
+                            });
+                        }
+                        self.reveal = true;
+                    }
                 }
             }
             Page::Problem(_) => self.show(Page::Library),
@@ -572,7 +695,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             let result = input::frame(self.workspace, logical, now);
             return Ok(match result {
                 Ok(Dispatch::Mode) => {
-                    self.reveal = true;
+                    self.dismiss_keys();
                     if self.active.is_some() && self.portal.phase() == Phase::Foreground {
                         self.invoke(Action::Resize)?;
                     }
@@ -622,7 +745,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     if seat.contact(contact) != Ok(Some(point)) {
                         return Ok(Change::Ignored);
                     }
-                    self.tap(point.x.into(), point.y.into(), now)?;
+                    self.tap(point.x.into(), point.y.into(), now, touch)?;
                 }
             }
             Event::Key(code) if self.workspace.seat.inputs() & KEYBOARD != 0 => {
@@ -729,6 +852,10 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         }
         if self.page != Page::Native {
             let mut c = Canvas::new(pixels, width, height, cache).ok_or(Error::Bounds)?;
+            if let Some((keys, primary)) = self.keyboard() {
+                let style = Style::from(self.workspace.preferences);
+                c.clip(area, |c| keys.draw(c, keyboard::bounds(s), style, primary));
+            }
             if let Some((title, body)) = self.notice() {
                 let w = self.window()?;
                 c.clip(area, |c| message(c, w, title, body));

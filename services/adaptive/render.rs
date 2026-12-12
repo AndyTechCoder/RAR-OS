@@ -37,8 +37,9 @@ fn symbol(c:&mut Canvas<'_>,r:Rect,action:Action,ink:Ink){
             if matches!(action,Action::NewFolder){
                 c.path((a,b),&[(-10,6),(-10,-8),(-4,-8),(-2,-6),(10,-6),(10,7),(-10,7)],1,ink);
             }
-            path(c,&[(-4,0),(4,0)]);
-            path(c,&[(0,-4),(0,4)]);
+            let length=if action==Action::New{7}else{4};
+            path(c,&[(-length,0),(length,0)]);
+            path(c,&[(0,-length),(0,length)]);
         }
         Action::Rename=>{
             path(c,&[(-7,7),(-6,3),(4,-7),(7,-4),(-3,6),(-7,7)]);
@@ -161,13 +162,15 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
                 let f=if s.g.wide{st.meta}else{st.label};
                 let tx=r.x+if s.g.wide{17}else{12};
                 if !s.g.wide{c.path((tx,y),&[(4,-5),(-1,0),(4,5)],2,p.accent);}
-                c.label(Rect::new(tx+if s.g.wide{0}else{13},r.y,r.w-27,r.h),name,f,
-                    if s.g.wide{p.muted}else{p.accent},false);
+                if s.g.wide || f.measure(name)<=r.w-27{
+                    c.label(Rect::new(tx+if s.g.wide{0}else{13},r.y,r.w-27,r.h),name,f,
+                        if s.g.wide{p.muted}else{p.accent},false);
+                }
             }else{c.label(r.inset(14,0),name,st.label,p.accent,false);}
         }
         Look::Icon=>{
             if node.selected{c.rounded(r.inset(3,3),st.item_corner,p.selected);}
-            symbol(c,r,node.action,if matches!(node.action,Action::Save|Action::Submit){accent}else{muted});
+            symbol(c,r,node.action,if matches!(node.action,Action::New|Action::Save|Action::Submit){accent}else{muted});
         }
         Look::Library=>{
             let v=if s.g.wide{y}else{y-6};
@@ -255,15 +258,7 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
                 c.fill(Rect::new(end+1,y-st.body.height()/2,2,st.body.height()+1),accent);
             });
         }
-        Look::Key=>{
-            c.rounded(r.inset(2,2),6,if node.selected{p.selected}else{p.paper});
-            let mut data=[0;4];
-            let text=match node.action{
-                Action::Key(' ')=>"Space",Action::Key('⇧')=>"↑",Action::Key(ch) if s.w.shift=>ch.to_ascii_uppercase().encode_utf8(&mut data),
-                Action::Keyboard=>"↓",Action::Erase=>"←",Action::Submit=>"Enter",_=>name,
-            };
-            c.label(r.inset(2,2),text,st.body,ink,true);
-        }
+        Look::Key=>s.w.keys.draw_key(c,node,st),
         Look::Dialog=>{
             c.shade(s.g.screen,0,108,|_,_|0x0b1626);
             c.rounded(r,st.corner,p.paper);

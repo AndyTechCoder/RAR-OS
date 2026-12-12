@@ -140,6 +140,42 @@ impl Window {
             wide,
         })
     }
+    /// The trusted keyboard uses the bottom of the physical surface.
+    /// Retain the header and both navigation targets even at 125% scale.
+    pub fn editing(mut self) -> Result<Self> {
+        // Even if a wider touch display is introduced, remove the outer
+        // margins during entry to keep the nav and the field in reach.
+        if self.wide {
+            self.wide = false;
+            self.frame = self.screen;
+            self.header = Rect {
+                h: 54,
+                ..self.frame
+            };
+            self.back = Rect::new(4, 3, 48, 48);
+            self.close = Rect::new(self.screen.right() - 52, 3, 48, 48);
+            self.nav = Rect {
+                h: 52,
+                ..self.screen
+            };
+            self.library = Rect { w: 100, ..self.nav };
+            self.pause = Rect::new(self.nav.right() - 54, self.nav.y, 54, self.nav.h);
+            self.content = Rect::new(22, 60, self.screen.w - 44, 0);
+        }
+        let bottom = super::services::keyboard::bounds(self.screen).y;
+        let top = bottom - self.nav.h;
+        self.nav.y = top;
+        self.library.y = top;
+        self.pause.y = top;
+        self.frame.h = top - self.frame.y;
+        self.content.h = top - 8 - self.content.y;
+        if self.content.h < 108 {
+            return Err(Error::Bounds);
+        }
+        self.cover = Rect::default();
+        self.viewport = self.content;
+        Ok(self)
+    }
     pub fn badge(&self) -> Rect {
         Rect::new(
             self.library.right(),

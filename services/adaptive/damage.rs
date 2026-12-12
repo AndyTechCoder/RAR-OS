@@ -3,8 +3,8 @@
 #![forbid(unsafe_code)]
 use super::super::contract::bridge::Route;
 use super::{
-    Cache, Channel, Error, Front, Page, Phase, Point, Preferences, Rect, Result, Rights, Stamp,
-    Start, State, Store, Target,
+    Cache, Channel, Error, Front, Keypad, Page, Phase, Point, Preferences, Rect, Result, Rights,
+    Stamp, Start, State, Store, Target, keyboard,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +35,7 @@ struct Last {
     selection: Option<Selection>,
     scroll: i32,
     notice: bool,
+    keys: Option<Keypad>,
 }
 
 pub struct Retained<'a> {
@@ -144,6 +145,7 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
             selection,
             scroll: self.scroll,
             notice: self.notice.is_some(),
+            keys: self.keys,
         })
     }
     fn repaint(&self, old: Option<Last>, now: Last) -> Result<Damage> {
@@ -157,6 +159,7 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
             || old.preferences != now.preferences
             || old.screen != screen
             || old.selection != now.selection
+            || old.keys.map(|k| k.recipient) != now.keys.map(|k| k.recipient)
             || old.sequence.checked_add(1) != Some(now.sequence)
         {
             return Ok(full);
@@ -184,6 +187,9 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
             (Page::Application, Page::Application) => {
                 let w = self.window()?;
                 let body = now.selection.ok_or(Error::State)?.body;
+                if old.keys != now.keys {
+                    areas.add(screen, keyboard::bounds(screen));
+                }
                 if old.notice || now.notice {
                     areas.add(screen, w.content);
                 } else if old.stamp.epoch != now.stamp.epoch {

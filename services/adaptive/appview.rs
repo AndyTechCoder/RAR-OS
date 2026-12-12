@@ -258,7 +258,7 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
     }
 }
 
-fn chrome(c: &mut Canvas<'_>, w: Window, paused: bool) {
+fn chrome(c: &mut Canvas<'_>, w: Window, paused: bool, finished: bool) {
     let st = w.style;
     let p = st.color;
     if w.wide {
@@ -369,7 +369,9 @@ fn chrome(c: &mut Canvas<'_>, w: Window, paused: bool) {
         c.line((a, y - 4), (a, y + 4), 1, p.on_accent);
     }
     let origin = w.pause.center();
-    if paused {
+    if finished {
+        c.path(origin, &[(-8, -1), (-2, 5), (8, -6)], 2, p.accent);
+    } else if paused {
         c.path(origin, &[(-4, -8), (7, 0), (-4, 8), (-4, -8)], 2, p.accent);
     } else {
         for dx in [-3, 3] {
@@ -599,32 +601,39 @@ fn terminal(
         State::Exit(_) => "Stopped",
         State::Signal(_) => "Interrupted",
     };
-    let head = Rect::new(interior.x, interior.y, interior.w, 22);
-    c.label(
-        head,
-        if direct { "Terminal" } else { "Session" },
-        st.label,
-        accent,
-        false,
-    );
-    c.label(
-        Rect::new(
-            head.right() - st.meta.measure(status),
-            head.y,
-            st.meta.measure(status),
-            head.h,
-        ),
-        status,
-        st.meta,
-        dim,
-        true,
-    );
     let footer = if state == State::Input { 52 } else { 0 };
+    let heading = if interior.h >= 34 + row + footer {
+        34
+    } else {
+        0
+    };
+    if heading != 0 {
+        let head = Rect::new(interior.x, interior.y, interior.w, 22);
+        c.label(
+            head,
+            if direct { "Terminal" } else { "Session" },
+            st.label,
+            accent,
+            false,
+        );
+        c.label(
+            Rect::new(
+                head.right() - st.meta.measure(status),
+                head.y,
+                st.meta.measure(status),
+                head.h,
+            ),
+            status,
+            st.meta,
+            dim,
+            true,
+        );
+    }
     let area = Rect::new(
         interior.x,
-        head.bottom() + 12,
+        interior.y + heading,
         interior.w,
-        interior.h - 34 - footer,
+        interior.h - heading - footer,
     );
     let size = (area.h / row).max(1);
     let mut sequence = 0;
@@ -733,7 +742,18 @@ pub fn draw(
         if c.limit().clip(w.content) == c.limit() {
             c.fill(w.content, w.style.color.paper);
         } else {
-            chrome(c, w, matches!(content, Content::Paused));
+            chrome(
+                c,
+                w,
+                matches!(content, Content::Paused),
+                matches!(
+                    content,
+                    Content::Console {
+                        state: State::Exit(_) | State::Signal(_),
+                        ..
+                    }
+                ),
+            );
         }
         c.clip(w.content, |c| match content {
             Content::Controls(l) => controls(c, l),
