@@ -325,30 +325,37 @@ printf '%s\n' 'Fixed closed-peer fault/expiry adapters and integrated journey he
 
 # Private adaptive profile. Same isolated host scratch and budget as above.
 # No launcher entry, device access or cross-architecture execution.
+# Compile no_std objects here. A metadata archive duplicates the fixtures
+# and no subsequent command imports a .rlib. Check the two retained files
+# after each compile, including between the two suites.
+check_adaptive_scratch() {
+    set -- $(/usr/bin/du -sk "$work")
+    printf 'Adaptive retained scratch KiB %s (limit 8192)\n' "$1"
+    [ "$1" -le 8192 ]
+}
 /usr/bin/python3 -I -B tools/rar-lab/adaptive/tests.py
 for source in core/adaptive/memory.rs nucleus/adaptive/shared.rs tests/adaptive/calculator.rs services/adaptive/lib.rs services/connected/lib.rs tests/connected/nic.rs services/compat/lib.rs tests/compat/views.rs; do
     /usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --test -D warnings -C strip=symbols -C debuginfo=0 -C opt-level=1 -C debug-assertions=yes -C overflow-checks=yes "$source" -o "$work/focused-tests"
+    check_adaptive_scratch
     "$work/focused-tests" --test-threads=1
-    /usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --crate-type lib -D warnings -C opt-level=s -C overflow-checks=yes -C panic=abort "$source" -o "$work/focused.rlib"
-    set -- $(/usr/bin/du -sk "$work")
-    [ "$1" -le 8192 ]
+    /usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --crate-type lib --emit=obj -D warnings -C opt-level=s -C overflow-checks=yes -C panic=abort "$source" -o "$work/focused.rlib"
+    check_adaptive_scratch
 done
 
 # Exercise each task inventory, including the configuration with both
 # independent native and compatibility executables.
 for flags in '--cfg rar_compat' '--cfg rar_pad' '--cfg rar_pad --cfg rar_compat' '--cfg rar_seat'; do
     /usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 $flags --test -D warnings -C strip=symbols -C debuginfo=0 -C opt-level=1 -C debug-assertions=yes -C overflow-checks=yes nucleus/adaptive/shared.rs -o "$work/focused-tests"
+    check_adaptive_scratch
     "$work/focused-tests" --test-threads=1
-    set -- $(/usr/bin/du -sk "$work")
-    [ "$1" -le 8192 ]
 done
 
 # Exercise normalized input, capture and damage under the seat configuration.
 /usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --cfg rar_seat --test -D warnings -C strip=symbols -C debuginfo=0 -C opt-level=1 -C debug-assertions=yes -C overflow-checks=yes services/adaptive/lib.rs -o "$work/focused-tests"
+check_adaptive_scratch
 "$work/focused-tests" --test-threads=1
-/usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --cfg rar_seat --crate-type lib -D warnings -C opt-level=s -C overflow-checks=yes -C panic=abort services/adaptive/lib.rs -o "$work/focused.rlib"
-set -- $(/usr/bin/du -sk "$work")
-[ "$1" -le 8192 ]
+/usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --cfg rar_seat --crate-type lib --emit=obj -D warnings -C opt-level=s -C overflow-checks=yes -C panic=abort services/adaptive/lib.rs -o "$work/focused.rlib"
+check_adaptive_scratch
 
 # The combined mobile/runtime/volume harness reuses the same two bounded
 # outputs. Optimize the combined suite for size and retain overflow and debug
@@ -359,8 +366,8 @@ set -- $(/usr/bin/du -sk "$work")
 # calculator. The last two runs share all the same bounded files.
 for client in '' '--cfg rar_pad'; do
     /usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --test -D warnings -C strip=symbols -C debuginfo=0 -C opt-level=s -C debug-assertions=yes -C overflow-checks=yes --cfg rar_composition $client tests/compat/portal.rs -o "$work/focused-tests"
+    check_adaptive_scratch
     "$work/focused-tests" --test-threads=1
     /usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --crate-type lib --emit=obj -D warnings -C opt-level=s -C overflow-checks=yes -C panic=abort $client tests/compat/portal.rs -o "$work/focused.rlib"
-    set -- $(/usr/bin/du -sk "$work")
-    [ "$1" -le 8192 ]
+    check_adaptive_scratch
 done
