@@ -11,6 +11,22 @@ for name in ("guard", "build", "launch", "app_frames", "pair", "controller", "ve
 
 
 class Lab(unittest.TestCase):
+    def test_reviewed_capture_limits_match_the_input_fixtures(self):
+        limits=scope["CAPTURES"]
+        self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair",
+                                      "recovery","apps_arm64","apps_x64"})
+        for token in [b"12345678",b"deadbeef"]:
+            frames=tuple(len(scope["app_frames"](token,n)[1])+1 for n in (1,2))
+            self.assertEqual(frames,(17,9))
+            for name in ("apps_arm64","apps_x64"):
+                self.assertEqual(limits[name],frames)
+            self.assertEqual(limits["session"],(len(scope["session_frames"](token)[1]),0))
+        self.assertEqual(limits["pair"],(1,1,0))
+        self.assertEqual(limits["workspace"],(3,))
+        self.assertEqual(limits["boot"],(0,))
+        self.assertEqual(limits["recovery"],(1,1))
+        self.assertEqual(limits["persistence"],(0,0))
+
     def test_application_frames(self):
         path = HERE.parents[2] / "tests/compat/session.hex"
         self.assertEqual(scope["frame_fixture"](), path.read_text())

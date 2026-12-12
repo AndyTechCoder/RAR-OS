@@ -20,6 +20,13 @@ DOCKER = ["/usr/local/bin/docker", "--host=unix:///var/run/docker.sock"]
 ROOT = Path("/workspace/RAR-OS")
 WORK = Path("/workspace/work/rar-evidence")
 MIB = 1024 * 1024
+# One count per guest boot, fixed by the reviewed launcher. The guest
+# cannot add an extra capture or choose an alternative input script.
+CAPTURES = {
+    "boot": (0,), "workspace": (3,), "persistence": (0, 0),
+    "session": (6, 0), "pair": (1, 1, 0), "recovery": (1, 1),
+    "apps_arm64": (17, 9), "apps_x64": (17, 9),
+}
 GIT = ["/usr/bin/git", "--no-replace-objects"]
 
 
@@ -182,8 +189,7 @@ def main(controller, source, arch, scenario):
             "rootless managed Docker")
     pin, rev = revision(controller), revision(source)
     require(globals().get("TRUSTED_PIN") == pin, "use the pinned bootstrap")
-    require(arch in ("arm64", "x86_64") and scenario in ("boot", "workspace", "persistence", "session", "pair", "recovery",
-        "apps_arm64", "apps_x64"), "profile")
+    require(arch in ("arm64", "x86_64") and scenario in CAPTURES, "profile")
     images = json.loads(trusted(pin, "images.json"))
     require(images["build"]["id"] != images["launch"]["id"], "image separation")
     nonce = secrets.token_hex(4)
@@ -229,23 +235,14 @@ def main(controller, source, arch, scenario):
             blob += other
         result = execute(pin, images, "launch", call, blob, directory, "launch", records)
         boots = json.loads(result)
-        require(len(boots) == len(tokens), "boot count")
-        for boot, token in zip(boots, tokens, strict=True):
+        require(len(boots) == len(tokens) == len(CAPTURES[scenario]), "boot count")
+        for boot, token, count in zip(boots, tokens, CAPTURES[scenario], strict=True):
             serial = base64.b64decode(boot["serial"], validate=True)
             print("guest", boot["status"], repr(serial[-1400:]), repr(boot["stderr"][:512]))
             require(boot["complete"] is True and boot["status"] == 0 and
                     b"RAR-PANIC:" not in serial and
                     [line for line in serial.splitlines() if line.startswith(b"RAR-CHALLENGE:")]
                     == [b"RAR-CHALLENGE:" + token.encode()], "guest completion")
-            count = 3 if scenario == "workspace" else 0
-            if scenario == "session" and token == nonce:
-                count = 6
-            if optional:
-                count = 15 if token == nonce else 8
-            if scenario == "recovery":
-                count = 1
-            if scenario == "pair" and token != third:
-                count = 1
             require(len(boot["frames"]) == count, "capture count")
         summary["passed"] = True
     finally:
