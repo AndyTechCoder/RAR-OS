@@ -426,6 +426,26 @@ destination asks whether to keep editing or discard the changes.
 Returning from a child with Back still cancels that child. Forced
 revocation always takes precedence over this confirmation.
 
+### Signed layouts and the Postcard draft
+
+Catalog entries 18 and 19 use [compiled resources](compiled-resources-v0.md)
+and the [orientation protocol](runtime-isolation-v0.md#orientation-and-compiled-layout).
+The review sheet retains the full application name even where a grid tile
+uses a shorter caption. Presentation changes invalidate the previous input
+stamp. The model measurement includes the two extent bits in the size word.
+Resource changes affect bound text. A status set by an explicit operation,
+such as a save receipt, stays unchanged after the display changes.
+
+Postcard binds the save button of the current Home activity to the body
+key in its own preference file. Check the package, signed release, current
+editor, file name, header, UTF-8 string and commit count. A Waypoints
+message with identical field numbers or an identical value cannot name
+this file. Request 37 opens a private editor. Cancel retains the parent
+draft. A returned value changes the parent without saving. Version 2
+requests a busy indicator in that child. Automatic selection uses the
+original runtime for the entire application before launch. A resource
+failure, invalid signature or service denial cannot cause a retry.
+
 ## Card and command-line drafts
 
 Use the same trusted confirmation for an edited Pocket card and an unsent

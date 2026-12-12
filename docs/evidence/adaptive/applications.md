@@ -457,3 +457,56 @@ private receipt-gated checkpoint, layout matrix, dirty state protection,
 new events and pin. The evidence reader now compares and hashes the
 same bounded reference bytes. Rechecking the previous workspace,
 recovery and density records with this change also passed.
+
+## Postcard and extended connector input
+
+The [baseline records](postcard-baseline.json) use source and independently
+reviewed controller `f2927ffb5b0b7cdbef8a3e087cee37ba2d9c647f`.
+Its controller file has SHA-256
+`3b90b9420f74151c522806028d7d086adfd55c519507f027ad90da651ee42959`.
+Use the [Postcard lab recipe](../../../tools/rar-lab/adaptive/README.md#orientation-and-long-sessions).
+The offline verifier at `34f9e1fabc1cfa7387b30bf554e5e038411b7ad2`
+corrects a review finding before accepting these records. The second
+discard sheet persists across display loss. The verifier now requires
+the exact three recorded states 14, 17 and 18. A mutation test checks
+every insertion or omission of a discard state and every altered grant.
+
+Postcard is an independently authored DEX application. It loads signed
+resource tables and binary XML into two activities. Both APKs are the
+same bytes on both boards and both application CPU profiles. They use no
+JNI library. The [resource tests](../../../tests/compat/resources.rs)
+compare explicitly direct and automatic execution, signed table and
+layout changes, listener delivery, casting, retained edits and repeated
+reflow. The [contract](../../interfaces/compiled-resources-v0.md)
+lists bounds and platform differences. This does not establish general
+Android SDK or arbitrary resource compiler support.
+
+All four combinations produced identical builds on repetition and completed
+two boots. The 88 virtual display captures, eight model hashes and eight
+repaint summaries matched the host reference. The 2,240 accepted actions
+include Stop on each boot. All 12 repeated input packets were rejected.
+The first session uses touch, an actual pointer drag, copy, preview,
+cancel, pause and resume across both source layouts. It then reopens in
+direct mode and verifies clipboard isolation. The test moves through a
+256-character string one cluster at a time, inserts the challenge at a
+known offset after generation 255, extends a selection, rejects a stale
+save and replaces the selection after generation 511. The serial preview
+is bounded. The model hash and full-frame checks continue to the end.
+
+An approved update uses the original renderer for the complete second
+release because its child uses an indeterminate indicator. A fresh
+guest recovers the saved message, cancels an edit, opens with no storage
+access, attempts to save and requires a discard decision. Fresh consent
+restores the prior message. A second challenge survives another save
+and a change of route. Both boots reject a v1 downgrade, contain the
+optional task's storage fault and show the native workspace again.
+
+| Board | Opens | Median and maximum open ticks | Maximum action ticks | Maximum sampled shell stack | Maximum sampled worker stack |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ARM64 | 14 | 2 and 7 | 3 | 2,174,256 B | 678,512 B |
+| x86-64 | 14 | 2 and 6 | 2 | 2,187,456 B | 613,936 B |
+
+The 28 opens include four adapted, twelve direct and twelve fallback.
+These numbers include installation, updates and fresh opens on a
+100 Hz guest clock. Stack samples are lower bounds on actual peaks.
+Logical repaint areas count submissions, before any physical scaling.
