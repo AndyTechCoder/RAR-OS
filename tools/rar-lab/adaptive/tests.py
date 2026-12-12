@@ -5,7 +5,7 @@ import unittest
 
 HERE = Path(__file__).parent
 scope = {"__name__": "data_only"}
-for name in ("guard", "build", "launch", "controller"):
+for name in ("guard", "build", "launch", "pair", "controller", "verify"):
     path = HERE / (name + ".py")
     exec(compile(path.read_text(), str(path), "exec"), scope)
 
@@ -33,6 +33,61 @@ class Lab(unittest.TestCase):
         for bad in ("amd64", "arm", "x86_64 -device", "", "../"):
             with self.assertRaises(ValueError):
                 scope["profile"](bad)
+
+    def test_closed_pair(self):
+        for arch in ("arm64","x86_64"):
+            for index in (0,1):
+                cmd = scope["pair_args"](arch,index,12)
+                self.assertEqual(cmd.count("-netdev"),1)
+                self.assertEqual(cmd[cmd.index("-netdev")+1],"socket,id=rar-net,fd=12")
+                self.assertEqual(cmd[cmd.index("-nic")+1],"none")
+                self.assertIn("-S",cmd)
+                self.assertTrue(all(f"/tmp/peer{index}/" in a for a in cmd if "/tmp/" in a))
+                for bad in ("tap","user,id","bridge,","udp:","tcp:","hostfwd","/dev/","-virtfs"):
+                    self.assertNotIn(bad, " ".join(cmd))
+                model = "virtio-net-device" if arch == "arm64" else "ne2k_isa"
+                mac = scope["MACS"][index]
+                props = dict(mac=mac,netdev="rar-net",realized=True,bootindex=-1)
+                if arch=="x86_64":
+                    props.update(iobase=768,irq=5)
+                text = (f"rar-nic: index=0,type=nic,model={model},macaddr={mac}\n"
+                        " \\ rar-net: index=0,type=socket,socket: fd=12 unix\n")
+                status = dict(running=False,status="prelaunch")
+                scope["inventory"](arch,index,12,text,status,props)
+                for bad in (text + "tap\n",text.replace("fd=12","fd=4"),text.replace("socket","bridge")):
+                    with self.assertRaises(ValueError):
+                        scope["inventory"](arch,index,12,bad,status,props)
+                for values in (dict(props,netdev="other"),dict(props,bootindex=0),dict(props,realized=False)):
+                    with self.assertRaises(ValueError):
+                        scope["inventory"](arch,index,12,text,status,values)
+                with self.assertRaises(ValueError):
+                    scope["inventory"](arch,index,12,text,dict(status,running=True),props)
+        for i,fd in ((0,1),(0,-1),(0,4096),(1,"4"),(2,12),(True,12)):
+            with self.assertRaises(ValueError):
+                scope["pair_args"]("arm64",i,fd)
+
+    def test_relay(self):
+        def checksum(b):
+            v = sum(int.from_bytes(b[i:i+2],"big") for i in range(0,len(b),2))
+            while v>65535:
+                v = (v&65535)+(v>>16)
+            return (65535-v).to_bytes(2,"big")
+        def segment(seq):
+            eth = bytes.fromhex("0252415207020252415207010800")
+            ip = bytes.fromhex("45000428000040004006") + bytes(2) + bytes.fromhex("c0000215c0000216")
+            ip = ip[:10]+checksum(ip)+ip[12:]
+            body = bytes.fromhex("c74424e3") + seq.to_bytes(4,"big") + bytes.fromhex("000000035018200000000000") + bytes(1024)
+            tag = checksum(ip[12:]+bytes.fromhex("00060414")+body)
+            return eth + ip + body[:16]+tag+body[18:]
+        wire = scope["Relay"]()
+        a,b = segment(100),segment(1124)
+        for bad in (a[:30],a[1:],bytes(1515),a[:-1]+b"x",a[:800]+b"RARDROP0"+a[808:],
+                    a[:34]+bytes(22)+a[56:],a[:15]+bytes(11)+a[26:]):
+            with self.assertRaises(ValueError):
+                wire.route(0,bad)
+        self.assertEqual([wire.route(0,p) for p in (a,b,a)], [0,2,1])
+        self.assertEqual(wire.report()["recovered"],1)
+        self.assertEqual(wire.report()["frames"],[3,0])
 
     def test_framing(self):
         elf = bytearray(1024)

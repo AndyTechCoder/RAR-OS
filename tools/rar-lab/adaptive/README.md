@@ -91,3 +91,32 @@ fixture for the new synthetic volume, delivered in four fixed chunks over UART.
 The second guest must read the first guest's challenge from a named document,
 check the saved files and return without changing the device digest. The test
 keeps no keys or user content from outside the lab.
+
+## Closed pair
+
+The separate pair scenario builds each ISA twice at the same source
+revision. The selected architecture sends and the other receives. Both
+bounded artifacts are hashed individually and in order, and copied into
+different files. No device file, directory or credential is shared with the
+host. Within the launch container each emulator inherits only its own end
+of a different connected, unnamed AF_UNIX datagram pair, in addition to
+stdio. A bounded relay at the two remaining ends accepts only the fixed
+private Ethernet profiles. No TAP, user-mode IP, listeners or forwarding.
+The Docker network remains disabled. Both machines begin stopped. Validate
+the QMP network inventory before starting either vCPU. No option or
+command is chosen by a guest.
+
+Task 0 gets its own fresh volume fixture. The launcher generates ephemeral
+pair and endpoint seeds inside the disposable launch container. Evidence
+contains status, lengths, checksums and hashes, never a packet dump or seed
+transcript. Drop one client data segment, duplicate one later segment and
+observe retransmission. Both machines must show the matching note, close
+the session and power down. Boot a new reader from the receiving image
+with no NIC. The only carried device is the receiver's data disk, and the
+reader must leave its digest unchanged. Check all three file digests
+against a separately computed expected document.
+
+The two-guest phase shares a single bounded launch container. Keep the
+same affinity, scratch and CPU limits and a 40 second deadline for the
+pair. The launcher additionally checks the aggregate resident sizes and
+maintains the 130 second overall wall limit, including the fresh reader.

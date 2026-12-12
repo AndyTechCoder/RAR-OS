@@ -43,12 +43,12 @@ def artifact(arch, blob, expected):
         raise ValueError("unknown guest")
 
 
-def capture(frame):
+def capture(frame, control="/tmp/control.sock"):
     # QMP is private to this process and QEMU. No forwarding of guest text.
     path = "/tmp/capture" + str(frame) + ".ppm"
     with socket.socket(socket.AF_UNIX) as q:
         q.settimeout(2)
-        q.connect("/tmp/control.sock")
+        q.connect(control)
         with q.makefile("rb") as stream:
             check("QMP" in json.loads(stream.readline(8192)), "QMP greeting")
             for command in [{"execute": "qmp_capabilities"},
@@ -128,9 +128,9 @@ def boot(arch, scenario, nonce, episode, volume):
     # A guest can only solicit the next fixed lab event, once and in order.
     # No host paths, filenames, guest commands or shell are accepted.
     mode = {"boot": b"B", "workspace": b"W", "persistence": b"P" if episode == 1 else b"R",
-            "session": b"J" if episode == 1 else b"A"}[scenario]
+            "session": b"J" if episode == 1 else b"A", "paired_read": b"T"}[scenario]
     exchanges = [(b"RAR-LAB:READY", nonce + b"\n" + mode)]
-    if scenario in ("persistence", "workspace", "session"):
+    if scenario in ("persistence", "workspace", "session", "paired_read"):
         for i in range(4):
             exchanges.append((f"RAR-LAB:VOLUME-{i}".encode(), volume[i*8:i*8+8] + b"\n"))
     if scenario == "workspace":

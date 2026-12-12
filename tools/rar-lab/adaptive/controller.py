@@ -182,7 +182,7 @@ def main(controller, source, arch, scenario):
             "rootless managed Docker")
     pin, rev = revision(controller), revision(source)
     require(globals().get("TRUSTED_PIN") == pin, "use the pinned bootstrap")
-    require(arch in ("arm64", "x86_64") and scenario in ("boot", "workspace", "persistence", "session"), "profile")
+    require(arch in ("arm64", "x86_64") and scenario in ("boot", "workspace", "persistence", "session", "pair"), "profile")
     images = json.loads(trusted(pin, "images.json"))
     require(images["build"]["id"] != images["launch"]["id"], "image separation")
     nonce = secrets.token_hex(4)
@@ -206,10 +206,26 @@ def main(controller, source, arch, scenario):
         blob = images_out[0]
         require(blob == images_out[1] and 1024 <= len(blob) <= 16 * MIB, "reproducibility")
         call = f"launch({arch!r},{scenario!r},{sha(blob)!r},{nonce!r},{second!r},{volume!r})"
+        tokens = [nonce, second] if scenario in ("persistence", "session") else [nonce]
+        if scenario == "pair":
+            peer = "arm64" if arch == "x86_64" else "x86_64"
+            third, other_volume = secrets.token_hex(4), secrets.token_hex(16)
+            tokens = [nonce, second, third]
+            require(len(set(tokens)) == 3 and volume != other_volume, "pair collision")
+            summary.update(peer=peer, third=third, other_volume=other_volume)
+            others = [execute(pin, images, "build", f"build({peer!r},{packer!r})", src,
+                              directory, "peer-" + suffix, records) for suffix in ("a","b")]
+            other = others[0]
+            require(other == others[1] and 1024 <= len(other) <= 16*MIB
+                    and len(blob) + len(other) <= 20*MIB, "peer reproduction")
+            call = trusted(pin, "pair.py") + "\n" + (
+                f"pair({arch!r}, {len(blob)}, {(sha(blob),sha(other))!r}, "
+                f"{tokens!r}, {(volume,other_volume)!r})")
+            blob += other
         result = execute(pin, images, "launch", call, blob, directory, "launch", records)
         boots = json.loads(result)
-        require(len(boots) == (2 if scenario in ("persistence","session") else 1), "boot count")
-        for boot, token in zip(boots, (nonce, second)):
+        require(len(boots) == len(tokens), "boot count")
+        for boot, token in zip(boots, tokens, strict=True):
             serial = base64.b64decode(boot["serial"], validate=True)
             print("guest", boot["status"], repr(serial[-1400:]), repr(boot["stderr"][:512]))
             require(boot["complete"] is True and boot["status"] == 0 and
@@ -219,6 +235,8 @@ def main(controller, source, arch, scenario):
             count = 3 if scenario == "workspace" else 0
             if scenario == "session" and token == nonce:
                 count = 6
+            if scenario == "pair" and token != third:
+                count = 1
             require(len(boot["frames"]) == count, "capture count")
         summary["passed"] = True
     finally:

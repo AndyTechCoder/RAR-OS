@@ -117,31 +117,115 @@ def session(run,boot,events,episodes):
                 physical_widths=dimensions)
 
 
+
+def paired(run, boot, events, episodes):
+    i = len(episodes)
+    token = run["nonce"]
+    note = f"North pier walk\nRoute  {token}\nMeet by the jetty at nine.\nBring a flask and the red map.\n\nTide samples\n"
+    note += "".join(f"Point {j:03}  Tide {120 + ((j*37 + int(token,16)%93)%189):03} cm\n"
+                    for j in range(512))
+    contents = note.encode()
+    proof = f"RAR-LINK:FILE={token},{len(contents)},{sha(contents)}"
+    body = events[events.index("RAR-APP:IPC-OK")+1:-1]
+    require(body[:4] == [f"RAR-LAB:VOLUME-{n}" for n in range(4)], "pair volume")
+    require(boot["disk"] != sha(bytes(8388608)), "empty paired disk")
+    if i == 2:
+        require(not boot["frames"] and body[4:] == [proof, "RAR-LINK:REOPENED"]
+                and boot["disk"] == episodes[1]["disk"], "fresh receiving volume")
+        require("-netdev" not in boot["argv"], "network on reader")
+        return dict(reopened=True,arch=run["peer"])
+    require(body[4:21] == ["RAR-LINK:PREPARED"] + ["RAR-LAB:SEED"]*16, "pair enrollment")
+    require(body[-2:] == [proof, "RAR-LAB:SHARED"], "delivery")
+    changes = body[21:-3]
+    require(changes.count("RAR-LINK:COMMITTED") == i, "unexpected commit count")
+    if i:
+        require(changes.index("RAR-LINK:COMMITTED") > changes.index("RAR-LINK:STAGE=7")
+                and changes.index("RAR-LINK:COMMITTED") < changes.index("RAR-LINK:STAGE=9"),
+                "commit ordering")
+        changes.remove("RAR-LINK:COMMITTED")
+    stages = [int(s[-1]) for s in changes if re.fullmatch("RAR-LINK:STAGE=[0-9]",s)]
+    require(len(stages)==len(changes) and sorted(set(stages))==stages and stages[-1:]==[9]
+            and set([5,6,7,9] if i else range(8)) <= set(stages), "wire progress")
+    match = re.fullmatch("RAR-LINK:RECEIPT="+run["second"]+",([0-9]+(?:,[0-9]+){7})",body[-3])
+    require(match is not None, "authenticated receipt")
+    elapsed,tx,rx,dropped,records,retries,disorder,dups = map(int,match[1].split(","))
+    require(0<elapsed<6000 and 0<tx<=2048 and 0<rx<=2048 and dropped<64 and records>=4,
+            "link budget")
+    require(boot["inventory"] is True and boot["nic"]["mac"] == f"02:52:41:52:07:0{i+1}"
+            and boot["argv"].count("-netdev")==1 and "-S" in boot["argv"], "pair inventory")
+    require(len(boot["frames"]) == 1, "pair display")
+    data = raster(base64.b64decode(boot["frames"][0],validate=True),320,12)
+    require(data.count(bytes.fromhex("006e65"))>5000 and data.count(bytes.fromhex("fffefa"))>18000,
+            "missing notification or surface")
+    if not i:
+        trace = boot["wire"]
+        require(0 < boot["resident_kib"] < 1700*1024, "resident memory cap")
+        require(trace["lost"]==trace["duplicate"]==1 and trace["recovered"]>0 and trace["later"]>0
+                and retries>0 and re.fullmatch("[0-9a-f]{64}",trace["sha256"]), "missing recovery")
+        for j,counts in enumerate(trace["packets"]):
+            require(counts["arp"]>=1 and counts["dhcp"]>=2 and counts["dns"]>=2
+                    and counts["echo"]>=1 and counts["tcp"]>=5 and sum(counts.values())==trace["frames"][j]
+                    and trace["octets"][j] <= 2097152, "protocol evidence")
+        require(trace["octets"][0] > len(contents), "missing upload")
+        additions = dict(arch=run["arch"],wire=trace,peak_kib=boot["resident_kib"])
+    else:
+        trace = episodes[0]["connection"]["wire"]
+        require(boot["disk"] != episodes[0]["disk"] and episodes[0]["frames"][0] !=
+                sha(base64.b64decode(boot["frames"][0],validate=True)), "distinct roles")
+        require(disorder>0, "reordering")
+        additions = dict(arch=run["peer"])
+    require(trace["frames"][i]==tx and rx<=trace["frames"][1-i]+1, "guest/relay counters")
+    return dict(elapsed_ticks=elapsed,tx=tx,rx=rx,discarded=dropped,records=records,retries=retries,
+                out_of_order=disorder,duplicates=dups,document_sha256=sha(contents),**additions)
+
+
 def verify(directory):
     run = json.loads((directory / "run.json").read_bytes())
     require(run["passed"] is True, "failed run")
     require(run["images"] == json.loads(Path(__file__).with_name("images.json").read_bytes()), "images")
     records = run["records"]
-    require([r["phase"] for r in records] == ["build-a", "build-b", "launch"], "phases")
+    pair = run["scenario"] == "pair"
+    phases = ["build-a", "build-b"] + (["peer-a", "peer-b"] if pair else []) + ["launch"]
+    require([r["phase"] for r in records] == phases, "phases")
+    require(len(set(record["id"] for record in records)) == len(records), "reused container")
     for record in records:
         require(record["exit"] == record["client"] == 0 and not record["oom"], "exit")
         out = (directory / (record["phase"] + ".out")).read_bytes()
         require(sha(out) == record["output"], "output hash")
         log = (directory / (record["phase"] + ".log")).read_text()
-        kind = record["phase"].split("-")[0]
+        kind = "launch" if record["phase"]=="launch" else "build"
         require(log.startswith("RAR-LAB:verified " + json.dumps(run["images"][kind]["tools"],
                                                                sort_keys=True) + "\n"), "identity")
-    a,b,launch = records
-    require(a["id"] != b["id"] and a["input"] == b["input"] and a["program"] == b["program"]
-            and a["output"] == b["output"] == launch["input"], "reproduction")
+    a,b,launch = records[0],records[1],records[-1]
+    require(a["input"] == b["input"] and a["program"] == b["program"]
+            and a["output"] == b["output"], "reproduction")
+    summary = {}
+    if pair:
+        c,d = records[2:4]
+        require(c["input"] == d["input"] == a["input"] and c["program"] == d["program"]
+                and c["program"] != a["program"] and c["output"] == d["output"], "peer reproduction")
+        require({run["arch"],run["peer"]}=={"arm64","x86_64"} and run["volume"]!=run["other_volume"]
+                and len({run["nonce"],run["second"],run["third"]})==3, "separation")
+        payload = (directory/"build-a.out").read_bytes() + (directory/"peer-a.out").read_bytes()
+        require(launch["input"] == sha(payload), "paired launch input")
+        summary.update(peer_build_sha256=c["output"],peer_build_count=2,peer=run["peer"])
+    else:
+        require(a["output"] == launch["input"], "launch input")
     boots = json.loads(out)
-    require(len(boots) == (2 if run["scenario"] in ("persistence","session") else 1), "count")
+    tokens = [run["nonce"]]
+    if pair or run["scenario"] in ("persistence","session"):
+        tokens.append(run["second"])
+    if pair:
+        tokens.append(run["third"])
+    require(len(boots) == len(tokens), "count")
     episodes = []
-    for boot, token in zip(boots, (run["nonce"], run["second"])):
+    for boot, token in zip(boots,tokens,strict=True):
         require(boot["complete"] is True and boot["status"] == 0, "guest")
         serial = base64.b64decode(boot["serial"], validate=True)
-        events = transcript(serial, run["arch"], token)
+        events = transcript(serial, run["peer"] if pair and episodes else run["arch"], token)
         extra = {}
+        if pair:
+            extra["connection"] = paired(run,boot,events,episodes)
         if run["scenario"] == "workspace":
             extra["presentation"] = workspace(boot,events,token,directory,run["source"])
         if run["scenario"] == "session":
@@ -169,7 +253,7 @@ def verify(directory):
     return dict(source=run["source"], controller=run["controller"], arch=run["arch"],
                 scenario=run["scenario"], runner=run["os"], docker=run["docker"],
                 build_sha256=a["output"], build_count=2, launch_sha256=launch["output"],
-                images={k:v["id"] for k,v in run["images"].items()}, episodes=episodes)
+                images={k:v["id"] for k,v in run["images"].items()}, episodes=episodes, **summary)
 
 
 if __name__ == "__main__":
