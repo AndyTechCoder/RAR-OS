@@ -216,3 +216,27 @@ Across all combinations, 64 launches ran, all 104 display captures
 matched replay and all eight model digests agreed. For one two-boot
 journey, 94 full and 69 partial paints covered 23,938,890 of 31,801,344
 logical pixels, a reduction of 24.7% against full recomposition.
+
+### Physical density on both boards
+
+[Four application runs](density-apps.json) on
+`f88e2302c1963cc9f1fea2adb00d1ddee89a6fe1` used the same reviewed
+`8aeff92c76107239f666ce31156102e4a44ed0b8` controller and the same
+profile-switch journey, now with physical-resolution text and curves.
+All 104 captures matched the independent compositions and all eight
+model digests matched. The display buffer plus font cache fell from
+1,415,680 to 1,411,584 bytes. Tests measure the largest 40 px faces,
+including W, y, j and accents, against a larger reference mask.
+
+| Virtual board | Opens | Median dispatch | Median paint | Median open | Maximum open |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ARM64 | 32 | 1 | 1 | 3 | 21 |
+| x86-64 | 32 | 1 | 1 | 2 | 10 |
+
+Units are virtual 100 Hz timer ticks. The earlier medians were 2 ticks
+on both boards. This experiment establishes sharper fractional output
+and a memory saving. Guest timings do not establish faster launches.
+The slowest open on each board was Coast in the x86-64 program set,
+a direct graphics fallback that executed 53,163 instructions. On ARM64
+17 of those 21 ticks were spent in dispatch. Do not infer physical
+performance from emulator timings.
