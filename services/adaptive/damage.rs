@@ -1,0 +1,230 @@
+//! Retain one exclusively borrowed logical buffer. Never retain a picture,
+//! a command, an application string, a grant token or a reference to a worker.
+#![forbid(unsafe_code)]
+use super::super::contract::bridge::Route;
+use super::{
+    Cache, Channel, Error, Front, Page, Phase, Point, Preferences, Rect, Result, Rights, Stamp,
+    Start, State, Store, Target,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Body {
+    Controls,
+    Bitmap,
+    Terminal(State),
+    Hidden(Phase),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Selection {
+    app: Start,
+    route: Route,
+    body: Body,
+    rights: Rights,
+}
+
+#[derive(Clone, Copy)]
+struct Last {
+    stamp: Stamp,
+    page: Page,
+    sequence: u16,
+    screen: Rect,
+    preferences: Preferences,
+    cursor: Option<Point>,
+    focus: Option<Target>,
+    selection: Option<Selection>,
+    scroll: i32,
+    notice: bool,
+}
+
+pub struct Retained<'a> {
+    pixels: &'a mut [u32],
+    font: &'a mut Cache,
+    last: Option<Last>,
+}
+
+impl<'a> Retained<'a> {
+    pub fn new(pixels: &'a mut [u32], font: &'a mut Cache) -> Self {
+        Self {
+            pixels,
+            font,
+            last: None,
+        }
+    }
+    pub fn pixels(&self) -> &[u32] {
+        self.pixels
+    }
+    pub fn invalidate(&mut self) {
+        self.last = None;
+    }
+}
+
+/// At most four native edit areas plus old and new cursor bounds. Collapse to
+/// a full repaint if a future implementation emits more. Every region is
+/// clipped before presentation. Duplicate or nested regions have no effect.
+#[derive(Clone, Copy, Default)]
+pub struct Damage {
+    areas: [Rect; 6],
+    count: usize,
+}
+impl Damage {
+    fn full(screen: Rect) -> Self {
+        let mut value = Self::default();
+        value.areas[0] = screen;
+        value.count = 1;
+        value
+    }
+    fn add(&mut self, screen: Rect, area: Rect) {
+        let area = area.clip(screen);
+        if area.empty() || self.regions().iter().any(|&r| area.clip(r) == area) {
+            return;
+        }
+        let mut i = 0;
+        while i < self.count {
+            let r = self.areas[i];
+            if r.clip(area) == r {
+                self.count -= 1;
+                self.areas[i] = self.areas[self.count];
+            } else {
+                i += 1;
+            }
+        }
+        if self.count == self.areas.len() {
+            *self = Self::full(screen);
+            return;
+        }
+        self.areas[self.count] = area;
+        self.count += 1;
+        if self.pixels() >= screen.w * screen.h {
+            *self = Self::full(screen);
+        }
+    }
+    pub fn regions(&self) -> &[Rect] {
+        &self.areas[..self.count]
+    }
+    pub fn pixels(&self) -> i32 {
+        self.regions().iter().map(|r| r.w * r.h).sum()
+    }
+}
+
+impl<S: Store, C: Channel> Front<'_, '_, S, C> {
+    fn describe(&mut self) -> Result<Last> {
+        let selection = if self.page == Page::Application {
+            let phase = self.portal.phase();
+            let body = if phase != Phase::Foreground {
+                Body::Hidden(phase)
+            } else {
+                // Revalidate even for a stationary cursor or ignored event.
+                let picture = self.portal.picture()?;
+                if picture.image().is_some() {
+                    Body::Bitmap
+                } else if let Some(state) = picture.state() {
+                    Body::Terminal(state)
+                } else {
+                    Body::Controls
+                }
+            };
+            Some(Selection {
+                app: self.active.ok_or(Error::Closed)?,
+                route: self.portal.selected()?.route,
+                body,
+                rights: self.grants,
+            })
+        } else {
+            None
+        };
+        Ok(Last {
+            stamp: self.stamp(),
+            page: self.page,
+            sequence: self.sequence,
+            screen: self.screen(),
+            preferences: self.workspace.preferences,
+            cursor: self.workspace.cursor,
+            focus: self.focus,
+            selection,
+            scroll: self.scroll,
+            notice: self.notice.is_some(),
+        })
+    }
+    fn repaint(&self, old: Option<Last>, now: Last) -> Result<Damage> {
+        let screen = now.screen;
+        let full = Damage::full(screen);
+        let Some(old) = old else {
+            return Ok(full);
+        };
+        if old.stamp.display != now.stamp.display
+            || old.stamp.invocation != now.stamp.invocation
+            || old.preferences != now.preferences
+            || old.screen != screen
+            || old.selection != now.selection
+            || old.sequence.checked_add(1) != Some(now.sequence)
+        {
+            return Ok(full);
+        }
+        let mut areas = Damage::default();
+        match (old.page, now.page) {
+            (Page::Native, Page::Native) => {
+                let Some(pending) = self.native_damage else {
+                    return Ok(full);
+                };
+                for r in pending {
+                    areas.add(screen, r);
+                }
+            }
+            (Page::Sheet(before), Page::Sheet(after))
+                if before.start.item == after.start.item
+                    && before.start.cpu == after.start.cpu
+                    && before.update == after.update =>
+            {
+                if old.focus != now.focus || before != after {
+                    areas.add(screen, self.drawer()?.sheet);
+                }
+            }
+            (Page::Library, Page::Library) if old.focus == now.focus => (),
+            (Page::Application, Page::Application) => {
+                let w = self.window()?;
+                let body = now.selection.ok_or(Error::State)?.body;
+                if old.notice || now.notice {
+                    areas.add(screen, w.content);
+                } else if old.stamp.epoch != now.stamp.epoch {
+                    areas.add(screen, w.viewport);
+                } else {
+                    match body {
+                        Body::Controls if old.scroll != now.scroll || self.reveal => {
+                            areas.add(screen, w.viewport)
+                        }
+                        Body::Terminal(State::Input) if self.edited => areas.add(screen, w.field()),
+                        _ => (),
+                    }
+                }
+            }
+            (Page::Problem(a), Page::Problem(b)) if a == b => (),
+            _ => return Ok(full),
+        }
+        if old.cursor != now.cursor {
+            for point in [old.cursor, now.cursor].into_iter().flatten() {
+                areas.add(
+                    screen,
+                    Rect::new(i32::from(point.x) - 4, i32::from(point.y) - 4, 24, 28),
+                );
+            }
+        }
+        Ok(areas)
+    }
+
+    pub fn refresh(&mut self, buffer: &mut Retained<'_>) -> Result<Damage> {
+        // A failed or interrupted paint may have changed any part of the
+        // buffer. Publish the next stamp only after the entire draw succeeds.
+        self.painted = None;
+        let old = buffer.last.take();
+        let mut next = self.describe()?;
+        let changes = self.repaint(old, next)?;
+        for &rect in changes.regions() {
+            self.compose(buffer.pixels, buffer.font, rect)?;
+        }
+        next.scroll = self.scroll;
+        buffer.last = Some(next);
+        self.painted = Some(next.stamp);
+        Ok(changes)
+    }
+}

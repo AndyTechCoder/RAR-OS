@@ -9,11 +9,12 @@ use crate::{
         view::{Input, Phase, Role},
     },
     drawer::Target,
-    launch::{Change, Front, Page},
+    launch::{Change, Damage, Front, Page, Retained},
     services::{
         connector::{Event, Frame},
         display::{Change as Device, KEYBOARD, POINTER, TOUCH},
         font::Cache,
+        scanout,
         ui::{App, Rect},
         workspace::{EXTERNAL, Workspace},
     },
@@ -24,6 +25,9 @@ struct Display<'a, 'b, 'c> {
     client: Front<'a, 'b, Memory, Link<'c, Endpoint>>,
     pixels: Vec<u32>,
     cache: Cache,
+    buffer: Retained<'a>,
+    scan: Vec<u32>,
+    damage: Damage,
     clock: u64,
 }
 fn interact(cpu: Cpu, work: impl FnOnce(&mut Display<'_, '_, '_>) + Send + 'static) {
@@ -31,10 +35,15 @@ fn interact(cpu: Cpu, work: impl FnOnce(&mut Display<'_, '_, '_>) + Send + 'stat
         let mut storage = vec![0; 32768];
         let mut input = vec![0; 16384];
         let mut system = Workspace::sample(1, &mut storage, &mut input).unwrap();
+        let mut backing = vec![u32::MAX; 640 * 480 + 1];
+        let mut font = Cache::new();
         let mut display = Display {
             client: Front::new(&mut system, p, cpu),
             pixels: vec![0; 640 * 480 + 1],
             cache: Cache::new(),
+            buffer: Retained::new(&mut backing, &mut font),
+            scan: vec![u32::MAX; 640 * 480 + 1],
+            damage: Damage::default(),
             clock: 10,
         };
         display.paint();
@@ -47,12 +56,49 @@ impl Display<'_, '_, '_> {
     fn paint(&mut self) {
         let screen = self.client.screen();
         let len = (screen.w * screen.h) as usize;
+        self.damage = self.client.refresh(&mut self.buffer).unwrap();
+        let device = self.client.workspace.seat.active();
+        let physical = usize::from(device.width) * usize::from(device.height);
+        let scan = |frame: &[u32], out: &mut [u32], rect: Rect| {
+            if device.scale == 100 {
+                for y in rect.y..rect.bottom() {
+                    let at = y as usize * usize::from(device.width) + rect.x as usize;
+                    out[at..at + rect.w as usize].copy_from_slice(&frame[at..at + rect.w as usize]);
+                }
+            } else {
+                assert!(scanout::scaled(device, frame, rect, |index, pixel| out
+                    [index] =
+                    pixel));
+            }
+        };
+        for &rect in self.damage.regions() {
+            assert_eq!(rect.clip(screen), rect);
+            scan(self.buffer.pixels(), &mut self.scan, rect);
+        }
         self.pixels.fill(u32::MAX);
         self.client
             .paint(&mut self.pixels, &mut self.cache)
             .unwrap();
         assert!(!self.pixels[..len].contains(&u32::MAX));
         assert_eq!(self.pixels[len], u32::MAX);
+        let mut reference = vec![u32::MAX; physical];
+        scan(&self.pixels, &mut reference, screen);
+        for (name, expected, actual) in [
+            ("composition", &self.pixels[..len], self.buffer.pixels()),
+            ("scanout", &reference[..], &self.scan[..]),
+        ] {
+            if let Some(i) = expected.iter().zip(actual).position(|(a, b)| a != b) {
+                panic!(
+                    "{name} step {} {:?} pixel {i} differed inside {:?}: {:x} != {:x}",
+                    self.client.sequence(),
+                    self.client.page(),
+                    self.damage.regions(),
+                    expected[i],
+                    actual[i]
+                );
+            }
+            assert_eq!(*actual.last().unwrap(), u32::MAX);
+        }
     }
     fn step(&mut self, event: Event<'_>) -> Change {
         let epoch = self.client.sequence().into();
@@ -361,8 +407,7 @@ fn native_draft_survives_an_unconfirmed_write_behind_an_app_or_at_close() {
             let change = d.client.event(close, d.clock).unwrap();
             assert_eq!(change, Change::Finish);
             assert_eq!(
-                d.client
-                    .checkpoint(change, |_| panic!("offline retry")),
+                d.client.checkpoint(change, |_| panic!("offline retry")),
                 Err(Failure::Offline)
             );
             assert_eq!(d.client.workspace.note.text(), draft);
@@ -373,4 +418,63 @@ fn native_draft_survives_an_unconfirmed_write_behind_an_app_or_at_close() {
             assert!(d.client.workspace.note.dirty());
         });
     }
+}
+
+#[test]
+fn cursor_damage_never_reopens_an_expired_picture_and_scaling_rebuilds_both_edges() {
+    interact(Cpu::X64, |d| {
+        d.begin(Item::Card, false);
+        d.step(Event::Text(TOUCH, "Fire"));
+        assert!(d.damage.pixels() < d.client.screen().w * d.client.screen().h / 2);
+        d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+        assert_eq!(d.damage.pixels(), 640 * 480);
+        for scale in [110, 125, 100] {
+            d.step(Event::Scale(scale));
+            let s = d.client.screen();
+            assert_eq!(d.damage.pixels(), s.w * s.h);
+            for (x, y) in [
+                (0, 0),
+                (639, 479),
+                (327, 284),
+                (9, 472),
+                (637, 2),
+                (36, 42),
+                (537, 342),
+            ] {
+                d.step(Event::Pointer(x, y));
+                assert!(d.damage.pixels() <= 2 * 24 * 28);
+            }
+            d.step(Event::Pointer(537, 342));
+            assert!(d.damage.regions().is_empty());
+            d.step(Event::Text(KEYBOARD, "!"));
+            assert!(d.damage.pixels() < s.w * s.h);
+        }
+        let old = d.client.portal.command(Action::Finish);
+        d.client
+            .portal
+            .catalog()
+            .revoke(old.invocation, Rights::VIEW)
+            .unwrap();
+        assert!(d.client.refresh(&mut d.buffer).is_err());
+        d.client.problem(Error::Revoked);
+        d.paint();
+        assert_eq!(d.damage.pixels(), 640 * 480);
+        assert_eq!(d.client.page(), Page::Problem(Error::Revoked));
+    });
+}
+
+#[test]
+fn console_draft_is_local_and_only_its_entry_needs_scanout() {
+    interact(Cpu::Arm64, |d| {
+        d.begin(Item::Journal, true);
+        let before = d.client.portal.exchanges();
+        for text in ["É", "cho", " ", "✓"] {
+            d.step(Event::Text(TOUCH, text));
+            let entry = d.client.window().unwrap().field();
+            assert_eq!(d.damage.regions(), &[entry]);
+        }
+        assert_eq!(d.client.portal.exchanges(), before);
+        d.close();
+        assert!(d.client.draft().is_empty());
+    });
 }

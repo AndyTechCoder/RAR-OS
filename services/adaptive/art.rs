@@ -7,26 +7,49 @@ fn grain(x:i32,y:i32)->i32{
     ((n.wrapping_mul(n|1)>>27)&7)as i32-3
 }
 
+#[derive(Clone,Copy,Default)]
+struct Arcs {u:i32,a:i32,b:i32,d:i32,e:i32}
+fn arcs(x:i32,width:i32)->Arcs{
+    let u=x*1024/width;
+    Arcs{u,a:260+(u-900)*(u-900)/1200,b:1050-(u-20)*(u-20)/1560,
+         d:750+(u-400)*(u-400)/820,e:974-(u-830)*(u-830)/1230}
+}
+
+/// Precompute the four boundaries once per column. All layers are
+/// opaque, so evaluate only the last layer covering a given pixel.
 pub fn backdrop(c:&mut Canvas<'_>,r:Rect,contrast:bool){
     if contrast {c.fill(r,0);return;}
-    // Intersecting long arcs in a shared 1024-unit coordinate space.
+    let clip=r.clip(c.limit());
+    if clip.empty()||r.w>65535||r.h>65535{return;}
+    let mut limit=[Arcs::default();640];
+    let left=clip.x-r.x;
+    for (i,value) in limit.iter_mut().take(clip.w as usize).enumerate(){
+        *value=arcs(left+i as i32,r.w);
+    }
+    let (mut previous,mut v)=(-1,0);
     c.shade(r,0,255,|x,y|{
-        let u=x*1024/r.w;
-        let v=y*1024/r.h;
-        let n=grain(x,y);
-        let layer=|a,b,t:i32|mix(a,b,(t+n).clamp(0,255)as u32);
-        let mut ink=layer(0x101e3d,0x337f88,(1024-u+v)/6);
-        let a=260+(u-900)*(u-900)/1200;
-        if v<a{ink=layer(0x2d6876,0x152941,(a-v)/2+70);}
-        let b=1050-(u-20)*(u-20)/1560;
-        if v>b{ink=layer(0x49b8aa,0x136475,(v-b)*2);}
-        let d=750+(u-400)*(u-400)/820;
-        if v>d{ink=layer(0x255e71,0x173252,v-d);}
-        let e=974-(u-830)*(u-830)/1230;
-        if v>e{ink=layer(0x103044,0x257982,(v-e)/2);}
-        ink
+        if previous!=y{v=y*1024/r.h;previous=y;}
+        let column=limit.get((x-left)as usize).copied().unwrap_or_else(||arcs(x,r.w));
+        let Arcs{u,a,b,d,e}=column;
+        let (first,second,t)=if v>e{(0x103044,0x257982,(v-e)/2)}
+            else if v>d{(0x255e71,0x173252,v-d)}
+            else if v>b{(0x49b8aa,0x136475,(v-b)*2)}
+            else if v<a{(0x2d6876,0x152941,(a-v)/2+70)}
+            else{(0x101e3d,0x337f88,(1024-u+v)/6)};
+        mix(first,second,(t+grain(x,y)).clamp(0,255)as u32)
     });
 }
+
+/// The middle section of a rounded panel covers the layers behind it.
+pub fn behind(c:&mut Canvas<'_>,screen:Rect,panel:Rect,corner:i32,contrast:bool){
+    c.outside(panel.inset(0,corner),|c|{
+        backdrop(c,screen,contrast);
+        for (dy,r,alpha) in [(7,6,16),(5,3,24),(3,1,30)]{
+            c.shade(Rect{y:panel.y+dy,..panel}.inset(-r,-r),corner+r,alpha,|_,_|0x071429);
+        }
+    });
+}
+
 fn linear(x:i32,points:&[(i32,i32)])->i32{
     let mut last=points[0];
     for &p in &points[1..]{
@@ -139,4 +162,52 @@ pub fn cursor(c:&mut Canvas<'_>,x:i32,y:i32){
         c.path((x,y),&[(0,0),(1,15),(5,11),(8,17),(10,16),(7,10),(13,10),(0,0)],w,ink);
     }
     for i in 2..10 {c.line((x+1,y+i),(x+i,y+i),1,0x142132);}
+}
+
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use super::super::font::Cache;
+fn direct_background(c:&mut Canvas<'_>,r:Rect,contrast:bool){
+    if contrast {c.fill(r,0);return;}
+    // Intersecting long arcs in a shared 1024-unit coordinate space.
+    c.shade(r,0,255,|x,y|{
+        let u=x*1024/r.w;
+        let v=y*1024/r.h;
+        let n=grain(x,y);
+        let layer=|a,b,t:i32|mix(a,b,(t+n).clamp(0,255)as u32);
+        let mut ink=layer(0x101e3d,0x337f88,(1024-u+v)/6);
+        let a=260+(u-900)*(u-900)/1200;
+        if v<a{ink=layer(0x2d6876,0x152941,(a-v)/2+70);}
+        let b=1050-(u-20)*(u-20)/1560;
+        if v>b{ink=layer(0x49b8aa,0x136475,(v-b)*2);}
+        let d=750+(u-400)*(u-400)/820;
+        if v>d{ink=layer(0x255e71,0x173252,v-d);}
+        let e=974-(u-830)*(u-830)/1230;
+        if v>e{ink=layer(0x103044,0x257982,(v-e)/2);}
+        ink
+    });
+}
+
+    #[test]
+    fn optimized_arc_color_matches_direct_layers_including_a_clipped_origin(){
+        let mut cache=Cache::new();
+        for (w,h) in [(320,480),(640,480),(581,436),(256,384),(651,123)] {
+            for r in [Rect::new(0,0,w,h),Rect::new(-20,-21,w+28,h+10)]{
+                let mut a=vec![0;(w*h)as usize];
+                let mut b=a.clone();
+                let mut c=Canvas::new(&mut a,w as u16,h as u16,&mut cache).unwrap();
+                direct_background(&mut c,r,false);
+                let mut c=Canvas::new(&mut b,w as u16,h as u16,&mut cache).unwrap();
+                backdrop(&mut c,r,false);
+                assert!(a==b);
+                let dirty=Rect::new(69,17,90,h);
+                let mut c=Canvas::new(&mut b,w as u16,h as u16,&mut cache).unwrap();
+                c.fill(dirty,0);
+                c.clip(dirty,|c|backdrop(c,r,false));
+                assert!(a==b);
+            }
+        }
+    }
 }

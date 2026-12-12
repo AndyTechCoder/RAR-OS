@@ -7,10 +7,13 @@ fn send(to:u64,word:u32){
     if call(SEND,to,word.into())!=0 {exit();}
 }
 fn receive(from:u64)->u32 {
-    let end=ticks()+2000;
+    let end=ticks().saturating_add(2000);
     loop {
-        match call(RECV,from,0) {
-            RETRY if ticks()<end=>crate::native::park(20),
+        let answer=call(RECV,from,0);
+        let now=ticks();
+        if now>=end {exit();}
+        match answer {
+            RETRY=>crate::native::park((end-now).min(20)),
             value=>return u32::try_from(value).unwrap(),
         }
     }
@@ -208,10 +211,13 @@ fn save_once(t:&Tree<'_>,which:u32)->Result<(),FileError>{
     let snapshot=t.snapshot();
     outbox(snapshot);
     if call(SEND,1,u64::from(which)+snapshot.len()as u64)!=0{return Err(FileError::Uncertain);}
+    acknowledge(snapshot.len())
+}
+fn acknowledge(expected:usize)->Result<(),FileError>{
     let end=ticks().saturating_add(2000);
     loop{
         let answer=call(RECV,1,0);
-        match receipt(snapshot.len(),(answer!=RETRY).then_some(answer),ticks(),end){
+        match receipt(expected,(answer!=RETRY).then_some(answer),ticks(),end){
             Ok(Receipt::Park(delay))=>crate::native::park(delay),
             Ok(Receipt::Published)=>return Ok(()),
             Err(_)=>{
@@ -305,16 +311,11 @@ fn exchange_fixture()->Result<(),FileError>{
 }
 
 pub fn start_session()->Result<(),FileError>{
-    exchange_fixture()?;
-    if call(SEND,1,CREATE.into())!=0{return Err(FileError::Uncertain);}
-    let end=ticks().saturating_add(2000);
-    loop{
-        match call(RECV,1,0){
-            RETRY if ticks()<end=>crate::native::park(20),
-            1=>return Ok(()),
-            _=>return Err(FileError::Uncertain),
-        }
-    }
+    SAVES.submit(||{
+        exchange_fixture()?;
+        if call(SEND,1,CREATE.into())!=0{return Err(FileError::Uncertain);}
+        acknowledge(1)
+    })
 }
 pub fn finish_session(){send(1,STOP);}
 

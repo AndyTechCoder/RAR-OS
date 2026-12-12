@@ -262,7 +262,7 @@ fn chrome(c: &mut Canvas<'_>, w: Window, paused: bool) {
     let st = w.style;
     let p = st.color;
     if w.wide {
-        art::backdrop(c, w.screen, st.high_contrast);
+        art::behind(c, w.screen, w.frame, st.corner, st.high_contrast);
         art::monogram(c, 17, 11, 0xf1fffb);
         c.text(43, 11, "RAR OS", Face::strong(13), 0xf1fffb);
         c.text(119, 11, "Apps", Face::regular(13), 0xd6e8e9);
@@ -274,18 +274,6 @@ fn chrome(c: &mut Canvas<'_>, w: Window, paused: bool) {
             st.meta,
             0xe3f5f1,
         );
-        for (dy, a, b) in [(7, 6, 16), (5, 3, 24), (3, 1, 30)] {
-            c.shade(
-                Rect {
-                    y: w.frame.y + dy,
-                    ..w.frame
-                }
-                .inset(-a, -a),
-                st.corner + a,
-                b,
-                |_, _| 0x071429,
-            );
-        }
         c.rounded(w.frame, st.corner, p.paper);
         c.shade(w.nav.inset(-1, -1), 21, 90, |_, _| 0xffffff);
         c.shade(
@@ -535,7 +523,7 @@ fn widget(c: &mut Canvas<'_>, layout: &Layout<'_>, cell: Cell) {
 
 fn controls(c: &mut Canvas<'_>, l: &Layout<'_>) {
     let w = l.window;
-    if !w.cover.empty() {
+    if !w.cover.clip(c.limit()).empty() {
         if w.item == Item::Card {
             stationery(c, w.cover, w.style.item_corner);
         } else {
@@ -699,7 +687,7 @@ fn terminal(
         lines(stderr, alert, skip, c, &mut sequence);
     });
     if state == State::Input {
-        let field = Rect::new(interior.x, interior.bottom() - 44, interior.w, 44);
+        let field = w.field();
         outline(c, field, 8, accent, bg, 1);
         let (x, y) = (field.right() - 22, field.center().1);
         c.path((x, y), &[(-10, 0), (6, 0), (0, -6)], 2, accent);
@@ -742,7 +730,11 @@ pub fn draw(
         _ => (),
     }
     canvas.clip(damage, |c| {
-        chrome(c, w, matches!(content, Content::Paused));
+        if c.limit().clip(w.content) == c.limit() {
+            c.fill(w.content, w.style.color.paper);
+        } else {
+            chrome(c, w, matches!(content, Content::Paused));
+        }
         c.clip(w.content, |c| match content {
             Content::Controls(l) => controls(c, l),
             Content::Bitmap(bytes) => picture(c, w, bytes),

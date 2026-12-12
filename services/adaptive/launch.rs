@@ -7,7 +7,7 @@ use super::{
     catalog::{self, Selection, Store},
     contract::{
         bridge::Preference,
-        protocol::{Action, Channel, Command, Item, Start, State},
+        protocol::{Action, Channel, Item, Start, State},
         types::{Cpu, Error, Result, Rights, Text},
         view::{Input, Phase, Role, legible},
     },
@@ -33,6 +33,9 @@ use super::{
 
 pub const GRANT_TICKS: u64 = 60000;
 pub const USES: u32 = 64;
+#[path = "damage.rs"]
+mod damage;
+pub use damage::{Damage, Retained};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Page {
@@ -53,7 +56,8 @@ pub enum Change {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Stamp {
     display: u64,
-    application: Command,
+    invocation: u64,
+    epoch: u64,
 }
 
 pub struct Front<'a, 'b, S, C> {
@@ -66,6 +70,8 @@ pub struct Front<'a, 'b, S, C> {
     page: Page,
     painted: Option<Stamp>,
     sequence: u16,
+    native_damage: Option<[Rect; 4]>,
+    edited: bool,
     draft: Text<512>,
     scroll: i32,
     reveal: bool,
@@ -84,6 +90,8 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             page: Page::Library,
             painted: None,
             sequence: 1,
+            native_damage: None,
+            edited: false,
             draft: Text::EMPTY,
             scroll: 0,
             reveal: true,
@@ -133,9 +141,11 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         Drawer::new(d.width, d.height, self.workspace.preferences, review)
     }
     fn stamp(&self) -> Stamp {
+        let command = self.portal.command(Action::Finish);
         Stamp {
             display: self.workspace.seat.epoch(),
-            application: self.portal.command(Action::Finish),
+            invocation: command.invocation,
+            epoch: command.epoch,
         }
     }
     fn show(&mut self, page: Page) {
@@ -455,6 +465,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             )))
         } else {
             self.draft = edited;
+            self.edited = true;
             Ok(())
         }
     }
@@ -569,6 +580,15 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     Change::View
                 }
                 Ok(Dispatch::Save) => Change::Save,
+                Ok(Dispatch::Edit(areas)) => {
+                    self.native_damage = Some(areas);
+                    Change::View
+                }
+                Ok(Dispatch::Redraw(area)) => {
+                    self.native_damage =
+                        Some([area, Rect::default(), Rect::default(), Rect::default()]);
+                    Change::View
+                }
                 Ok(Dispatch::Ignored) => Change::Ignored,
                 _ => Change::View,
             });
@@ -633,6 +653,8 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         }
         self.sequence += 1;
         self.painted = None;
+        self.native_damage = None;
+        self.edited = false;
         match self.dispatch(frame, now) {
             Ok(c) => Ok(c),
             Err(e) => {
@@ -677,34 +699,41 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     /// Draw only from a live, checked view. The board checks authorization
     /// again just before handing a finished frame to the physical presenter.
     pub fn paint(&mut self, pixels: &mut [u32], cache: &mut Cache) -> Result<()> {
+        self.painted = None;
+        self.compose(pixels, cache, self.screen())?;
+        self.painted = Some(self.stamp());
+        Ok(())
+    }
+    fn compose(&mut self, pixels: &mut [u32], cache: &mut Cache, area: Rect) -> Result<()> {
         let s = self.screen();
         let (width, height) = (s.w as u16, s.h as u16);
         match self.page {
             Page::Native => {
-                if !render::render(self.workspace, pixels, cache, s) {
+                if !render::render(self.workspace, pixels, cache, area) {
                     return Err(Error::Bounds);
                 }
             }
             Page::Library | Page::Sheet(_) => {
                 let mut c = Canvas::new(pixels, width, height, cache).ok_or(Error::Bounds)?;
-                self.drawer()?.draw(&mut c, self.focus);
+                let drawer = self.drawer()?;
+                c.clip(area, |c| drawer.draw(c, self.focus));
             }
-            Page::Application => self.paint_app(pixels, cache, s)?,
+            Page::Application => self.paint_app(pixels, cache, area)?,
             Page::Problem(e) => {
                 let mut c = Canvas::new(pixels, width, height, cache).ok_or(Error::Bounds)?;
-                problem(&mut c, s, self.workspace.preferences, e);
+                c.clip(area, |c| problem(c, s, self.workspace.preferences, e));
             }
         }
         if self.page != Page::Native {
             let mut c = Canvas::new(pixels, width, height, cache).ok_or(Error::Bounds)?;
             if let Some((title, body)) = self.notice() {
-                message(&mut c, self.window()?, title, body);
+                let w = self.window()?;
+                c.clip(area, |c| message(c, w, title, body));
             }
             if let Some(p) = self.workspace.cursor {
-                art::cursor(&mut c, p.x.into(), p.y.into());
+                c.clip(area, |c| art::cursor(c, p.x.into(), p.y.into()));
             }
         }
-        self.painted = Some(self.stamp());
         Ok(())
     }
 }

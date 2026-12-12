@@ -71,7 +71,7 @@ fn base(c:&mut Canvas<'_>,s:&Scene<'_,'_>){
         let clip=c.limit();
         let inner=g.window.inset(st.corner,st.corner);
         if clip.clip(inner)!=clip{
-            art::backdrop(c,g.screen,st.high_contrast);
+            art::behind(c,g.screen,g.window,st.corner,st.high_contrast);
             art::monogram(c,17,11,0xf1fffb);
             c.text(43,11,"RAR OS",Face::strong(13),0xf1fffb);
             let right=g.screen.w-19;
@@ -82,9 +82,6 @@ fn base(c:&mut Canvas<'_>,s:&Scene<'_,'_>){
             c.text(right-width,11,hint,st.meta,0xe3f5f1);
             let icon=Rect::new(right-width-35,3,28,28);
             symbol(c,icon,Action::Keyboard,0xf4fdfa);
-            for (dy,r,alpha) in [(7,6,16),(5,3,24),(3,1,30)]{
-                c.shade(Rect{y:g.window.y+dy,..g.window}.inset(-r,-r),st.corner+r,alpha,|_,_|0x071429);
-            }
         }
         c.rounded(g.window,st.corner,p.paper);
         c.clip(g.pane,|c|c.rounded(g.window,st.corner,p.pane));

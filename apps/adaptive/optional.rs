@@ -11,7 +11,7 @@ use crate::{
         types::{Cpu, Error, Rights},
         view::{Input, Role},
     },
-    launch::{Change, Front},
+    launch::{Change, Front, Retained},
     library,
     mailport::{self, Mailport},
     monitor::Monitor,
@@ -117,25 +117,49 @@ fn rejection<S: Store, C: Channel>(p: &mut Portal<S, C>, cpu: Cpu) {
 
 fn display<S: Store, C: Channel>(
     ui: &mut Front<'_, '_, S, C>,
-    pixels: &mut [u32],
-    font: &mut Cache,
+    buffer: &mut Retained<'_>,
+    cost: &mut Costs,
 ) {
-    if let Err(e) = ui.paint(pixels, font) {
-        ui.problem(e);
-        ui.paint(pixels, font).unwrap();
-    }
+    let start = ticks();
+    let mut change = match ui.refresh(buffer) {
+        Ok(value) => value,
+        Err(e) => {
+            ui.problem(e);
+            ui.refresh(buffer).unwrap()
+        }
+    };
     if ui.tick(ticks()).unwrap() {
-        ui.paint(pixels, font).unwrap();
+        buffer.invalidate();
+        change = ui.refresh(buffer).unwrap();
     }
-    video::scan(ui.workspace.seat.active(), pixels, ui.screen());
+    let before = ticks();
+    for &area in change.regions() {
+        video::scan(ui.workspace.seat.active(), buffer.pixels(), area);
+    }
+    let end = ticks();
+    cost.compose_ticks += before - start;
+    cost.scan_ticks += end - before;
+    let s = ui.screen();
+    let total = (s.w * s.h) as u64;
+    let submitted = change.pixels() as u64;
+    cost.all_pixels += total;
+    cost.pixels += submitted;
+    if submitted == 0 {
+        cost.skipped += 1;
+    } else if submitted < total {
+        cost.partial += 1;
+        cost.max_partial = cost.max_partial.max(end - start);
+    } else {
+        cost.full += 1;
+    }
 }
 
 #[inline(never)]
 fn read<'a, S: Store, C: Channel>(
     ui: &mut Front<'_, '_, S, C>,
     bytes: &'a mut [u8; 11],
-    pixels: &mut [u32],
-    font: &mut Cache,
+    buffer: &mut Retained<'_>,
+    cost: &mut Costs,
 ) -> Frame<'a> {
     let mut pos = 0;
     loop {
@@ -146,7 +170,7 @@ fn read<'a, S: Store, C: Channel>(
             if ui.workspace.save_error.is_some() {
                 line(b"RAR-WORK:UNSAVED");
             }
-            display(ui, pixels, font);
+            display(ui, buffer, cost);
         }
         // The shell can remain idle indefinitely. Keep the read bounded,
         // sampling a fresh clock after any synchronous service or redraw.
@@ -169,6 +193,14 @@ struct Costs {
     mode: u64,
     count: u16,
     rejected: u16,
+    compose_ticks: u64,
+    scan_ticks: u64,
+    max_partial: u64,
+    full: u32,
+    partial: u32,
+    skipped: u32,
+    pixels: u64,
+    all_pixels: u64,
 }
 #[inline(never)]
 fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
@@ -177,12 +209,13 @@ fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
     let mut packet = [0; 11];
     let mut monitoring = Monitor::new();
     let mut cost = Costs::default();
+    let mut buffer = Retained::new(&mut frame, &mut font);
     video::mode(ui.workspace.seat.active().width);
-    display(ui, &mut frame, &mut font);
+    display(ui, &mut buffer, &mut cost);
     monitoring.observe(ui).unwrap();
     loop {
         line(b"RAR-LAB:NEXT");
-        let event = read(ui, &mut packet, &mut frame, &mut font);
+        let event = read(ui, &mut packet, &mut buffer, &mut cost);
         let presented = ui.sequence();
         let before = ui.portal.command(Action::Finish);
         let started = ticks();
@@ -192,7 +225,7 @@ fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
                 // Expiring between the final UART byte and dispatch also
                 // invalidates the image. A mere replay keeps the prior image.
                 if ui.sequence() != presented {
-                    display(ui, &mut frame, &mut font);
+                    display(ui, &mut buffer, &mut cost);
                 }
                 cost.rejected += 1;
                 continue;
@@ -202,7 +235,7 @@ fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
         cost.count += 1;
         if ui.checkpoint(change, storage::save).is_err() {
             line(b"RAR-WORK:UNSAVED");
-            display(ui, &mut frame, &mut font);
+            display(ui, &mut buffer, &mut cost);
             continue;
         }
         if change == Change::Finish {
@@ -213,7 +246,7 @@ fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
         }
         let dispatched = ticks() - started;
         let began = ticks();
-        display(ui, &mut frame, &mut font);
+        display(ui, &mut buffer, &mut cost);
         let paint = ticks() - began;
         let total = ticks() - started;
         cost.redraw = cost.redraw.max(paint);
@@ -252,6 +285,17 @@ fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
         write!(&mut result, "{v:02x}").unwrap();
     }
     signal(format_args!("RAR-MODEL:{}", result.as_str()));
+    signal(format_args!(
+        "RAR-REPAINT:{},{},{},{},{},{},{},{}",
+        cost.full,
+        cost.partial,
+        cost.skipped,
+        cost.pixels,
+        cost.all_pixels,
+        cost.compose_ticks,
+        cost.scan_ticks,
+        cost.max_partial
+    ));
     signal(format_args!(
         "RAR-COST:{},{},{},{},{},{},{},{},{}",
         cost.count,

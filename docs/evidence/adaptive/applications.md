@@ -112,3 +112,30 @@ timeout. Read-only review also identified two timing corners addressed
 in the following source change. Check receipt time after dequeue and give
 each bounded input read a fresh clock after any synchronous service. The
 native workspace can remain idle through a long failed save.
+
+## Aligned memory and deadline checks
+
+[Both kernels and user images](memory.json) at
+`3bc0c0f944bc4f31d32e44736179e756e7f9af3f` passed the workspace
+and x86-64 application profiles using the same launcher. The new
+freestanding copy routines transfer whole aligned words, handle
+overlap direction and preserve uninitialized padding. Host tests cover
+117912 overlapping and disjoint moves, canaries at every pair of
+alignments, null pointers with zero counts and initialized words within
+partially initialized storage. The optimized host object had no unresolved
+symbols. Reproducible builds and actual guest behavior were tested separately.
+
+Both ARM and x86 hardware idle counters advanced for all ten measured
+ticks. The native typing measurement crossed zero tick boundaries on both.
+Full workspace redraw maxima were 5 and 9 ticks respectively. The 34 app
+and six workspace captures matched the reference runs. Median app launch
+dropped from 6 to 5 ticks on ARM and 7.5 to 6.5 on x86 compared to the
+previous x86-64 app set. Fourteen installations, updates and reopens per
+board are too few to attribute a one-tick difference to any single change.
+
+All four runs went through the [offline audit](../../../tools/rar-lab/adaptive/audit.py).
+The same audit reproduced the six earlier application runs, adding input and
+program digests to those summaries. The tightened workspace check initially
+received three reference frames plus four unrelated design samples. It
+refused the extra bytes. Separating the three matching reference frames
+from the complete portrait stream passed without rerunning a guest.

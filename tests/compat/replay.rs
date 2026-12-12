@@ -6,10 +6,59 @@ use crate::{
         Cpu, Error, digest,
         protocol::{Item, State},
     },
-    launch::{Change, Front, Page},
+    launch::{Change, Front, Page, Retained},
     monitor::Monitor,
     services::{connector, font::Cache, tree::Tree, workspace::Workspace},
 };
+
+#[derive(Default)]
+struct Draws {
+    full: usize,
+    partial: usize,
+    skipped: usize,
+    pixels: usize,
+    total: usize,
+}
+impl Draws {
+    fn check<S: crate::catalog::Store, C: crate::contract::protocol::Channel>(
+        &mut self,
+        ui: &mut Front<'_, '_, S, C>,
+        retained: &mut Retained<'_>,
+        frame: &mut [u32],
+        font: &mut Cache,
+    ) {
+        let screen = ui.screen();
+        let len = (screen.w * screen.h) as usize;
+        let change = ui.refresh(retained).unwrap();
+        let mut area = 0;
+        for &r in change.regions() {
+            assert_eq!(r.clip(screen), r);
+            area += (r.w * r.h) as usize;
+        }
+        assert!(area <= len);
+        match area {
+            0 => self.skipped += 1,
+            n if n == len => self.full += 1,
+            _ => self.partial += 1,
+        }
+        self.total += len;
+        self.pixels += area;
+        frame.fill(u32::MAX);
+        ui.paint(frame, font).unwrap();
+        if let Some(at) = retained.pixels()[..len]
+            .iter()
+            .zip(frame.iter())
+            .position(|(a, b)| a != b)
+        {
+            panic!(
+                "mismatch at sequence {}, pixel {at}, {:?}, {:?}",
+                ui.sequence(),
+                ui.page(),
+                change.regions()
+            );
+        }
+    }
+}
 
 fn sample(cpu: Cpu, token: &str, second: &str) {
     let a = token.to_owned();
@@ -41,9 +90,13 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
             let mut ui = Front::new(&mut workspace, p, cpu);
             let mut frame = vec![0; 640 * 480];
             let mut font = Cache::new();
+            let mut second_frame = vec![u32::MAX; 640 * 480];
+            let mut cache = Cache::new();
+            let mut retained = Retained::new(&mut second_frame, &mut cache);
+            let mut draws = Draws::default();
             let mut obs = Monitor::new();
             let mut clock = if pass == 1 { 10 } else { 200 };
-            ui.paint(&mut frame, &mut font).unwrap();
+            draws.check(&mut ui, &mut retained, &mut frame, &mut font);
             obs.observe(&mut ui).unwrap();
             let mut stale = 0;
             loop {
@@ -77,7 +130,7 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                 if action == Change::Finish {
                     break;
                 }
-                ui.paint(&mut frame, &mut font).unwrap();
+                draws.check(&mut ui, &mut retained, &mut frame, &mut font);
                 let step = ui.sequence() - 1;
                 let (mark, stats) = obs
                     .observe(&mut ui)
@@ -179,6 +232,11 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
             assert_eq!(ui.page(), Page::Library);
             assert!(ui.workspace.note.text().contains(&a));
             println!("MODEL {pass} {}", hex(model));
+            assert!(draws.partial > 0 && draws.pixels < draws.total);
+            println!(
+                "DAMAGE {pass} {},{},{},{},{}",
+                draws.full, draws.partial, draws.skipped, draws.pixels, draws.total
+            );
             home = ui.workspace.docs().snapshot().to_owned();
             ui.workspace.cursor = None;
             ui.workspace.app_library = false;

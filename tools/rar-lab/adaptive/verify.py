@@ -250,10 +250,16 @@ def host_measurements(path, run):
             "replay source or challenges")
     result = {1:{},2:{}}
     for line in lines[2:]:
+        rects = re.fullmatch(r"DAMAGE ([12]) ([0-9]+(?:,[0-9]+){4})",line)
+        if rects:
+            episode = result[int(rects[1])]
+            require("damage" not in episode, "duplicate damage")
+            episode["damage"] = tuple(map(int,rects[2].split(",")))
+            continue
         value = re.fullmatch(r"(RASTER|MODEL) ([12]) (?:([a-z]+) )?([0-9a-f]{64})",line)
         require(value, "replay output")
         category, number, label, digest = value.groups()
-        require((label is None)==(category=="MODEL") and label!="model", "replay label")
+        require((label is None)==(category=="MODEL") and label not in ("model","damage"), "replay label")
         label = label or "model"
         episode = result[int(number)]
         require(label not in episode,"repeated comparison")
@@ -285,6 +291,7 @@ def optional(run,boot,events,episodes,reference,frames):
     launches = []
     widths = []
     width = 320
+    logical_pixels = width * 480
     accepted = 0
     for step,packet in enumerate(actions):
         expect("RAR-LAB:NEXT")
@@ -298,6 +305,8 @@ def optional(run,boot,events,episodes,reference,frames):
             width = 640
         if packet[:1]==b"U":
             width = 320
+        if packet[:1]!=b"S":
+            logical_pixels += width * 480
         if accepted in opens:
             mark,rights = opens[accepted]
             values = read(r"RAR-OPEN:(\d+),([a-zA-Z])" + r",(\d+)"*10)
@@ -314,6 +323,21 @@ def optional(run,boot,events,episodes,reference,frames):
     require(len(launches)==7 and width==320, "incomplete app journey")
     expect("RAR-PAGES:"+pages)
     expect("RAR-MODEL:"+reference["model"])
+    extras = {}
+    older = run["source"] in {
+        "c7163dec6999477d8952b2bd3560992e2f1d7f2e",
+        "b262e8435567c0c560afdc6cdb309a020229357b",
+        "3bc0c0f944bc4f31d32e44736179e756e7f9af3f",
+    }
+    if not older:
+        summary = tuple(map(int,read(r"RAR-REPAINT:(\d+)"+r",(\d+)"*7)))
+        full,part,skipped,sent,total,compose,scan,peak = summary
+        require(summary[:5] == reference.get("damage") and full > 0 and part > 0 and
+                full+part+skipped == accepted and 0 < sent < total == logical_pixels and
+                0 < compose+scan < 6000 and peak <= compose+scan, "presentation cost")
+        extras["repaint"] = dict(full=full,partial=part,skipped=skipped,submitted_pixels=sent,
+                                  possible_pixels=total,compose_ticks=compose,scan_ticks=scan,
+                                  max_partial_ticks=peak)
     count,replays,alerts,opening,event,resize,redraw,exchanges,scratch=map(int,
         read(r"RAR-COST:(\d+)"+r",(\d+)"*8))
     require(count == accepted and count+replays == len(actions) and replays==alerts==int(episode==1)
@@ -328,7 +352,8 @@ def optional(run,boot,events,episodes,reference,frames):
     expect("RAR-APP:STORAGE-OK")
     require(not list(sequence),"trailing optional event")
     labels = [*names.values(),"native"]
-    require(set(reference)==set(labels)|{"model"}, "missing or extra comparison")
+    require(set(reference)==set(labels)|({"model"} if older else {"model","damage"}),
+            "missing or extra comparison")
     widths.append(width)
     for label,w,encoded in zip(labels,widths,boot["frames"],strict=True):
         image = base64.b64decode(encoded,validate=True)
@@ -341,7 +366,7 @@ def optional(run,boot,events,episodes,reference,frames):
     return dict(cpu=arch,launches=launches,events=count,stale=replays,notices=alerts,
                 max_action_ticks=event,max_mode_ticks=resize,max_paint_ticks=redraw,ipc=exchanges,
                 render_bytes=scratch,sampled_stack_bytes=dict(shell=shell,worker=worker),
-                model=reference["model"],captures=labels,widths=widths,compared=True)
+                model=reference["model"],captures=labels,widths=widths,compared=True, **extras)
 
 
 def verify(directory, app_fixture=None):

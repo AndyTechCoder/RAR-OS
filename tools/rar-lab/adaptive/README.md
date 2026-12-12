@@ -184,7 +184,12 @@ values in order. The application CPU is the scenario suffix. Check a
 successful test exit. For each JOB write one ASCII reference.txt in its
 run directory. Its first line is SOURCE, one space and the source ID.
 Append the exact JOB line, all 17 RASTER and two MODEL lines for that
-job with LF endings. No logs, other tests or labels. Use separate files
+job with LF endings. Include both DAMAGE lines for revisions with
+incremental composition. These contain the counts of full, partial
+and skipped frames, submitted logical pixels and full repaint pixels.
+The comparison uses the separately rendered host images at every input
+and checks all five totals against the measurements inside each VM.
+No logs, other tests or labels. Use separate files
 for each run and never overwrite differing results.
 
 For earlier controllers use verify.py to recheck content and reproduction

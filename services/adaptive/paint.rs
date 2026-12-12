@@ -28,6 +28,25 @@ impl<'a> Canvas<'a>{
         if !self.clip.empty(){draw(self);}
         self.clip=old;
     }
+    /// Draw behind a solid foreground. The four bands are disjoint, so
+    /// even partially transparent layers are evaluated at most once per pixel.
+    pub fn outside(&mut self,covered:Rect,mut draw:impl FnMut(&mut Self)){
+        let all=self.clip;
+        let hole=all.clip(covered);
+        if hole.empty(){
+            if !all.empty(){draw(self);}
+            return;
+        }
+        for band in [
+            Rect::new(all.x,all.y,all.w,hole.y-all.y),
+            Rect::new(all.x,hole.y,hole.x-all.x,hole.h),
+            Rect::new(hole.right(),hole.y,all.right()-hole.right(),hole.h),
+            Rect::new(all.x,hole.bottom(),all.w,all.bottom()-hole.bottom()),
+        ]{
+            if !band.empty(){self.clip=band;draw(self);}
+        }
+        self.clip=all;
+    }
     pub fn pixel(&mut self,x:i32,y:i32,ink:Ink,alpha:u32){
         if !self.clip.contains(x,y){return;}
         let p=&mut self.pixels[y as usize*self.stride+x as usize];
@@ -43,12 +62,27 @@ impl<'a> Canvas<'a>{
     }
     pub fn rounded(&mut self,r:Rect,radius:i32,ink:Ink){
         if radius<=0{self.fill(r,ink);return;}
-        self.shade(r,radius,255,|_,_|ink);
+        if r.w>65535||r.h>65535||r.clip(self.clip).empty(){return;}
+        let cap=radius.min(r.w.min(r.h)/2).min(8191);
+        // Only the first and last cap rows can intersect the curved edge.
+        self.fill(r.inset(0,cap),ink);
+        for y in [r.y,r.bottom()-cap] {
+            self.clip(Rect::new(r.x,y,r.w,cap),|c|c.shade(r,cap,255,|_,_|ink));
+        }
     }
     pub fn shade(&mut self,r:Rect,radius:i32,opacity:u32,mut f:impl FnMut(i32,i32)->Ink){
         let area=r.clip(self.clip);
         if area.empty() || r.w>65535 || r.h>65535{return;}
         let radius=radius.clamp(0,r.w.min(r.h)/2).min(8191);
+        if radius==0 && opacity>=255 {
+            for y in area.y..area.bottom(){
+                let at=y as usize*self.stride+area.x as usize;
+                for (i,p) in self.pixels[at..at+area.w as usize].iter_mut().enumerate(){
+                    *p=f(area.x-r.x+i as i32,y-r.y);
+                }
+            }
+            return;
+        }
         for y in area.y..area.bottom(){
             let v=y-r.y;
             let dy=2*(radius-v.min(r.h-v-1))-1;
@@ -61,7 +95,8 @@ impl<'a> Canvas<'a>{
                     let dist=dx*dx+dy*dy;
                     if dist>(2*radius+1).pow(2){continue;}
                     // Linear coverage of a single pixel at the circular edge.
-                    let coverage=(((2*radius+1).pow(2)-dist)*255/(8*radius)).clamp(0,255);
+                    let delta=(2*radius+1).pow(2)-dist;
+                    let coverage=delta.min(8*radius)*255/(8*radius);
                     a=a.min(255)*coverage as u32/255;
                 }
                 let p=&mut self.pixels[start+x as usize];
@@ -175,5 +210,45 @@ mod tests{
         assert_eq!(mix(0xffffff,0x101010,128),0x878787);
         assert_eq!(mix(0xff00ff,0xffff00,0),0xff00ff);
         assert_eq!(mix(0xff00ff,0xffff00,300),0xffff00);
+    }
+    #[test]
+    fn covered_bands_are_disjoint_clipped_and_restore_the_previous_clip(){
+        let mut cache=Cache::new();
+        let screen=Rect::new(0,0,25,21);
+        for damage in [screen,Rect::new(1,1,8,12),Rect::new(9,-3,17,18)]{
+            for hole in [screen,Rect::default(),Rect::new(4,5,9,13),Rect::new(-7,8,15,55),
+                         Rect::new(22,17,12,12),Rect::new(88,9,1,1)]{
+                let mut value=[0;25*21];
+                let mut c=Canvas::new(&mut value,25,21,&mut cache).unwrap();
+                c.clip(damage,|c|{
+                    c.outside(hole,|c|c.shade(screen,0,128,|_,_|0x808080));
+                    assert_eq!(c.limit(),screen.clip(damage));
+                });
+                for y in 0..21 {
+                    for x in 0..25 {
+                        let drawn=damage.contains(x,y)&&!hole.contains(x,y);
+                        assert_eq!(value[(y*25+x) as usize],if drawn{0x404040}else{0});
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn solid_spans_match_general_edge_coverage_including_partial_damage(){
+        let mut cache=Cache::new();
+        for r in [Rect::new(-2,3,24,23),Rect::new(2,1,30,17),Rect::new(1,1,1,3),
+                  Rect::new(4,2,3,1),Rect::new(13,-15,9,33),Rect::new(-8000,-8000,17000,17000)]{
+            for radius in [0,1,2,4,9,12,25,8192]{
+                for damage in [Rect::new(0,0,32,32),Rect::new(3,2,16,25),Rect::new(12,0,10,8)]{
+                    let mut a=[0xabcdef;32*32];
+                    let mut b=a;
+                    let mut c=Canvas::new(&mut a,32,32,&mut cache).unwrap();
+                    c.clip(damage,|c|c.rounded(r,radius,0x234567));
+                    let mut c=Canvas::new(&mut b,32,32,&mut cache).unwrap();
+                    c.clip(damage,|c|c.shade(r,radius,255,|_,_|0x234567));
+                    assert_eq!(a,b);
+                }
+            }
+        }
     }
 }

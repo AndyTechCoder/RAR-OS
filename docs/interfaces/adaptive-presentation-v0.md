@@ -81,3 +81,25 @@ J opens an editable synthetic workspace and requests frames until shutdown.
 A uses the same disk in a separate guest to check the persisted documents
 and settings. These lab modes cannot transfer arbitrary host files. Screen
 inspection is through the existing private QMP readback only.
+
+## Retained presentation
+
+Use one private logical pixel buffer per visible seat. Any change in
+display epoch, geometry, theme, phase, owner or route invalidates the
+prior surface. On an application transition require a full, opaque frame
+before delegation of another input. A cursor move damages the previous
+and current cursor extents. The application may update only its own
+viewport. RAR chrome, controls and the notification overlay are trusted
+layers. Overdraw can be omitted within an area covered by an opaque
+foreground. For an untrusted app, consult the current permission even
+if the final damage set is empty.
+
+Each refresh must give the same pixels as a fresh composition. On error
+invalidate the retained frame. If authority changes during painting,
+discard the damage and compose the safe replacement over the entire
+screen before scanout. Recompute scaled edges with all bilinear neighbors
+and never use a content hash as permission to omit an update.
+
+Record logical pixel areas passed to the presenter and distinguish full
+redraws, incremental redraws and unchanged views. Compare to a full repaint
+of the same event sequence. Time measurements include the physical scanout.

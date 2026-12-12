@@ -156,6 +156,10 @@ impl Window {
             44,
         )
     }
+    pub fn field(&self) -> Rect {
+        let interior = self.content.inset(15, 13);
+        Rect::new(interior.x, interior.bottom() - 44, interior.w, 44)
+    }
     pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
         if self.item == Item::Trail && self.badge().contains(x, y) {
             return Some(Hit::Upgrade);

@@ -260,12 +260,14 @@ impl Drawer {
         } else {
             (0xf8fffc, 0xdff6f4)
         };
-        art::backdrop(c, self.screen, st.high_contrast);
         if let Some(r) = self.review {
             self.review_sheet(c, r, focus);
             return;
         }
         let list = self.list;
+        c.outside(list.inset(0, st.corner + 4), |c| {
+            art::backdrop(c, self.screen, st.high_contrast);
+        });
         let (x, y) = if wide {
             (30, list.y + 8)
         } else {
@@ -370,22 +372,25 @@ impl Drawer {
         let sheet = self.sheet;
         let r = self.controls[0].area;
         let item = review.start.item;
-        if st.high_contrast {
-            c.rounded(sheet.inset(-2, -2), st.corner + 2, p.accent);
-        } else {
-            for (extra, dy, a) in [(10, 7, 15), (5, 4, 30), (2, 3, 39)] {
-                c.shade(
-                    Rect {
-                        y: sheet.y + dy,
-                        ..sheet
-                    }
-                    .inset(-extra, -extra),
-                    st.corner + extra,
-                    a,
-                    |_, _| 0x081828,
-                );
+        c.outside(sheet.inset(0, st.corner), |c| {
+            art::backdrop(c, self.screen, st.high_contrast);
+            if st.high_contrast {
+                c.rounded(sheet.inset(-2, -2), st.corner + 2, p.accent);
+            } else {
+                for (extra, dy, a) in [(10, 7, 15), (5, 4, 30), (2, 3, 39)] {
+                    c.shade(
+                        Rect {
+                            y: sheet.y + dy,
+                            ..sheet
+                        }
+                        .inset(-extra, -extra),
+                        st.corner + extra,
+                        a,
+                        |_, _| 0x081828,
+                    );
+                }
             }
-        }
+        });
         c.rounded(sheet, st.corner, p.paper);
         icon(c, item, Rect::new(r.x, sheet.y + 14, 40, 42));
         let title = Rect::new(r.x + 50, sheet.y + 12, r.w - 50, 27);
