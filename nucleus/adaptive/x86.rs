@@ -7,6 +7,7 @@
 mod shared;
 mod ide;
 mod ether;
+#[cfg(rar_seat)] mod i8042;
 
 use crate::{boot, fatal, input, model::Mapping, out, paging::Tables, record};
 use core::{arch::asm, mem, ptr};
@@ -23,7 +24,32 @@ impl BootHardware {
     pub const EMPTY:Self=Self{image_base:0,image_size:0,framebuffer:0,framebuffer_bytes:0,pitch:0,format:0};
 }
 
-impl Board for BootHardware {
+// Firmware data is immutable after ExitBootServices. Mutable device
+// state belongs to this one kernel runtime, separate from BootInfo.
+struct Hardware {
+    graphics:BootHardware,
+    #[cfg(rar_seat)] devices:ps2::Pair,
+}
+impl Hardware{
+    fn new(graphics:BootHardware)->Self{
+        Self{graphics,#[cfg(rar_seat)] devices:ps2::Pair::new()}
+    }
+}
+impl Board for Hardware {
+    #[cfg(rar_seat)]
+    fn start_seat(&mut self)->bool{
+        self.devices.start(&mut i8042::Ports,i8042::Ports.interrupts_masked())
+    }
+    #[cfg(rar_seat)]
+    fn poll_seat(&mut self,now:u64,b:&mut seat_gate::Batch)->Option<()>{
+        self.devices.poll(&mut i8042::Ports,now,b)
+    }
+    #[cfg(rar_seat)]
+    fn seat_current(&mut self,now:u64)->bool{
+        self.devices.current(&mut i8042::Ports,now)
+    }
+    #[cfg(rar_seat)]
+    fn stop_seat(&mut self){self.devices.stop(&mut i8042::Ports);}
     fn input(&mut self)->Option<u8> {
         // SAFETY: reviewed q35 COM1 receive status and data ports only.
         unsafe { if input(0x3fd)&1==0 {None} else {Some(input(0x3f8))} }
@@ -45,11 +71,11 @@ impl Board for BootHardware {
             unsafe{((MAIL+offset) as *mut u64).write_volatile(0);}
         }
     }
-    fn display(&self)->u64 { self.pitch | self.format<<32 }
+    fn display(&self)->u64 { self.graphics.pitch | self.graphics.format<<32 }
     fn mode(&mut self,width:u32)->u64 {
         // QEMU stdvga exposes the Bochs VBE extension. Preserve the boot
         // physical base. Only use the first 640x480 pixels of the GOP span.
-        if !matches!(width,320|640) || self.framebuffer_bytes<640*480*4 {return DENIED;}
+        if !matches!(width,320|640) || self.graphics.framebuffer_bytes<640*480*4 {return DENIED;}
         fn index(i:u16){
             unsafe{asm!("out dx,ax",in("dx")0x1ceu16,in("ax")i,options(nostack,preserves_flags));}
         }
@@ -69,8 +95,8 @@ impl Board for BootHardware {
         if value(1)!=w || value(2)!=480 || value(3)!=32 || value(6)!=w || value(4)&1==0 {
             fatal("RAR-PANIC:DISPLAY-MODE");
         }
-        self.pitch=u64::from(width);
-        self.format=1;
+        self.graphics.pitch=u64::from(width);
+        self.graphics.format=1;
         self.display()
     }
 }
@@ -87,7 +113,7 @@ static PAD:Option<&[u8]>=Some(include_bytes!("/tmp/calculator.elf"));
 #[cfg(not(rar_pad))]
 static PAD:Option<&[u8]>=None;
 struct Runtime {
-    pool:u64, cpu:Scheduler, images:shared::Images<'static>, io:BootHardware,
+    pool:u64, cpu:Scheduler, images:shared::Images<'static>, io:Hardware,
 }
 
 static mut STATE:Option<Runtime>=None;
@@ -196,7 +222,7 @@ pub unsafe fn start(info:&boot::BootInfo)->! {
     }
     // No bootstrap writable executable aliases remain. Never re-enter it.
     unsafe{
-        ptr::addr_of_mut!(STATE).write(Some(Runtime{pool,cpu:Scheduler::new(),images,io:info.platform}));
+        ptr::addr_of_mut!(STATE).write(Some(Runtime{pool,cpu:Scheduler::new(),images,io:Hardware::new(info.platform)}));
         arch::install(info.arena);
         out(0x3f6,2); // nIEN, primary data disk only
     }

@@ -7,6 +7,7 @@ mod mmu;
 mod virt;
 mod virtio;
 mod virt_net;
+#[cfg(rar_seat)] mod virt_seat_io;
 #[allow(unused_attributes)]
 #[path="../../core/adaptive/memory.rs"] mod memory;
 use core::{arch::{asm,global_asm},ptr};

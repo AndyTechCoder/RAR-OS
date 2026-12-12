@@ -8,6 +8,12 @@ pub mod elf;
 #[cfg(any(test,target_arch="x86_64"))] #[path="ata_policy.rs"] pub mod ata_policy;
 #[cfg(any(test,target_arch="aarch64"))] #[path="completion.rs"] pub mod completion;
 #[path="wire_gate.rs"] pub mod wire_gate;
+#[cfg(rar_seat)] #[path="../../sdk/adaptive/report.rs"] pub mod report;
+#[cfg(rar_seat)] #[path="seat_gate.rs"] pub mod seat_gate;
+#[cfg(rar_seat)] #[path="keymap.rs"] pub mod keymap;
+#[cfg(all(rar_seat,any(test,target_arch="aarch64")))] #[path="virt_reports.rs"] pub mod virt_reports;
+#[cfg(all(rar_seat,any(test,target_arch="aarch64")))] #[path="virt_seat.rs"] pub mod virt_seat;
+#[cfg(all(rar_seat,any(test,target_arch="x86_64")))] #[path="ps2.rs"] pub mod ps2;
 use abi::*;
 
 pub const APP_SLOT:usize=4;
@@ -74,6 +80,14 @@ pub trait Board {
     fn mode(&mut self, width:u32)->u64;
     fn disk(&mut self, _a:u64, _b:u64) -> u64 { DENIED }
     fn wire(&mut self,_command:wire_gate::Command)->Option<u64>{None}
+    #[cfg(rar_seat)]
+    fn start_seat(&mut self)->bool{false}
+    #[cfg(rar_seat)]
+    fn poll_seat(&mut self,_now:u64,_events:&mut seat_gate::Batch)->Option<()>{None}
+    #[cfg(rar_seat)]
+    fn seat_current(&mut self,_now:u64)->bool{false}
+    #[cfg(rar_seat)]
+    fn stop_seat(&mut self){}
     fn disconnect(&mut self){}
 }
 
@@ -118,6 +132,7 @@ pub struct Scheduler {
     wake:[u64;TASKS],
     remaining: u32,
     link:wire_gate::Gate,
+    #[cfg(rar_seat)] seat:seat_gate::Gate,
 }
 
 impl Scheduler {
@@ -129,6 +144,7 @@ impl Scheduler {
             #[cfg(rar_pad)]
             native_closed:false,
             preemptions:[0;TASKS], ticks:0, idle:0, wake:[0;TASKS], remaining:4096,link:wire_gate::Gate::new(),
+            #[cfg(rar_seat)] seat:seat_gate::Gate::new(),
         }
     }
 
@@ -169,6 +185,7 @@ impl Scheduler {
 
     pub fn reconcile(&mut self,io:&mut impl Board){
         self.link.reconcile(self.live,self.ticks,io);
+        #[cfg(rar_seat)] self.seat.reconcile(self.live,self.ticks,io);
     }
     pub fn call(&mut self, op:u64, a:u64, b:u64, io:&mut impl Board) -> u64 {
         self.reconcile(io);
@@ -219,6 +236,11 @@ impl Scheduler {
                 0
             }
             DISPLAY if from==0 => io.display(),
+            #[cfg(rar_seat)]
+            SEAT if from==0 && self.alive(0) => self.seat.call(a,b,self.ticks,io),
+            #[cfg(rar_seat)]
+            MODE if from==0 => self.seat.mode(a,b,io),
+            #[cfg(not(rar_seat))]
             MODE if from==0 && matches!(a,320|640) && b==0 => io.mode(a as u32),
             DISK if from==1 => io.disk(a,b),
             LINK if matches!(from,0|3)&&a==0&&b==0=>self.link.close(io),

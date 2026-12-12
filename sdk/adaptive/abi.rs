@@ -42,3 +42,5 @@ pub const CALCULATOR:u64=4+cfg!(rar_compat) as u64;
 pub const STACK_SAMPLE:u64=16;
 #[cfg(rar_pad)]
 pub const CLOSE_NATIVE:u64=17;
+#[cfg(rar_seat)]
+pub const SEAT:u64=18;

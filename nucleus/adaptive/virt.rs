@@ -27,8 +27,20 @@ pub fn record(message:&str) {
 
 pub const BLOCK:u64=0x0a000000;
 pub const DMA:u64=0x46000000;
-pub struct Hardware {link:crate::virt_net::Adapter,disk:crate::virtio::Disk, selector:u16, width:u32}
+pub struct Hardware {
+    #[cfg(rar_seat)] seat:crate::shared::virt_seat::Pair,
+    link:crate::virt_net::Adapter,disk:crate::virtio::Disk, selector:u16, width:u32}
 impl Board for Hardware {
+    #[cfg(rar_seat)]
+    fn start_seat(&mut self)->bool{self.seat.start(&mut crate::virt_seat_io::Ports).is_some()}
+    #[cfg(rar_seat)]
+    fn poll_seat(&mut self,now:u64,b:&mut crate::shared::seat_gate::Batch)->Option<()>{
+        self.seat.poll(&mut crate::virt_seat_io::Ports,now,b)
+    }
+    #[cfg(rar_seat)]
+    fn seat_current(&mut self,now:u64)->bool{self.seat.stable(&mut crate::virt_seat_io::Ports,now)}
+    #[cfg(rar_seat)]
+    fn stop_seat(&mut self){self.seat.stop(&mut crate::virt_seat_io::Ports);}
     fn input(&mut self)->Option<u8> {
         if read(UART+0x18)&16==0 {Some(read(UART) as u8)} else {None}
     }
@@ -106,7 +118,8 @@ pub fn init()->Hardware {
     write(UART+0x28,1);
     write(UART+0x2c,0x70);
     write(UART+0x30,0x301);
-    Hardware{link:crate::virt_net::Adapter::new(),disk:crate::virtio::Disk::new(),selector:framebuffer(),width:640}
+    Hardware{#[cfg(rar_seat)] seat:crate::shared::virt_seat::Pair::new(),
+        link:crate::virt_net::Adapter::new(),disk:crate::virtio::Disk::new(),selector:framebuffer(),width:640}
 }
 
 fn arm_timer() {

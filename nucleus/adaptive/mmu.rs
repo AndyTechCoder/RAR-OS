@@ -98,6 +98,10 @@ pub unsafe fn prepare(id:usize, image:&elf::Image, program:&[u8]) {
         t.add(STACK,root+USER_STACK,TOP-STACK,NORMAL|EL0|NX);
         t.kernel(virt::BLOCK,virt::BLOCK+0x4000,DEVICE|NX);
         t.kernel(virt::DMA,crate::virt_net::END,NORMAL|NX);
+        #[cfg(rar_seat)] {
+            use crate::shared::virt_seat::{DMA,END_DMA};
+            t.kernel(DMA,END_DMA,NORMAL|NX);
+        }
         let recipients=if matches!(id,0|3){EL0}else{0};
         t.add(MAIL,POOL+BUFFER+2*PAGE,MAIL_BYTES,NORMAL|recipients|NX);
         if id==3 { t.add(PACKET,POOL+BUFFER+PAGE,PAGE,NORMAL|EL0|NX); }
