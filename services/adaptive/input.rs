@@ -36,6 +36,8 @@ fn reveal(w:&mut Workspace<'_>)->Result<(),Failure>{
 fn edit(w:&mut Workspace<'_>,epoch:u64,device:u8,text:&str,now:u64)->Result<Dispatch,Failure>{
     if w.focus!=Focus::Editor||w.app()!=App::Notes{
         w.commit_text(epoch,device,text,now)?;
+        #[cfg(rar_pad)]
+        if w.focus==Focus::Calculator{return Ok(Dispatch::Redraw(super::keypad::readout(Scene::new(w).g)));}
         return Ok(Dispatch::Redraw(Scene::new(w).g.screen));
     }
     let old=w.note.position();
@@ -88,7 +90,14 @@ fn activate(w:&mut Workspace<'_>,action:Action,now:u64,point:Option<(i32,i32)>)-
         w.error=result.as_ref().err().copied();
         return result;
     }
+    #[cfg(rar_pad)]
+    let pad_edit=w.focus==Focus::Calculator&&w.cursor.is_none()&&
+        matches!(action,Action::Calculate(_)|Action::Submit|Action::Erase);
     let change=w.perform(action,now)?;
+    #[cfg(rar_pad)]
+    if pad_edit{return Ok(Dispatch::Redraw(super::keypad::readout(Scene::new(w).g)));}
+    #[cfg(rar_pad)]
+    if action==Action::InsertResult{reveal(w)?;}
     match change{
         Resulting::Applications=>return Ok(Dispatch::Applications),
         Resulting::Save=>return Ok(Dispatch::Save),
@@ -200,6 +209,7 @@ pub fn frame(w:&mut Workspace<'_>,frame:Frame<'_>,now:u64)->Result<Dispatch,Fail
                     [usize::from(code-if code>=21{21}else{10})],code>=21),
                 27=>Key::SelectAll,28=>Key::Cut,29=>Key::Copy,30=>Key::Paste,
                 16=>Key::Scroll(true),17=>Key::Scroll(false),18=>Key::Delete,19=>Key::Recall,
+                #[cfg(rar_pad)] 35=>Key::Switch(App::Calculator),
                 31..=34=>Key::Switch(App::ALL[usize::from(code-31)]),
                 _=>return Err(Failure::Unsupported),
             };

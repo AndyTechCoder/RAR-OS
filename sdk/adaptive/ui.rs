@@ -51,19 +51,35 @@ pub enum Role {
     Heading, Button, Toggle, Document, Text, TextField, Item, Status, Illustration,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub enum App { Notes, Files, Terminal, Settings }
+pub enum App { Notes, Files, Terminal, Settings, #[cfg(rar_pad)] Calculator }
 impl App {
     pub const ALL:[Self;4]=[Self::Notes,Self::Files,Self::Terminal,Self::Settings];
+    #[cfg(rar_pad)]
+    pub const INSTALLED:[Self;5]=[Self::Notes,Self::Files,Self::Terminal,Self::Settings,Self::Calculator];
+    #[cfg(not(rar_pad))]
+    pub const INSTALLED:[Self;4]=Self::ALL;
+    pub fn caption(self,width:i32)->&'static str{
+        #[cfg(rar_pad)]
+        if width<72 {return match self{
+            Self::Calculator=>"Calc",Self::Settings if width<64=>"Prefs",
+            Self::Terminal if width<64=>"Term",_=>self.name(),
+        };}
+        let _=width;
+        self.name()
+    }
     pub fn name(self)->&'static str{match self{
         Self::Notes=>"Notes",Self::Files=>"Files",Self::Terminal=>"Terminal",Self::Settings=>"Settings",
+        #[cfg(rar_pad)] Self::Calculator=>"Calculator",
     }}
-    pub const fn index(self)->usize{match self{Self::Notes=>0,Self::Files=>1,Self::Terminal=>2,Self::Settings=>3}}
+    pub const fn index(self)->usize{match self{Self::Notes=>0,Self::Files=>1,Self::Terminal=>2,Self::Settings=>3,
+        #[cfg(rar_pad)] Self::Calculator=>4}}
 }
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Action {
     Applications, Switch(App), Open(u32), Select(u32), Back, New, NewFolder, Save, Copy, Rename, Trash, Restore(u32),
     ToggleTrash, Up, Down, ToggleTheme, ToggleContrast, ToggleSize, ToggleMotion, ToggleArt,
+    #[cfg(rar_pad)] Calculate(super::calculator_api::Key), #[cfg(rar_pad)] InsertResult,
     CutText, CopyText, PasteText, SelectText, EndSelection,
     Undo, Redo, Edit, FocusCommand, FocusField, Submit, Dismiss, Key(char), Erase, Keyboard, Shift, Layer, Recall, More, None,
 }

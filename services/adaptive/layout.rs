@@ -24,7 +24,7 @@ impl Geometry {
         let key_h=if w.keyboard && w.seat.inputs()&TOUCH!=0{super::keyboard::bounds(screen).h}else{0};
         let keyboard=Rect::new(0,height-key_h,width,key_h);
         let usable=height-key_h;
-        let dock_width=if w.app_library{264}else{214};
+        let dock_width=14+50*(w.applications().len()as i32+i32::from(w.app_library));
         let nav=if key_h>0{Rect::default()}
             else if wide {Rect::new((width-dock_width)/2,height-72,dock_width,58)}
             else {Rect::new(0,height-64,width,64)};
@@ -61,6 +61,7 @@ impl Geometry {
 pub enum Look{
     Title,Label,Status,Tab(App),Library,Paper,Picture,Editor,Icon,Side,SideItem,Command,Output,Item,
     Switch,Button,Key,Dialog,TextField,Hint,Selection,
+    #[cfg(rar_pad)] Pad,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub struct Cell<'a>{pub node:Node<'a>,pub look:Look}
@@ -93,10 +94,14 @@ impl<'a,'b> Scene<'a,'b>{
         };
         if !g.nav.empty(){
             let l=if g.wide{g.nav.inset(7,4)}else{g.nav};
-            let n=if w.app_library{5}else{4};
+            // The library also contains every installed client. At the
+            // narrowest size keep full-width targets for the core four.
+            let apps=w.applications();
+            let visible=if w.app_library&&l.w<264{App::ALL.len()}else{apps.len()};
+            let n=visible as i32+i32::from(w.app_library);
             let tab=|i:i32|Rect::new(l.x+l.w*i/n,l.y,l.w*(i+1)/n-l.w*i/n,l.h);
-            if w.app_library{push(cell("Apps",Role::Button,tab(4),Action::Applications,Look::Library));}
-            for app in App::ALL{
+            if w.app_library{push(cell("Apps",Role::Button,tab(n-1),Action::Applications,Look::Library));}
+            for &app in &apps[..visible]{
                 let b=tab(app.index()as i32);
                 push(cell(app.name(),Role::Button,b,Action::Switch(app),Look::Tab(app)).selected(w.app()==app));
             }
@@ -124,7 +129,7 @@ impl<'a,'b> Scene<'a,'b>{
                 push(cell("New note",Role::Button,Rect::new(p.x,p.bottom()-h,p.w,h),Action::New,Look::Button)
                     .enabled(writable&&!w.note.dirty()));
             }else{
-                for app in App::ALL {
+                for &app in w.applications() {
                     let y=p.y+h+12+(h+3)*app.index()as i32;
                     if y+h>p.bottom(){break;}
                     push(cell(app.name(),Role::Item,Rect::new(p.x,y,p.w,h),Action::Switch(app),Look::SideItem).selected(w.app()==app));
@@ -133,6 +138,8 @@ impl<'a,'b> Scene<'a,'b>{
         }
         let head=|count:i32|Rect::new(m.x+6,m.y,m.w-12-hit*count,g.head);
         match w.app(){
+            #[cfg(rar_pad)]
+            App::Calculator=>super::keypad::visit(w,g,&mut push),
             App::Notes=>{
                 let n=w.note.position().selection().len();
                 let selection=w.note_available()&&n>0;
@@ -292,7 +299,7 @@ impl<'a,'b> Scene<'a,'b>{
     /// One keyboard stop for each action. The side pane and the dock
     /// deliberately offer the same destinations, as can the touch keys.
     fn stops(&self,mut visit:impl FnMut(Action,usize)){
-        let mut switches=[false;4];
+        let mut switches=[false;App::INSTALLED.len()];
         let mut keyboard=false;
         let mut submit=false;
         let mut i=0;

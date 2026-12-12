@@ -34,7 +34,8 @@ const EXTRA: [Item; 9] = [
     Item::Waypoints,
 ];
 // Native shortcuts, installed applications, view switch and account.
-const CAPACITY: usize = 4 + EXTRA.len() + 2;
+const NATIVE: usize = App::INSTALLED.len();
+const CAPACITY: usize = NATIVE + EXTRA.len() + 2;
 const GRANTS: [(Rights, &str); 4] = [
     (Rights::DOCUMENT, "Private storage"),
     (Rights::NOTIFY, "Notifications"),
@@ -258,11 +259,12 @@ impl Drawer {
                 Target::Confirm,
             );
         } else {
-            let cols = if wide { 2 } else { 4 };
-            for app in App::ALL {
+            let n = NATIVE as i32;
+            let cols = if wide { (n + 1) / 2 } else { n };
+            for app in App::INSTALLED {
                 let index = app.index() as i32;
                 let (x, y) = (index % cols, index / cols);
-                let step = native.h / (4 / cols);
+                let step = native.h / if wide { 2 } else { 1 };
                 let area = Rect::new(
                     native.x + x * native.w / cols,
                     native.y + y * step,
@@ -294,11 +296,11 @@ impl Drawer {
             return Err(Error::State);
         }
         let browse = self.controls[self.count - 1];
-        let first = self.controls[4].area;
+        let first = self.controls[NATIVE].area;
         let bottom = self.controls[self.count - 2].area.bottom();
         let cols = 3;
         let rows = EXTRA.len().div_ceil(cols) as i32;
-        self.count = 4;
+        self.count = NATIVE;
         for (i, item) in EXTRA.into_iter().enumerate() {
             let (col, row) = ((i % cols) as i32, (i / cols) as i32);
             let x = |i| first.x + i * first.w / cols as i32;
@@ -389,7 +391,7 @@ impl Drawer {
             }
         };
         c.rounded(bg, radius, p.paper);
-        let first = self.controls[4].area;
+        let first = self.controls[NATIVE].area;
         if first.y - list.y >= 34 {
             c.label(
                 Rect::new(list.x + 20, list.y + 3, list.w - 143, first.y - list.y - 3),
@@ -417,7 +419,7 @@ impl Drawer {
                     let face = if r.w < 79 { Face::regular(10) } else { st.meta };
                     c.label(
                         label,
-                        app.name(),
+                        app.caption(r.w),
                         face,
                         if selected { ink } else { sub },
                         true,

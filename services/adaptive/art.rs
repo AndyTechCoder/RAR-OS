@@ -128,6 +128,7 @@ pub fn icon(c:&mut Canvas<'_>,app:App,r:Rect){
     let y=b-16;
     let (start,end)=match app {
         App::Notes=>(0xffd169,0xf49439),App::Files=>(0x5fb9ff,0x2466db),
+        #[cfg(rar_pad)] App::Calculator=>(0x258a87,0x134f60),
         App::Terminal=>(0x344653,0x101d29),App::Settings=>(0xb5c6cf,0x617688),
     };
     c.shade(Rect::new(x,y,32,32),9,255,|_,v|mix(start,end,(v*8)as u32));
@@ -145,6 +146,12 @@ pub fn icon(c:&mut Canvas<'_>,app:App,r:Rect){
         App::Terminal=>{
             c.path((x,y),&[(8,10),(14,16),(8,22)],2,0xffffff);
             c.line((x+16,y+22),(x+23,y+22),2,0x99f2cd);
+        }
+        #[cfg(rar_pad)]
+        App::Calculator=>{
+            c.rounded(Rect::new(x+6,y+6,20,5),2,0xc1f9e5);
+            c.rounded(Rect::new(x+21,y+14,5,12),2,0xffc55a);
+            for i in [8,15]{for j in [16,23]{c.disc(x+i,y+j,2,0xffffff);}}
         }
         App::Settings=>{
             for (dx,dy) in [(0,10),(7,7),(10,0),(7,-7)]{

@@ -108,7 +108,7 @@ fn base(c:&mut Canvas<'_>,s:&Scene<'_,'_>){
         }
     }
     if !g.keyboard.empty(){c.fill(g.keyboard,p.pane);}
-    if !g.footer.empty()&&s.w.app()!=App::Settings{
+    if !g.footer.empty()&&matches!(s.w.app(),App::Notes|App::Files|App::Terminal){
         c.fill(Rect::new(g.body.x,g.footer.y,g.body.w,1),p.rule);
     }
 }
@@ -195,8 +195,15 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
     let accent=if active{p.accent}else{mix(p.accent,p.paper,139)};
     if focused{outline(c,r.inset(1,1),st.item_corner,p.accent,p.paper);}
     match cell.look{
+        #[cfg(rar_pad)] Look::Pad=>super::keypad::draw(c,s,node,focused),
         Look::Title=>c.label(r,name,st.title,p.ink,false),
-        Look::Side=>c.label(r,name,st.heading,p.ink,false),
+        Look::Side=>{
+            let mut face=st.heading;
+            while face.measure(name)>r.w && face.height()>12{
+                face=Face::strong(face.height()as u8-1);
+            }
+            c.label(r,name,face,p.ink,false);
+        }
         Look::Label=>{
             if s.w.app()==App::Notes{
                 let f=if s.g.wide{st.meta}else{st.label};
@@ -232,6 +239,7 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
             if wide{
                 if node.selected{c.disc(x,r.bottom()-3,2,p.accent);}
             }else{
+                let name=app.caption(r.w);
                 let mut face=if st.large{Face::strong(12)}else{Face::regular(11)};
                 for px in [11,10,9]{
                     if face.measure(name)<=r.w-2{break;}
@@ -250,8 +258,15 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
                 c.line((a-2,y+3),(a+1,y+3),1,color);
             }
             let left=if matches!(node.action,Action::Open(_)){32}else{10};
-            c.label(Rect::new(r.x+left,r.y,r.w-left-5,r.h),name,
-                    if node.selected{st.label}else{st.body},color,false);
+            let area=Rect::new(r.x+left,r.y,r.w-left-5,r.h);
+            let mut face=if node.selected{st.label}else{st.body};
+            if matches!(node.action,Action::Switch(_)){
+                while face.measure(name)>area.w && face.height()>12{
+                    let size=face.height()as u8-1;
+                    face=if node.selected{Face::strong(size)}else{Face::regular(size)};
+                }
+            }
+            c.label(area,name,face,color,false);
         }
         Look::Selection=>{
             let pill=r.inset(3,6);
@@ -373,7 +388,7 @@ fn compose(w:&Workspace<'_>,scene:Scene<'_,'_>,c:&mut Canvas<'_>,damage:Rect){
             let focused=cell.interactive()&&w.focus==Focus::Control(cell.node.action);
             draw(c,&scene,cell,focused);
         });
-        if w.save_error.is_some() && w.app()!=App::Notes && w.dialog.is_none(){
+        if w.save_error.is_some() && matches!(w.app(),App::Files|App::Terminal|App::Settings) && w.dialog.is_none(){
             let r=scene.g.body;
             let alert=Rect::new(r.x,r.bottom()-34,r.w,32);
             c.rounded(alert,9,scene.style.color.warning);

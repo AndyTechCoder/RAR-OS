@@ -1,4 +1,4 @@
-//! State shared by the four native clients. Geometry, font and colors live
+//! State shared by the native clients. Geometry, font and colors live
 //! entirely in presentation. A display transition never reopens a document.
 #![forbid(unsafe_code)]
 use super::{
@@ -24,7 +24,7 @@ pub enum Life{Foreground,Background,Suspended,Closed}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub struct Instance{pub id:u64,pub status:Life}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub enum Focus{Editor,Command,Dialog,Control(Action)}
+pub enum Focus{#[cfg(rar_pad)] Calculator,Editor,Command,Dialog,Control(Action)}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Dialog { NewNote,Folder,Rename }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -58,9 +58,10 @@ pub struct Workspace<'a>{
     pub save_error:Option<Failure>,
     pub gallery:u32,
     pub app_library:bool,
+    #[cfg(rar_pad)] pub pad:super::calc::Pad,
     session:u64,
     app:App,
-    instances:[Instance;4],
+    instances:[Instance;App::INSTALLED.len()],
     next_instance:u64,
     readonly:bool,
     changes:Option<(u64,u64)>,
@@ -76,12 +77,13 @@ impl<'a> Workspace<'a>{
             Some(item)=>Preferences::decode(item.data).ok_or(Failure::Unsupported)?,
             None=>Preferences::STANDARD,
         };
-        let mut instances=[Instance{id:0,status:Life::Closed};4];
+        let mut instances=[Instance{id:0,status:Life::Closed};App::INSTALLED.len()];
         instances[0]=Instance{id:1,status:Life::Foreground};
         Ok(Self{session,docs,note,copy:Text::new(),copied_from:ROOT,seat:Seat::new(PANEL,TOUCH)?,terminal:Terminal::new(),
                 preferences,folder,selected:id,first_visible:0,trash:false,dialog:None,
                 field:Text::new(),keyboard:false,keys:Keys::Letters,cursor:None,captured:[None;11],focus:Focus::Editor,
                 error:None,save_error:None,gallery:0,app_library:false,app:App::Notes,instances,next_instance:2,readonly,
+                #[cfg(rar_pad)] pad:super::calc::Pad::default(),
                 changes:None,last_theme:Theme::Paper,note_folder:folder})
     }
 
@@ -101,6 +103,11 @@ impl<'a> Workspace<'a>{
 
     pub fn docs(&self)->&Tree<'a>{&self.docs}
     pub fn app(&self)->App{self.app}
+    pub fn applications(&self)->&'static [App]{
+        #[cfg(rar_pad)]
+        if self.pad.installed(){return &App::INSTALLED;}
+        &App::ALL
+    }
     pub fn instance(&self,app:App)->Instance{self.instances[app.index()]}
     pub fn read_only(&self)->bool{self.readonly}
     fn clear_copy(&mut self){
@@ -177,12 +184,15 @@ impl<'a> Workspace<'a>{
         Ok(true)
     }
     fn normal_focus(&self)->Focus {
-        match self.app{App::Notes=>Focus::Editor,App::Terminal=>Focus::Command,_=>Focus::Control(Action::Switch(self.app))}
+        match self.app{App::Notes=>Focus::Editor,App::Terminal=>Focus::Command,
+            #[cfg(rar_pad)] App::Calculator=>Focus::Calculator,_=>Focus::Control(Action::Switch(self.app))}
     }
     pub fn switch(&mut self,target:App)->Result<(),Failure>{
         if self.dialog.is_some(){return Err(Failure::Busy);}
         self.captured.fill(None);
         if self.app==target{self.focus=self.normal_focus();return Ok(());}
+        #[cfg(rar_pad)]
+        if target==App::Calculator&&!self.pad.installed(){return Err(Failure::Offline);}
         let dst=&mut self.instances[target.index()];
         if dst.status==Life::Closed {
             let id=self.next_instance;
@@ -193,6 +203,8 @@ impl<'a> Workspace<'a>{
         self.instances[self.app.index()].status=Life::Background;
         self.clear_copy();
         self.app=target;
+        #[cfg(rar_pad)]
+        if target==App::Calculator{self.pad.open();}
         self.focus=self.normal_focus();
         self.keyboard=false;self.keys=Keys::Letters;
         Ok(())
@@ -205,6 +217,8 @@ impl<'a> Workspace<'a>{
     }
     pub fn close(&mut self,app:App)->Result<(),Failure>{
         if self.app==app || self.dirty(){return Err(Failure::Busy);}
+        #[cfg(rar_pad)]
+        if app==App::Calculator&&self.instance(app).status!=Life::Closed{self.pad.reset();}
         self.instances[app.index()].status=Life::Closed;
         if app==App::Terminal {self.terminal=Terminal::new();}
         Ok(())
@@ -243,6 +257,8 @@ impl<'a> Workspace<'a>{
         }
         match (self.app,self.focus){
             (_,Focus::Dialog) if self.dialog.is_some()=>self.field.push(text)?,
+            #[cfg(rar_pad)]
+            (App::Calculator,Focus::Calculator) if device==KEYBOARD=>self.pad.input(text)?,
             (App::Terminal,Focus::Command)=>self.terminal.input.push(text)?,
             (App::Notes,Focus::Editor)=>{
                 self.may_edit()?;
@@ -409,6 +425,30 @@ impl<'a> Workspace<'a>{
             Switch(app)=>self.switch(app)?,
             Open(id)=>self.open(id)?,
             Select(id) if self.app==App::Files=>{self.docs.get(id)?;self.selected=id;}
+            #[cfg(rar_pad)]
+            Calculate(key) if self.app==App::Calculator=>{
+                self.pad.key(key)?;
+                self.focus=Focus::Calculator;
+            }
+            #[cfg(rar_pad)]
+            InsertResult if self.app==App::Calculator=>{
+                self.may_edit()?;
+                if self.save_error.is_some(){return Err(Failure::Offline);}
+                let value=self.pad.result().ok_or(Failure::Busy)?;
+                if self.instance(App::Notes).status==Life::Closed&&self.next_instance==u64::MAX{
+                    return Err(Failure::Exhausted);
+                }
+                self.note.insert(value,now)?;
+                self.switch(App::Notes)?;
+            }
+            #[cfg(rar_pad)]
+            Submit|Erase if self.app==App::Calculator&&self.dialog.is_none()=>{
+                self.pad.key(if action==Submit{super::calculator_api::Key::Equals}
+                             else{super::calculator_api::Key::Erase})?;
+                self.focus=Focus::Calculator;
+            }
+            #[cfg(rar_pad)]
+            Keyboard if self.app==App::Calculator&&self.dialog.is_none()=>return Err(Failure::Unsupported),
             New=>self.begin(Dialog::NewNote)?,
             NewFolder if self.app==App::Files=>self.begin(Dialog::Folder)?,
             Rename if self.app==App::Files=>{

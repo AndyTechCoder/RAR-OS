@@ -76,6 +76,12 @@ fn lab_finish() -> ! {
 
 #[unsafe(link_section = ".entry")]
 pub extern "C" fn _start(slot: u64) -> ! {
+    use core::sync::atomic::{AtomicBool, Ordering};
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    // A repeated entry cannot reset the sequence for a live port.
+    if STARTED.swap(true, Ordering::Relaxed) {
+        exit()
+    }
     check(slot);
     let mut port = client::Server::default();
     let mut app = calculator::Machine::default();

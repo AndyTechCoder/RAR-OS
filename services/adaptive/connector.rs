@@ -119,6 +119,7 @@ pub fn parse(input:&[u8])->Result<Frame<'_>,Invalid>{
             Event::Contact{device,slot,phase,position}
         }
         b'C' if matches!(data[0],1..=34)=>Event::Key(data[0]),
+        #[cfg(rar_pad)] b'C' if data[0]==35=>Event::Key(35),
         b'Z' if matches!(data[0],100|110|125)=>Event::Scale(u16::from(data[0])),
         b'I'|b'K'=>{
             let text=str::from_utf8(&data[1..]).map_err(|_|Invalid::Encoding)?;
@@ -180,6 +181,7 @@ mod tests{
                          b"I\x01\x03\xe2\x82\xac",b"P\x02\x01\x00\x02\x00",b"K\x02\x01x",
                          b"U\x02\x02\x01",b"C\x04\x14",b"G\x01\x01\x09\x02\x3f\x01\xdf\x01",
                          b"G\x02\x02\0\x03\x7f\x02\xdf\x01",b"C\x04\x1b",b"S\x03"];
+        assert_eq!(parse(b"C\x04\x23").is_ok(),cfg!(rar_pad));
         for &frame in good{
             assert!(parse(frame).is_ok());
             for n in 0..frame.len(){assert!(parse(&frame[..n]).is_err());}
@@ -188,7 +190,7 @@ mod tests{
             assert!(parse(&long).is_err());
         }
         for &bad in &[&b"U\x02\x01\x01"[..],b"I\x01\x01\xff",b"T\0\0\0\0\0",b"K\x01\x01\n",b"S\0",
-                      b"D\x01\x02\x80\x02\xe0\x01\x08",b"I\x01\xff",b"I\x01\0",b"C\x04\x23",
+                      b"D\x01\x02\x80\x02\xe0\x01\x08",b"I\x01\xff",b"I\x01\0",b"C\x04\x24",
                       b"G\x01\x01\x0a\0\0\0\0\0",b"G\x02\x02\x01\x03\0\0\0\0",
                       b"G\x02\x01\x01\x04\0\0\0\0",b"G\x01\x01\0\x01\x40\x01\0\0",
                       b"G\x02\x02\0\x02\0\0\xe0\x01",b"G\x02\x04\0\0\0\0\0\0",b"P\x03\x80\x02\0\0"]{
