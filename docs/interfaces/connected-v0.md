@@ -98,3 +98,40 @@ Primary specifications for this implementation are RFCs
 [7748](https://www.rfc-editor.org/rfc/rfc7748),
 [8439](https://www.rfc-editor.org/rfc/rfc8439) and
 [8446](https://www.rfc-editor.org/rfc/rfc8446).
+
+## TLS wire profile
+
+The external identity is exactly 16 ASCII letters or digits. ClientHello
+offers one suite 0x1303, key group 29, version 0x0304, ALPN rar-link/1,
+PSK-DHE and the single paired identity. The PSK binder covers the prefix
+through the identities, with lengths computed for the final message. Servers
+may accept additional offers but only select this tuple. Reject any early
+data, HelloRetryRequest, unsupported mandatory selection, missing or repeated
+extension, second identity, invalid public key or binder, and all legacy
+negotiation. A single compatibility change-cipher-spec can be discarded
+between first and last handshake messages. Each key change ends its record.
+
+The state machine consumes one complete record per call and supports
+multiple messages per record and fragmented messages. Cap buffered handshake
+content at 2048 bytes and the flight at 64 input records. Bound plaintext
+to 4095 bytes plus inner type, ciphertext to 4112 bytes including tag.
+This restricted service does not handle arbitrary-size TLS record streams.
+Both peers must respect that profile. A successful response must be sent
+in full and in order before using any application output. Discard output
+on any failure. Truncation does not count as authenticated shutdown.
+
+Per-direction traffic keys have independent sequences, at most 2^20
+records per key and 4095 updates. A requested update requires the opposite
+direction to respond with a non-requesting update before sending further
+application data. A failed authentication consumes the channel. The
+record layer does not retry, resume sessions or release a second channel
+for the same key schedule. The application owns the framing, deadlines
+and limits of the service above that byte stream. Handshake transcripts
+and sequence numbers alone cannot prevent an authorized peer from making
+a second equivalent request in a new connection.
+
+The pinned build container includes a host-only OpenSSL reference, reached
+by Python MemoryBIO in tests/connected/openssl.py without sockets. The
+second arithmetic reference in tests/connected/reference.py uses Python
+integers with a separate projective double formula. Neither script is
+compiled into a target. Both are for synthetic conformance tests only.

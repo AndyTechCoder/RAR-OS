@@ -11,3 +11,5 @@ fn hex<const N:usize>(s:&str)->[u8;N]{
     assert_eq!(s.len(),2*N);
     core::array::from_fn(|i|u8::from_str_radix(&s[2*i..2*i+2],16).unwrap())
 }
+
+pub mod tls;

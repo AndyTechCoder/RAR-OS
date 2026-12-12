@@ -63,7 +63,7 @@ pub(super) fn label<const N:usize>(secret:&Hash,name:&[u8],context:&[u8])->[u8;N
     clear(&mut block);
     result
 }
-pub fn derive(secret:&Hash,name:&[u8],transcript:&Hash)->Hash{
+pub(super) fn derive(secret:&Hash,name:&[u8],transcript:&Hash)->Hash{
     label(secret,name,transcript)
 }
 
