@@ -104,6 +104,7 @@ impl Link{
             due:now,tries:0,echo:random[10..22].try_into().unwrap(),query:wire::word(&random,22),
             dns_port,id:wire::word(&random,24),reply:[0;wire::MAX_FRAME],queued:0,tcp,stream:Some(stream)})
     }
+    pub(super) fn permits_offer(&self,role:Role)->bool{self.role==role && !self.reserved && self.fail.is_none()}
     pub(super) fn operation(&self)->Hash{self.permit.operation()}
     pub(super) fn request(&mut self,broker:&mut Broker,now:u64,actor:super::broker::Actor,
                           ticket:mobile::Ticket,service:mobile::Service)->Result<[u8;super::identity::REQUEST]>{
@@ -132,6 +133,12 @@ impl Link{
         Stats{tcp:self.tcp.counters(),records:self.stream.as_ref().map_or(self.stats.records,Stream::records),..self.stats}
     }
     pub fn authenticated(&self)->bool{self.stream.as_ref().is_some_and(Stream::authenticated)}
+    // At a review boundary even a partial TLS record, queued out-of-order
+    // bytes or a pending FIN must prevent a positive decision.
+    pub(super) fn ready_for_decision(&self)->bool{
+        self.stage()==Stage::Online && self.tcp.idle_input() &&
+            self.stream.as_ref().is_some_and(Stream::idle_input)
+    }
     pub fn remote_closed(&self)->bool{self.stream.as_ref().is_some_and(Stream::received_close)}
     pub fn deadline(&self)->u64{self.deadline}
     fn stop(&mut self,e:Error)->Error{

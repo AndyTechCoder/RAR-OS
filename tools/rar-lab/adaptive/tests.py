@@ -32,14 +32,15 @@ class Lab(unittest.TestCase):
         limits=scope["CAPTURES"]
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair",
                                       "recovery","apps_arm64","apps_x64","removal",
-                                      "routes_arm64","routes_x64"})
+                                      "routes_arm64","routes_x64","offline","decline",
+                                      "silent","unpaired","lostreceipt"})
         for token in [b"12345678",b"deadbeef"]:
             frames=tuple(len(scope["app_frames"](token,n)[1])+1 for n in (1,2))
             self.assertEqual(frames,(17,9))
             for name in ("apps_arm64","apps_x64"):
                 self.assertEqual(limits[name],frames)
             self.assertEqual(limits["session"],(len(scope["session_frames"](token)[1]),0))
-        self.assertEqual(limits["pair"],(1,1,0))
+        self.assertEqual(limits["pair"],(2,7,0))
         scripts=[scope["removal_frames"](b"feedc0de",i) for i in range(1,4)]
         self.assertEqual(limits["removal"],tuple(len(v)+(i!=1) for i,(_,v) in enumerate(scripts)))
         fixture=[]
@@ -233,6 +234,32 @@ class Lab(unittest.TestCase):
             tag = checksum(ip[12:]+bytes.fromhex("00060414")+body)
             return eth + ip + body[:16]+tag+body[18:]
         wire = scope["Relay"]()
+        with self.assertRaises(ValueError):
+            wire.route(0,segment(100))
+        wire.authorize()
+        with self.assertRaises(ValueError):
+            wire.authorize()
+        with self.assertRaises(ValueError):
+            wire.fence(0)
+        with self.assertRaises(ValueError):
+            scope["Relay"]("offline").authorize()
+        for mode in ("decline","unpaired"):
+            other=scope["Relay"](mode)
+            other.authorize()
+            with self.assertRaises(ValueError):
+                other.route(0,segment(100))
+            with self.assertRaises(ValueError):
+                other.fence(1)
+        quiet=scope["Relay"]("silent")
+        quiet.authorize()
+        self.assertEqual(quiet.route(0,segment(100)),0)
+        self.assertEqual(quiet.report()["withheld"],[1,0])
+        lost=scope["Relay"]("lostreceipt")
+        lost.authorize()
+        lost.fence(1)
+        with self.assertRaises(ValueError):
+            lost.fence(1)
+        self.assertTrue(lost.report()["fence"])
         a,b = segment(100),segment(1124)
         self.assertEqual(scope["classify"](0,a)[1], (100,1024,scope["sha"](bytes(1024))))
         syn = bytearray(a[:58])
@@ -251,6 +278,38 @@ class Lab(unittest.TestCase):
         self.assertEqual([wire.route(0,p) for p in (a,b,a)], [0,2,1])
         self.assertEqual(wire.report()["recovered"],1)
         self.assertEqual(wire.report()["frames"],[3,0])
+
+    def test_only_fixed_local_decisions(self):
+        cases={"pair","offline","decline","silent","unpaired","lostreceipt"}
+        self.assertEqual(set(scope["PAIRED_CASES"]),cases)
+        args=("12345678","1"*32,b"T"*32,b"S"*32)
+        for mode in cases:
+            counts=[]
+            for i in (0,1):
+                steps=scope["exchanges"](i,mode,*args)
+                names=[event for event,_,_,_ in steps]
+                self.assertEqual(names[-1],b"RAR-LAB:COMPLETE")
+                self.assertLessEqual(len(steps),40)
+                self.assertEqual(names[5],b"RAR-LAB:LOCAL")
+                self.assertEqual(names.count(b"RAR-LAB:LOCAL"),1)
+                self.assertEqual(names.count(b"RAR-LAB:SEED"),0 if mode=="offline" else 16)
+                if mode!="offline":
+                    self.assertGreater(names.index(b"RAR-LAB:SEED"),5)
+                self.assertEqual(names.count(b"RAR-LAB:OFFER"),int(i==1 and mode in ("pair","decline","lostreceipt")))
+                self.assertEqual(names.count(b"RAR-LAB:FENCE"),int(i==1 and mode in ("pair","lostreceipt")))
+                self.assertEqual(names.count(b"RAR-LAB:SHARED"),int(mode=="pair"))
+                self.assertEqual(sum(row[3] for row in steps),1+int(mode!="offline"))
+                self.assertTrue(all(1<=len(row[1])<=10 for row in steps[:-1]))
+                self.assertFalse(any(cap for tag,_,cap,_ in steps if tag==b"RAR-LAB:SEED"))
+                counts.append(sum(row[2] for row in steps))
+            self.assertEqual(scope["CAPTURES"][mode], (*counts,0))
+        for index,mode in [(2,"pair"),(True,"pair"),(0,"other")]:
+            with self.assertRaises(ValueError):
+                scope["exchanges"](index,mode,*args)
+        for bad in [("123456789","1"*32,b"T"*32,b"S"*32),(*args[:2],bytes(32),b"S"*32),
+                    (*args[:2],b"T"*32,b"T"*32),(*args[:2],b"T"*32,b"S"*31)]:
+            with self.assertRaises(ValueError):
+                scope["exchanges"](0,"pair",*bad)
 
     def test_framing(self):
         elf = bytearray(1024)

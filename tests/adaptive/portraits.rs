@@ -18,6 +18,7 @@ fn snapshot(w:&Workspace<'_>,cache:&mut Cache){
     out.flush().unwrap();
 }
 fn main(){
+    if std::env::args().nth(2).as_deref()==Some("--nearby"){return nearby_images();}
     let token=std::env::args().nth(1).unwrap_or_else(||"5e31ac2b".into());
     assert!(token.len()==8&&token.bytes().all(|b|b.is_ascii_hexdigit()));
     let mut cache=Cache::new();
@@ -78,5 +79,29 @@ fn main(){
         if app==App::Settings{w.perform(Action::ToggleTheme,30).unwrap();}
         if app==App::Notes{w.perform(Action::Keyboard,30).unwrap();}
         snapshot(&w,&mut cache);
+    }
+}
+
+fn nearby_images(){
+    use services::{share::{Scene,Page},nearby::render,ui::{Preferences,Theme},workspace::PANEL};
+    let mut cache=Cache::new();
+    for (d,page,scale,theme,large_text) in [
+        (PANEL,Page::Share(11880),100,Theme::Paper,false),
+        (EXTERNAL,Page::Listen,100,Theme::Paper,false),
+        (PANEL,Page::Review(11880),100,Theme::Paper,false),
+        (EXTERNAL,Page::Review(11880),110,Theme::Ink,true),
+        (PANEL,Page::Share(16384),125,Theme::Contrast,true),
+        (PANEL,Page::CheckPeer,100,Theme::Paper,false),
+        (PANEL,Page::SavedHere,100,Theme::Paper,false),
+    ]{
+        let mut pixels=vec![u32::MAX;d.width as usize*d.height as usize];
+        let prefs=Preferences{theme,large_text,..Preferences::STANDARD};
+        let scene=Scene{display:services::display::Display{scale,..d},page,prefs,primary:false,pointer:None};
+        render(scene,&mut pixels,&mut cache).unwrap();
+        assert!(!pixels.contains(&u32::MAX));
+        let mut out=std::io::BufWriter::new(std::io::stdout().lock());
+        write!(out,"P6\n{} {}\n255\n",d.width,d.height).unwrap();
+        for p in pixels{out.write_all(&p.to_be_bytes()[1..]).unwrap();}
+        out.flush().unwrap();
     }
 }

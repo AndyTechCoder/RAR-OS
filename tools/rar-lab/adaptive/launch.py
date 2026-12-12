@@ -136,9 +136,9 @@ def boot(arch, scenario, nonce, episode, volume):
             "apps_arm64": b"G" if episode == 1 else b"g",
             "apps_x64": b"X" if episode == 1 else b"x", "boot": b"B", "workspace": b"W", "persistence": b"P" if episode == 1 else b"R",
             "recovery": b"D" if episode == 1 else b"V",
-            "session": b"J" if episode == 1 else b"A", "paired_read": b"T"}[scenario]
+            "session": b"J" if episode == 1 else b"A", "paired_read": b"T", "empty_read": b"t"}[scenario]
     exchanges = [(b"RAR-LAB:READY", nonce + b"\n" + mode)]
-    if optional or detach or scenario in ("persistence", "workspace", "session", "paired_read", "recovery"):
+    if optional or detach or scenario in ("persistence", "workspace", "session", "paired_read", "empty_read", "recovery"):
         for i in range(4):
             exchanges.append((f"RAR-LAB:VOLUME-{i}".encode(), volume[i*8:i*8+8] + b"\n"))
     if scenario == "recovery":

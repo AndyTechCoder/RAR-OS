@@ -204,13 +204,25 @@ fn operation_never_moves_to_a_second_valid_link(){
 
 #[test]
 fn actual_coordinator_receipt_for_one_durable_commit_and_cpu_adapter(){
-    paired_coordinator(false);
+    paired_coordinator(Case::Normal);
 }
 #[test]
 fn lost_receipt_after_adapter_commit_reports_uncertain_and_never_repeats(){
-    paired_coordinator(true);
+    paired_coordinator(Case::Lost);
 }
-fn paired_coordinator(lose_receipt: bool) {
+#[test]
+fn review_declines_without_sending_a_document(){paired_coordinator(Case::Decline);}
+#[test]
+fn review_expiry_before_approval_has_no_side_effects(){paired_coordinator(Case::Late);}
+#[test]
+fn expiry_mid_commit_is_uncertain_at_both_ends(){paired_coordinator(Case::SlowStore);}
+#[test]
+fn wrong_pair_cannot_trigger_an_offer(){paired_coordinator(Case::Wrong);}
+#[test]
+fn silence_has_a_shorter_deadline_than_the_device_lease(){paired_coordinator(Case::Silent);}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum Case{Normal,Lost,Decline,Late,SlowStore,Wrong,Silent}
+fn paired_coordinator(case:Case) {
     use super::paired::{self, Action, Adapter, Enrollment};
     use std::{sync::mpsc::{channel, Receiver, Sender}, time::Duration};
     // Drive both coordinator loops with no model-specific shortcuts. A
@@ -222,7 +234,8 @@ fn paired_coordinator(lose_receipt: bool) {
         expected: Option<Vec<u8>>,
         commits: usize,
         drop_large: bool,
-        lose_reply: bool,
+        case:Case,
+        reviews:u32,
         phases: Vec<Stage>,
     }
     impl Adapter for Port {
@@ -236,7 +249,7 @@ fn paired_coordinator(lose_receipt: bool) {
             Ok(())
         }
         fn send(&mut self,frame:&[u8])->Result<(),Error>{
-            if self.lose_reply && self.commits!=0{ return Ok(()); }
+            if self.case==Case::Silent || self.case==Case::Lost && self.commits!=0{ return Ok(()); }
             if frame.len()>950 && self.drop_large{
                 self.drop_large=false;
                 return Ok(());
@@ -248,7 +261,20 @@ fn paired_coordinator(lose_receipt: bool) {
             frame[..bytes.len()].copy_from_slice(&bytes);
             Ok(Some(bytes.len()))
         }
-        fn commit(&mut self,bytes:&[u8])->Result<(),Error>{
+        fn review(&mut self,n:u32,digest:&super::keys::Hash,end:u64)->Result<Option<bool>,Error>{
+            assert!(self.clock<end && self.commits==0);
+            let data=self.expected.as_deref().unwrap();
+            assert_eq!(n as usize,data.len());
+            assert_eq!(digest,&super::keys::digest(&[data]));
+            self.reviews+=1;
+            if self.reviews<24{return Ok(None);}
+            if self.case==Case::Late{self.clock=end;}
+            Ok(Some(self.case!=Case::Decline))
+        }
+        fn commit(&mut self,bytes:&[u8],end:u64)->Result<(),Error>{
+            assert!(self.clock<end);
+            assert_eq!(self.reviews,24);
+            if self.case==Case::SlowStore{self.clock=end;}
             assert_eq!(self.expected.as_deref(),Some(bytes));
             self.commits+=1;
             Ok(())
@@ -257,16 +283,35 @@ fn paired_coordinator(lose_receipt: bool) {
     let (a,b)=channel();
     let (c,d)=channel();
     let bytes=[53;12288];
-    let mut client=Port{tx:a,rx:d,clock:50,expected:None,commits:0,drop_large:true,lose_reply:false,phases:Vec::new()};
-    let mut server=Port{tx:c,rx:b,clock:0,expected:Some(bytes.to_vec()),commits:0,drop_large:false,lose_reply:lose_receipt,phases:Vec::new()};
-    let enroll=|s| Enrollment{local:[s;32],pair:[17;32]};
+    let mut client=Port{tx:a,rx:d,clock:50,expected:None,commits:0,drop_large:true,case,reviews:0,phases:Vec::new()};
+    let mut server=Port{tx:c,rx:b,clock:0,expected:Some(bytes.to_vec()),commits:0,drop_large:false,case,reviews:0,phases:Vec::new()};
+    let enroll=|s| Enrollment{local:[s;32],pair:[if s==15 && case==Case::Wrong {43}else{17};32]};
     let (sent,received)=std::thread::scope(|s|{
-        let first=s.spawn(||paired::exchange(&mut client,POOL,enroll(14),Action::Upload(&bytes)));
-        let result=paired::exchange(&mut server,POOL,enroll(15),Action::Download(37));
+        let first=s.spawn(||paired::exchange(&mut client,POOL,enroll(14),Action::Upload(&bytes),6050));
+        let result=paired::exchange(&mut server,POOL,enroll(15),Action::Download(37),6000);
         (first.join().unwrap(),result)
     });
+    assert_eq!(client.reviews,0);
+    if matches!(case,Case::Wrong|Case::Silent|Case::Late|Case::Decline){
+        assert_eq!((client.commits,server.commits),(0,0));
+        assert_eq!(server.reviews,if matches!(case,Case::Wrong|Case::Silent){0}else{24});
+        assert!(client.drop_large);
+        assert!(sent.is_err() && received.is_err());
+        match case{
+            Case::Decline=>{
+                assert_eq!(sent.err(),Some(Error::Cancelled));
+                assert_eq!(received.err(),Some(Error::Cancelled));
+                for p in [client,server] {assert_eq!(p.phases.last(),Some(&Stage::Drained));}
+            }
+            Case::Late=>assert_eq!(received.err(),Some(Error::Timeout)),
+            Case::Silent=>assert!(server.clock<=1200 && client.clock<=1250),
+            Case::Wrong=>assert!(matches!(received.err(),Some(Error::Secure(_)))),
+            _=>unreachable!(),
+        }
+        return;
+    }
     assert_eq!((client.commits,server.commits),(0,1));
-    if lose_receipt{
+    if matches!(case,Case::Lost|Case::SlowStore){
         assert_eq!(sent.err(), Some(Error::Uncertain));
         assert_eq!(received.err(), Some(Error::Uncertain));
         return;
@@ -280,3 +325,6 @@ fn paired_coordinator(lose_receipt: bool) {
         assert!(port.phases.contains(&Stage::Online));
     }
 }
+
+#[path="offer.rs"]
+mod offer_contract;

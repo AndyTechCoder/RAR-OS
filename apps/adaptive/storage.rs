@@ -143,6 +143,7 @@ mod mmio {
 #[path="recovery.rs"] pub mod recovery;
 const CREATE:u32=1;
 const MOUNT:u32=2;
+const RECEIVED:u32=10;
 const REOPEN:u32=4;
 #[cfg(not(rar_compat))] const CONTINUE:u32=9;
 const SAVE:u32=0x10000000;
@@ -182,9 +183,10 @@ fn serve()->Result<(),Error>{
             send(0,size as u32);
             vol
         }
-        MOUNT|REOPEN=>{
+        MOUNT|REOPEN|RECEIVED=>{
             let (vol,size)=Volume::mount(&mut medium,key,scratch)?;
             if vol.read_only() || (command==MOUNT&&vol.generation()!=2) ||
+               (command==RECEIVED&&vol.generation()!=3) ||
                (command==REOPEN&&vol.generation()<4){return Err(Error::Corrupt);}
             outbox(&scratch[..size]);
             send(0,size as u32);
@@ -229,16 +231,20 @@ static mut STAGING:[u8;MAX]=[0;MAX];
 pub fn save(t:&Tree<'_>)->Result<(),FileError>{save_as(t,SAVE)}
 static SAVES:SaveGate=SaveGate::new();
 fn save_as(t:&Tree<'_>,which:u32)->Result<(),FileError>{
-    SAVES.submit(||save_once(t,which))
+    SAVES.submit(||save_once(t,which,u64::MAX))
 }
-fn save_once(t:&Tree<'_>,which:u32)->Result<(),FileError>{
+/// A pairing lease cannot be extended by waiting for a storage reply.
+pub fn save_before(t:&Tree<'_>,until:u64)->Result<(),FileError>{
+    SAVES.submit(||save_once(t,SAVE,until))
+}
+fn save_once(t:&Tree<'_>,which:u32,until:u64)->Result<(),FileError>{
     let snapshot=t.snapshot();
     outbox(snapshot);
-    if call(SEND,1,u64::from(which)+snapshot.len()as u64)!=0{return Err(FileError::Uncertain);}
-    acknowledge(snapshot.len())
+    if ticks()>=until || call(SEND,1,u64::from(which)+snapshot.len()as u64)!=0{return Err(FileError::Uncertain);}
+    acknowledge(snapshot.len(),until)
 }
-fn acknowledge(expected:usize)->Result<(),FileError>{
-    let end=ticks().saturating_add(2000);
+fn acknowledge(expected:usize,until:u64)->Result<(),FileError>{
+    let end=ticks().saturating_add(2000).min(until);
     loop{
         let answer=call(RECV,1,0);
         match receipt(expected,(answer!=RETRY).then_some(answer),ticks(),end){
@@ -338,7 +344,7 @@ pub fn start_session()->Result<(),FileError>{
     SAVES.submit(||{
         exchange_fixture()?;
         if call(SEND,1,CREATE.into())!=0{return Err(FileError::Uncertain);}
-        acknowledge(1)
+        acknowledge(1,u64::MAX)
     })
 }
 pub fn finish_session(){send(1,STOP);}
@@ -356,8 +362,8 @@ pub fn continue_session(storage:&mut[u8])->Tree<'_>{
 pub fn reopen(storage:&mut[u8])->Tree<'_>{
     reopen_with(storage,REOPEN)
 }
-pub fn reopen_pair(storage:&mut[u8])->Tree<'_>{
-    reopen_with(storage,MOUNT)
+pub fn reopen_pair(storage:&mut[u8],received:bool)->Tree<'_>{
+    reopen_with(storage,if received{RECEIVED}else{MOUNT})
 }
 fn reopen_with(storage:&mut[u8],command:u32)->Tree<'_>{
     exchange_fixture().unwrap();

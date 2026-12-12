@@ -82,6 +82,7 @@ impl<'a> Send<'a>{
 }
 
 pub struct Receive{
+    approval:Option<super::offer::Approval>,
     operation:Hash,
     header:[u8;HEADER],data:[u8;MAX_BYTES],used:usize,length:usize,
     reply:[u8;RECEIPT],sent:usize,reference:[u8;16],accepted:bool,failed:bool,
@@ -97,8 +98,12 @@ impl Receive{
     pub fn new(link:&mut Link,broker:&mut Broker,now:u64,service:Service,reference:[u8;16])->Result<Self>{
         if reference==[0;16]{return Err(Error::Invalid);}
         let operation=link.reserve(broker,now,service)?;
-        Ok(Self{operation,header:[0;HEADER],data:[0;MAX_BYTES],used:0,length:0,reply:[0;RECEIPT],
+        Ok(Self{approval:None,operation,header:[0;HEADER],data:[0;MAX_BYTES],used:0,length:0,reply:[0;RECEIPT],
             sent:0,reference,accepted:false,failed:false})
+    }
+    pub(super) fn with_approval(mut self,approval:super::offer::Approval)->Self{
+        self.approval=Some(approval);
+        self
     }
     pub fn accepted(&self)->bool{self.accepted}
     pub fn digest(&self)->Option<Hash>{
@@ -118,6 +123,9 @@ impl Receive{
                !keys::equal(&self.header[12..28],&keys::digest(&[&self.header[60..]])[..16]){
                 return Err(Error::Invalid);
             }
+            if let Some(a)=self.approval.take() && !a.matches(&self.operation,self.length,&self.header[28..60]){
+                return Err(Error::Authentication);
+            }
         }
         if self.used<HEADER+self.length{
             self.used+=link.read(b,now,&mut self.data[self.used-HEADER..self.length])?;
@@ -128,11 +136,15 @@ impl Receive{
         }
         unexpected(link,b,now)?;
         if !self.accepted{
+            if !link.ready_for_decision(){return Err(Error::Invalid);}
             if !keys::equal(&keys::digest(&[&self.data[..self.length]]),&self.header[28..60]){
                 return Err(Error::Authentication);
             }
             let mut answer=issuer.answer(&self.header[60..]).map_err(Error::Policy)?;
-            accept(&self.data[..self.length])?;
+            if let Err(e)=accept(&self.data[..self.length]){
+                keys::clear(&mut answer);
+                return Err(e);
+            }
             self.accepted=true;
             self.reply[..8].copy_from_slice(b"RARGOT00");
             self.reply[8..60].copy_from_slice(&self.header[8..60]);

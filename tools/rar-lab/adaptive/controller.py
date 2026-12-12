@@ -24,7 +24,9 @@ MIB = 1024 * 1024
 # cannot add an extra capture or choose an alternative input script.
 CAPTURES = {
     "boot": (0,), "workspace": (3,), "persistence": (0, 0),
-    "session": (6, 0), "pair": (1, 1, 0), "recovery": (1, 1),
+    "session": (6, 0), "recovery": (1, 1),
+    "pair": (2, 7, 0), "offline": (2, 3, 0), "decline": (2, 7, 0),
+    "silent": (2, 4, 0), "unpaired": (2, 4, 0), "lostreceipt": (2, 7, 0),
     "routes_arm64": (12, 10), "routes_x64": (12, 10),
     "apps_arm64": (17, 9), "apps_x64": (17, 9), "removal": (5, 6, 4),
 }
@@ -233,12 +235,12 @@ def main(controller, source, arch, scenario):
             blob += other
         elif optional:
             call = trusted(pin, "routes.py" if routes else "app_frames.py") + "\n" + call
-        if scenario == "pair":
+        if scenario in ("pair", "offline", "decline", "silent", "unpaired", "lostreceipt"):
             peer = "arm64" if arch == "x86_64" else "x86_64"
             third, other_volume = secrets.token_hex(4), secrets.token_hex(16)
             tokens = [nonce, second, third]
             require(len(set(tokens)) == 3 and volume != other_volume, "pair collision")
-            summary.update(peer=peer, third=third, other_volume=other_volume)
+            summary.update(peer=peer, third=third, other_volume=other_volume, paired_review=1)
             others = [execute(pin, images, "build", f"build({peer!r},{packer!r})", src,
                               directory, "peer-" + suffix, records) for suffix in ("a","b")]
             other = others[0]
@@ -246,7 +248,7 @@ def main(controller, source, arch, scenario):
                     and len(blob) + len(other) <= 20*MIB, "peer reproduction")
             call = trusted(pin, "pair.py") + "\n" + (
                 f"pair({arch!r}, {len(blob)}, {(sha(blob),sha(other))!r}, "
-                f"{tokens!r}, {(volume,other_volume)!r})")
+                f"{tokens!r}, {(volume,other_volume)!r}, {scenario!r})")
             blob += other
         result = execute(pin, images, "launch", call, blob, directory, "launch", records)
         boots = json.loads(result)

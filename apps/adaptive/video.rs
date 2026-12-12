@@ -289,3 +289,18 @@ pub fn shared(w:&Workspace<'_>,alert:&str){
     assert!(render::delivery(w,&mut buffer,&mut cache,alert));
     scan(w.seat.active(),&buffer,screen);
 }
+
+/// The shell keeps the review buffer in private RAM. The worker submits
+/// no pixels and receives no display or input authority.
+#[inline(never)]
+pub fn nearby(scene:crate::services::share::Scene)->bool{
+    let mut buffer=[0;MAX_PIXELS];
+    let mut cache=Cache::new();
+    let Some(g)=scene.layout()else{return false;};
+    if crate::services::nearby::render(scene,&mut buffer,&mut cache).is_none(){return false;}
+    if call(DISPLAY,0,0)!=u64::from(scene.display.width)|(1u64<<32){
+        mode(scene.display.width);
+    }
+    scan(scene.display,&buffer,g.screen);
+    true
+}

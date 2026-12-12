@@ -75,3 +75,30 @@ includes each display compared with a separately rendered reference,
 the bounded wire summary, retirement of adapter access and an unchanged
 disk after the read. All secrets and test media stay in the disposable
 lab. This is a closed wire conformance test with public synthetic notes.
+
+## Timing and hardware observations
+
+The shell samples time immediately before it enables the link. The
+worker receives that exclusive deadline split across two ordered words.
+It enforces 1200 ticks from service start for the offer and response and
+1700 ticks after approval for the transfer and authenticated shutdown,
+both clipped to the outer lease. Each local question permits at most
+600 ticks and the two questions share an input budget of 24. A pending
+question keeps the wire loop running. The shell copies all proposed
+metadata before waiting for input. Accepting a note authorizes one
+matching header and body. The worker compares the declared size and
+digest to the approved tuple and re-hashes the body. The shell also
+checks the private copy after erasing shared scratch. A late storage
+acknowledgment is never success.
+
+On this test wire the names Harbour and Cove designate the enrolled
+sender and receiver respectively. Both create two authenticated journal
+generations before review. The independent reader accepts generation 2
+with only the folder or generation 3 with exactly that folder and one
+note, according to the specific test. The lab synchronizes the first
+seed request at both endpoints. A second fixed gate immediately after
+commit precedes release of the receipt. Neither gate accepts arbitrary
+guest data or grants a connection. Reader, refusal and offline runs
+never recreate the volume. The successful test uses the earlier
+RARDROP0 and RARGOT00 formats after approval. The bare transfer model
+remains available to conformance tests only.

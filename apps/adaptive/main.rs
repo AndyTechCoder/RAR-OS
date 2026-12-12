@@ -134,7 +134,7 @@ pub extern "C" fn _start(id:u64)->! {
         #[cfg(not(rar_compat))]
         b'N'=>video::continued(value),
         b'B'=>(),
-        b'L'|b'H'|b'T'=>peer::journey(mode,value),
+        b'L'|b'H'|b'T'|b't'=>peer::journey(mode,value),
         b'W'=>video::journey(value),
         b'J'=>video::session(value),
         b'A'=>video::reopened(),

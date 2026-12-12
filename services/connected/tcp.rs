@@ -315,6 +315,9 @@ impl Connection{
     pub fn phase(&self)->Phase{self.phase}
     pub fn connected(&self)->bool{matches!(self.phase,Phase::Established|Phase::Closing)}
     pub fn eof(&self)->bool{self.rx.finished&&self.rx.ready==0}
+    pub(super) fn idle_input(&self)->bool{
+        self.rx.ready==0 && self.rx.queued==0 && self.rx.finish.is_none() && !self.rx.finished
+    }
     pub fn buffered(&self)->usize{self.rx.ready}
     pub fn writable(&self)->usize{if self.connected()&&!self.tx.closing{WINDOW-self.tx.used}else{0}}
     pub fn drained(&self)->bool{self.phase==Phase::Closed&&!self.ack_due}

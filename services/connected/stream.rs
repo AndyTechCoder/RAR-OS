@@ -33,6 +33,7 @@ impl Stream{
     }
     pub fn authenticated(&self)->bool{self.channel.is_some()||self.finished}
     pub fn readable(&self)->usize{self.ready.len()}
+    pub(super) fn idle_input(&self)->bool{self.used==0 && self.ready.is_empty() && !self.received_close}
     pub fn records(&self)->u32{self.records}
     pub fn received_close(&self)->bool{self.received_close}
     pub fn finished(&self)->bool{self.finished}

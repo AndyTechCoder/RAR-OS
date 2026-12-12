@@ -42,6 +42,7 @@ def classify(index, frame):
     check(60 <= len(frame) <= 1514 and frame[6:12] == mac
           and frame[:6] in (target, broadcast), "ethernet envelope")
     check(not any(s in frame for s in (b"RARDROP0", b"RARGOT00", b"RARSIGN0",
+          b"RARASK01", b"RARYES01", b"RARNO001", b"RAR receipt ",
           b"North pier walk", b"Meet by the jetty", b"Tide samples")), "clear application marker")
     if word(frame, 12) == 0x806:
         check(len(frame) == 60 and frame[14:20] == b"\x00\x01\x08\x00\x06\x04"
@@ -79,15 +80,32 @@ def classify(index, frame):
     return "tcp", (int.from_bytes(body[4:8], "big"), len(data), digest(data))
 
 
+PAIRED_CASES = ("pair", "offline", "decline", "silent", "unpaired", "lostreceipt")
+
+
 class Relay:
-    def __init__(self):
+    def __init__(self, scenario="pair"):
+        check(scenario in PAIRED_CASES, "unknown link case")
+        self.scenario = scenario
+        self.released = False
+        self.saved = False
         self.summary = dict(frames=[0,0], octets=[0,0], packets=[
             dict.fromkeys(("arp","dhcp","echo","dns","tcp"), 0) for _ in range(2)],
-            lost=0, duplicate=0, recovered=0, later=0)
+            lost=0, duplicate=0, recovered=0, later=0, withheld=[0,0], large=0)
         self.gap = None
         self.hasher = hashlib.sha256()
 
+    def authorize(self):
+        check(self.scenario != "offline" and not self.released, "invalid link release")
+        self.released = True
+
+    def fence(self, index):
+        check(index == 1 and self.scenario in ("pair", "lostreceipt") and
+              self.released and not self.saved, "commit fence")
+        self.saved = True
+
     def route(self, index, frame):
+        check(self.released and index in (0,1), "frame before local approvals")
         kind, segment = classify(index, frame)
         info = self.summary
         info["packets"][index][kind] += 1
@@ -96,7 +114,13 @@ class Relay:
         check(info["frames"][index] <= 2048 and info["octets"][index] <= 2097152,
               "wire budget")
         self.hasher.update(bytes([index]) + len(frame).to_bytes(2,"big") + frame)
+        if self.scenario == "silent" or (
+                self.scenario == "lostreceipt" and index == 1 and self.saved):
+            info["withheld"][index] += 1
+            return 0
         if index == 0 and segment and segment[1] >= 900:
+            info["large"] += 1
+            check(self.scenario in ("pair", "lostreceipt"), "unapproved body")
             if self.gap is None:
                 self.gap = segment
                 info["lost"] += 1
@@ -116,11 +140,56 @@ class Relay:
             check(endpoints[1-index].send(frame) == len(frame), "relay send")
 
     def report(self):
-        return dict(self.summary, sha256=self.hasher.hexdigest())
+        return dict(self.summary, sha256=self.hasher.hexdigest(),
+                    authorized=self.released, fence=self.saved)
+
+
+
+def exchanges(index, scenario, token, volume, pairing, local):
+    """The caller supplies only independently generated lab challenges."""
+    check(scenario in PAIRED_CASES and type(index) is int and index in (0,1), "case")
+    check(re.fullmatch("[0-9a-f]{8}",token) and re.fullmatch("[0-9a-f]{32}",volume), "fixture")
+    check(type(pairing) is bytes and type(local) is bytes and len(pairing)==len(local)==32
+          and len({pairing,local,bytes(32)})==3, "key lengths")
+    script = []
+    def step(name, data, capture=False, join=False):
+        check(data is None or type(data) is bytes and 1<=len(data)<=10, "invalid packet")
+        script.append((b"RAR-LAB:"+name, data, capture, join))
+
+    def point(op, seq, x, y):
+        return op + bytes([seq]) + x.to_bytes(2,"little") + y.to_bytes(2,"little")
+
+    step(b"READY", token.encode()+b"\n"+(b"L" if index==0 else b"H"),join=True)
+    for i in range(4):
+        step(f"VOLUME-{i}".encode(),volume[8*i:8*i+8].encode()+b"\n")
+    offline = scenario == "offline"
+    if index==0:
+        step(b"LOCAL",point(b"T",1,84 if offline else 230,393),True)
+    else:
+        step(b"LOCAL",b"D\x01\x02\x80\x02\xe0\x01\x06",True)
+        step(b"DECISION",point(b"T",1,230,393),True)  # invalidated on dock
+        step(b"DECISION",b"C\x02\x02" if offline else b"C\x02\x03")
+        if not offline:
+            step(b"DECISION",b"C\x03\x01",True)
+    if not offline:
+        for n,seed in enumerate((pairing,local)):
+            for i in range(0,32,4):
+                step(b"SEED",seed[i:i+4].hex().encode()+b"\n",join=(n==0 and i==0))
+    if index==1 and scenario in ("pair","decline","lostreceipt"):
+        step(b"OFFER",b"C\x03\x01",True)  # old grant action must not save
+        step(b"DECISION",point(b"P",5,390,393))
+        step(b"DECISION",b"U\x06\x02\x01",True)
+        step(b"DECISION",point(b"T",7,84 if scenario=="decline" else 230,393),True)
+        if scenario!="decline":
+            step(b"FENCE",b"Y")
+    step(b"SHARED" if scenario=="pair" else b"OUTCOME",b"Y",True)
+    step(b"COMPLETE",None)
+    check(len(script)<=40 and sum(int(row[2]) for row in script)<=7, "review limit")
+    return script
 
 
 class Endpoint:
-    def __init__(self, arch, index, blob, token, volume, pairing, local):
+    def __init__(self, arch, index, blob, token, volume, pairing, local, scenario):
         self.arch = arch
         self.index = index
         self.home = Path(f"/tmp/peer{index}")
@@ -133,13 +202,7 @@ class Endpoint:
             shutil.copyfile("/usr/share/OVMF/OVMF_VARS.fd", self.home / "vars.fd")
         else:
             (self.home / "input.bin").write_bytes(blob)
-        self.events = [(b"RAR-LAB:READY", token.encode() + b"\n" + (b"L" if index == 0 else b"H"))]
-        self.events.extend((f"RAR-LAB:VOLUME-{i}".encode(), volume[8*i:8*i+8].encode()+b"\n")
-                           for i in range(4))
-        for seed in (pairing, local):
-            self.events.extend((b"RAR-LAB:SEED", seed[i:i+4].hex().encode()+b"\n")
-                               for i in range(0,32,4))
-        self.events.extend(((b"RAR-LAB:SHARED", b"Y"), (b"RAR-LAB:COMPLETE", None)))
+        self.events = exchanges(index, scenario, token, volume, pairing, local)
         self.report = dict(episode=index+1, elapsed_ms=[], frames=[], complete=False)
         self.serial = bytearray()
         self.position = 0
@@ -201,7 +264,7 @@ class Endpoint:
         self.proc.stdin.write(data)
         self.proc.stdin.flush()
 
-    def process(self):
+    def process(self, relay):
         chunk = os.read(self.proc.stdout.fileno(),4096)
         check(bool(chunk), "serial EOF")
         self.serial.extend(chunk)
@@ -213,16 +276,21 @@ class Endpoint:
             if not line.startswith(b"RAR-LAB:"):
                 continue
             check(self.events and self.held is None, "premature event")
-            trigger, reply = self.events.pop(0)
+            trigger, reply, snapshot, join = self.events.pop(0)
             check(line == trigger, "unexpected event")
             self.report["elapsed_ms"].append(round(1000*(time.monotonic()-self.began)))
+            if snapshot:
+                frames = self.report["frames"]
+                check(len(frames)<7, "excess review captures")
+                frames.append(capture(20+10*self.index+len(frames),self.control))
             if reply is None:
+                check(not self.events, "incomplete review")
                 self.report["complete"] = True
-            elif trigger == b"RAR-LAB:READY":
-                self.held = reply
+            elif join:
+                self.held = (trigger, reply)
             else:
-                if trigger == b"RAR-LAB:SHARED":
-                    self.report["frames"].append(capture(20+self.index,self.control))
+                if trigger == b"RAR-LAB:FENCE":
+                    relay.fence(self.index)
                 self.write(reply)
 
     def stop(self):
@@ -265,12 +333,15 @@ def closed_link(peers, relay):
         check(high < 1700*1024, "pair resident memory")
         for active in select.select(serial+wire, [], [], 0.05)[0]:
             if active in serial:
-                peers[serial.index(active)].process()
+                peers[serial.index(active)].process(relay)
             else:
                 relay.dispatch(wire.index(active), wire)
         if all(vm.held is not None for vm in peers):
+            check(peers[0].held[0] == peers[1].held[0], "inconsistent barriers")
+            if peers[0].held[0] == b"RAR-LAB:SEED":
+                relay.authorize()
             for vm in reversed(peers):
-                vm.write(vm.held)
+                vm.write(vm.held[1])
                 vm.held = None
         if all(vm.report["complete"] for vm in peers):
             peers[0].report["resident_kib"] = high
@@ -278,7 +349,8 @@ def closed_link(peers, relay):
     raise ValueError("pair deadline")
 
 
-def pair(arch, split, expected, tokens, volumes):
+def pair(arch, split, expected, tokens, volumes, scenario):
+    check(scenario in PAIRED_CASES, 'pair scenario')
     resource.setrlimit(resource.RLIMIT_AS,(1280*1024**2,)*2)
     check(arch in ("x86_64","arm64") and 1024 <= split <= 16777216, "pair input")
     check(len(tokens) == 3 and len(set(tokens)) == 3
@@ -291,14 +363,15 @@ def pair(arch, split, expected, tokens, volumes):
     blobs = [data[:split], data[split:]]
     for args in zip(isas, blobs, expected, strict=True):
         artifact(*args)
-    seeds = [os.urandom(32) for _ in range(3)]
-    check(len(set(seeds+[bytes(32)])) == 4, "fresh secrets")
-    relay = Relay()
+    seeds = [os.urandom(32) for _ in range(4)]
+    check(len(set(seeds+[bytes(32)])) == 5, "fresh secrets")
+    relay = Relay(scenario)
     peers = []
     passed = False
     try:
         for i in range(2):
-            peers.append(Endpoint(isas[i],i,blobs[i],tokens[i],volumes[i],seeds[0],seeds[i+1]))
+            pairing = seeds[3] if i==1 and scenario=="unpaired" else seeds[0]
+            peers.append(Endpoint(isas[i],i,blobs[i],tokens[i],volumes[i],pairing,seeds[i+1],scenario))
         closed_link(peers, relay)
         passed = True
     except Exception as exc:
@@ -312,7 +385,8 @@ def pair(arch, split, expected, tokens, volumes):
     if passed and all(r["complete"] and r["status"] == 0 for r in results):
         Path("/tmp/input.bin").write_bytes(blobs[1])
         shutil.copyfile("/tmp/peer1/data.bin", "/tmp/data.bin")
-        results.append(boot(isas[1],"paired_read",tokens[2].encode(),3,volumes[1].encode()))
+        reader = "paired_read" if scenario in ("pair","lostreceipt") else "empty_read"
+        results.append(boot(isas[1],reader,tokens[2].encode(),3,volumes[1].encode()))
     output = json.dumps(results)
     check(all(s.hex() not in output and all(s.hex().encode() not in vm.serial for vm in peers)
               for s in seeds), "pair seed disclosed")
