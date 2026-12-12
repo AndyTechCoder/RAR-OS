@@ -37,7 +37,15 @@ impl Board for Hardware {
         self.disk.transfer(a,b).unwrap_or(crate::shared::abi::DENIED)
     }
     fn wire(&mut self,command:crate::shared::wire_gate::Command)->Option<u64>{self.link.apply(command)}
-    fn disconnect(&mut self){self.link.close();}
+    fn disconnect(&mut self){
+        use crate::shared::abi::{MAIL,MAIL_BYTES};
+        self.link.close();
+        // SAFETY: the supervisor can erase this RW/NX page range in every
+        // root. No DMA, live references or concurrent user code.
+        for offset in (0..MAIL_BYTES).step_by(8){
+            unsafe{((MAIL+offset) as *mut u64).write_volatile(0);}
+        }
+    }
     fn display(&self)->u64 {u64::from(self.width) | (1u64<<32)}
     fn mode(&mut self,width:u32)->u64 {
         resize(self.selector,width);

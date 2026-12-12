@@ -37,7 +37,14 @@ impl Board for BootHardware {
     }
     fn disk(&mut self,a:u64,b:u64)->u64 {ide::transfer(a,b).unwrap_or(DENIED)}
     fn wire(&mut self,command:wire_gate::Command)->Option<u64>{ether::apply(command)}
-    fn disconnect(&mut self){ether::close();}
+    fn disconnect(&mut self){
+        ether::close();
+        // SAFETY: the supervisor can erase this RW/NX page range in every
+        // root. No DMA, live references or concurrent user code.
+        for offset in (0..MAIL_BYTES).step_by(8){
+            unsafe{((MAIL+offset) as *mut u64).write_volatile(0);}
+        }
+    }
     fn display(&self)->u64 { self.pitch | self.format<<32 }
     fn mode(&mut self,width:u32)->u64 {
         // QEMU stdvga exposes the Bochs VBE extension. Preserve the boot
@@ -115,11 +122,13 @@ unsafe fn prepare(info:&boot::BootInfo, image:&elf::Image, id:usize) {
     let stack=base+USER_STACK;
     unsafe{tables.map_user(mapping(STACK,stack,TOP-STACK,true,false),stack,stack+TOP-STACK,false)}
         .unwrap_or_else(|_| fatal("RAR-PANIC:STACK-MAP"));
+    let start=pool+BUFFER+2*PAGE;
+    let mail=mapping(MAIL,start,MAIL_BYTES,true,false);
     if matches!(id,0|3) {
-        let start=pool+BUFFER+2*PAGE;
-        unsafe{tables.map_user(mapping(MAIL,start,MAIL_BYTES,true,false),start,start+MAIL_BYTES,false)}
-            .unwrap_or_else(|_|fatal("RAR-PANIC:MAIL-MAP"));
-    }
+        unsafe{tables.map_user(mail,start,start+MAIL_BYTES,false)}
+    }else{
+        unsafe{tables.map(mail,start,start+MAIL_BYTES)}
+    }.unwrap_or_else(|_|fatal("RAR-PANIC:MAIL-MAP"));
     if id<=1 {
         let start=pool+SHARED;
         unsafe{tables.map_user(mapping(EXCHANGE,start,EXCHANGE_SIZE,true,false),start,start+EXCHANGE_SIZE,false)}

@@ -151,8 +151,22 @@ def paired(run, boot, events, episodes):
     elapsed,tx,rx,dropped,records,retries,disorder,dups = map(int,match[1].split(","))
     require(0<elapsed<6000 and 0<tx<=2048 and 0<rx<=2048 and dropped<64 and records>=4,
             "link budget")
-    require(boot["inventory"] is True and boot["nic"]["mac"] == f"02:52:41:52:07:0{i+1}"
-            and boot["argv"].count("-netdev")==1 and "-S" in boot["argv"], "pair inventory")
+    isa = run["peer"] if i else run["arch"]
+    model = "virtio-net-device" if isa == "arm64" else "ne2k_isa"
+    mac = f"02:52:41:52:07:0{i+1}"
+    nic = dict(mac=mac,netdev="rar-net",realized=True,bootindex=-1)
+    if isa == "x86_64":
+        nic.update(iobase=768,irq=5)
+    args = boot["argv"]
+    require(boot["inventory"] is True and boot["nic"] == nic and args.count("-netdev")==1
+            and args.count("-nic")==1 and args[args.index("-nic")+1]=="none"
+            and args[-5:-3]==["-S","-netdev"] and args[-2]=="-device"
+            and args[-1] == model+",id=rar-nic"+(",iobase=768,irq=5" if isa=="x86_64" else "")
+                          +",mac="+mac+",netdev=rar-net,bootindex=-1", "pair inventory")
+    descriptor = re.fullmatch("socket,id=rar-net,fd=([1-9][0-9]{0,3})",args[-3])
+    require(descriptor is not None and 3 <= int(descriptor[1]) <= 4095, "private backend")
+    require(boot["network"] == (f"rar-nic: index=0,type=nic,model={model},macaddr={mac}\n"
+            f" \\ rar-net: index=0,type=socket,socket: fd={descriptor[1]} unix\n"), "inventory data")
     require(len(boot["frames"]) == 1, "pair display")
     data = raster(base64.b64decode(boot["frames"][0],validate=True),320,12)
     require(data.count(bytes.fromhex("006e65"))>5000 and data.count(bytes.fromhex("fffefa"))>18000,

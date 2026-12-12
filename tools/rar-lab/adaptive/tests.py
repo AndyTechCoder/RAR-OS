@@ -81,6 +81,16 @@ class Lab(unittest.TestCase):
             return eth + ip + body[:16]+tag+body[18:]
         wire = scope["Relay"]()
         a,b = segment(100),segment(1124)
+        self.assertEqual(scope["classify"](0,a)[1], (100,1024,scope["sha"](bytes(1024))))
+        syn = bytearray(a[:58])
+        syn[16:18] = (44).to_bytes(2,"big")
+        syn[24:26] = bytes(2)
+        syn[24:26] = checksum(syn[14:34])
+        syn[46:48] = bytes.fromhex("6002")
+        syn[50:52] = bytes(2)
+        syn[54:58] = bytes.fromhex("02040400")
+        syn[50:52] = checksum(syn[26:34]+bytes.fromhex("00060018")+syn[34:])
+        self.assertEqual(scope["classify"](0,bytes(syn)+bytes(2))[1],(100,0,scope["sha"](b"")))
         for bad in (a[:30],a[1:],bytes(1515),a[:-1]+b"x",a[:800]+b"RARDROP0"+a[808:],
                     a[:34]+bytes(22)+a[56:],a[:15]+bytes(11)+a[26:]):
             with self.assertRaises(ValueError):

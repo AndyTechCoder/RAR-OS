@@ -116,9 +116,20 @@ pub fn exchange(
     let mut b = Broker::new(derive(b"broker"), start).map_err(Error::Policy)?;
     let owner = b.enroll(start, derive(b"owner")[..16].try_into().unwrap()).map_err(Error::Policy)?;
     let other = b.enroll(start, derive(b"visitor")[..16].try_into().unwrap()).map_err(Error::Policy)?;
-    b.activate(start, owner).map_err(Error::Policy)?;
     let pkg = Package::new(Origin::Native, &keys::digest(&[b"RAR built in field notes v0"]), "rar.notes")
         .map_err(Error::Policy)?;
+    // Account switching is tested before the owner opens the document.
+    // A visitor alert must never appear in the owner's notification stream.
+    b.activate(start, other).map_err(Error::Policy)?;
+    let visitor = b.launch(start,pkg,1).map_err(Error::Policy)?;
+    b.focus(start,Some(visitor)).map_err(Error::Policy)?;
+    let t = b.consent(start,visitor,Scope::Notify,end,1).map_err(Error::Policy)?;
+    let pending = Notice{id:1,title:TITLE,body:"Visitor",at:start,until:end};
+    b.view(start,visitor).map_err(Error::Policy)?.notify(t,pending).map_err(Error::Policy)?;
+    b.activate(start, owner).map_err(Error::Policy)?;
+    if b.view(start,visitor).is_ok() || b.deliver(start).map_err(Error::Policy)?.is_some() {
+        return Err(Error::Authentication);
+    }
     let actor = b.launch(start, pkg, 1).map_err(Error::Policy)?;
     b.focus(start, Some(actor)).map_err(Error::Policy)?;
     first_use(start, &mut b, actor).map_err(Error::Policy)?;
@@ -142,62 +153,68 @@ pub fn exchange(
         ),
     };
     drop(fixture);
-    let mut sent_stage = None;
-    let mut frame = [0; 1514];
-    // Bound attempts even if a failing timer never advances. The kernel
-    // independently revokes the device at either its time or trap limit.
-    for _ in 0..65536 {
-        if device.now() >= end { return Err(Error::Expired); }
-        let mut worked = false;
-        for _ in 0..4 {
-            let Some(n) = device.receive(&mut frame)? else { break; };
-            let data = frame.get(..n).ok_or(Error::Device)?;
-            link.receive(&mut b, device.now(), data)?;
-            worked = true;
-        }
-        let now = device.now();
-        let done = match &mut job {
-            Job::Sender(tx,_) => tx.poll(&mut link, &mut b, now)?,
-            Job::Receiver(rx,provider,_) => rx.poll(&mut link, &mut b, now, provider,
-                |doc| device.commit(doc))?,
-        };
-        if sent_stage != Some(link.stage()) {
-            sent_stage = Some(link.stage());
-            device.transition(link.stage())?;
-        }
-        if done {
+    let mut committing = false;
+    let result = (|| {
+        let mut sent_stage = None;
+        let mut frame = [0; 1514];
+        // Bound attempts even if a failing timer never advances. The kernel
+        // independently revokes the device at either its time or trap limit.
+        for _ in 0..65536 {
+            if device.now() >= end { return Err(Error::Expired); }
+            let mut worked = false;
+            for _ in 0..4 {
+                let Some(n) = device.receive(&mut frame)? else { break; };
+                let data = frame.get(..n).ok_or(Error::Device)?;
+                link.receive(&mut b, device.now(), data)?;
+                worked = true;
+            }
             let now = device.now();
-            let (nonce, alert) = match &job {
-                Job::Sender(tx,access) => {
-                    let tag = tx.reference().ok_or(Error::Authentication)?;
-                    let n = u32::from_be_bytes(tag[12..].try_into().unwrap());
-                    if tag != reference(n) { return Err(Error::Authentication); }
-                    b.view(now, actor).map_err(Error::Policy)?.subject(*access, SERVICE)
-                        .map_err(Error::Policy)?;
-                    (n, UPLOAD)
-                }
-                Job::Receiver(rx,_,nonce) if rx.accepted() => (*nonce, DOWNLOAD),
-                _ => return Err(Error::Invalid),
+            let done = match &mut job {
+                Job::Sender(tx,_) => tx.poll(&mut link, &mut b, now)?,
+                Job::Receiver(rx,provider,_) => rx.poll(&mut link, &mut b, now, provider,
+                    |doc| { committing = true; device.commit(doc) })?,
             };
-            let stats = link.finish(&mut b, now)?;
-            if !(stats.lease && stats.neighbour && stats.echo && stats.srv && stats.address)
-                || stats.records < 4 || stats.tx == 0 || stats.rx == 0
-            {
-                return Err(Error::Discovery);
+            if sent_stage != Some(link.stage()) {
+                sent_stage = Some(link.stage());
+                device.transition(link.stage())?;
             }
-            notify(now, &mut b, actor, alert).map_err(Error::Policy)?;
-            b.activate(now, other).map_err(Error::Policy)?;
-            if b.view(now, actor).is_ok() || b.deliver(now).map_err(Error::Policy)?.is_some() {
-                return Err(Error::Authentication);
+            if done {
+                let now = device.now();
+                let (nonce, alert) = match &job {
+                    Job::Sender(tx,access) => {
+                        let tag = tx.reference().ok_or(Error::Authentication)?;
+                        let n = u32::from_be_bytes(tag[12..].try_into().unwrap());
+                        if tag != reference(n) { return Err(Error::Authentication); }
+                        b.view(now, actor).map_err(Error::Policy)?.subject(*access, SERVICE)
+                            .map_err(Error::Policy)?;
+                        (n, UPLOAD)
+                    }
+                    Job::Receiver(rx,_,nonce) if rx.accepted() => (*nonce, DOWNLOAD),
+                    _ => return Err(Error::Invalid),
+                };
+                let stats = link.finish(&mut b, now)?;
+                if !(stats.lease && stats.neighbour && stats.echo && stats.srv && stats.address)
+                    || stats.records < 4 || stats.tx == 0 || stats.rx == 0
+                {
+                    return Err(Error::Discovery);
+                }
+                notify(now, &mut b, actor, alert).map_err(Error::Policy)?;
+                return Ok(Receipt { reference: nonce, stats, elapsed: (now-start) as u32, alert });
             }
-            return Ok(Receipt { reference: nonce, stats, elapsed: (now-start) as u32, alert });
+            for _ in 0..4 {
+                let Some(n) = link.emit(&mut b, device.now(), &mut frame)? else { break; };
+                device.send(&frame[..n])?;
+                worked = true;
+            }
+            if !worked { device.idle(); }
         }
-        for _ in 0..4 {
-            let Some(n) = link.emit(&mut b, device.now(), &mut frame)? else { break; };
-            device.send(&frame[..n])?;
-            worked = true;
-        }
-        if !worked { device.idle(); }
-    }
-    Err(Error::Timeout)
+        Err(Error::Timeout)
+    })();
+    // Preserve uncertainty through every exit, including device failures
+    // after a complete write and failures during receipt verification.
+    let exposed = match &job {
+        Job::Sender(tx,_) => tx.uncertain() || tx.reference().is_some(),
+        Job::Receiver(_,_,_) => committing,
+    };
+    if exposed && result.is_err() { Err(Error::Uncertain) } else { result }
 }

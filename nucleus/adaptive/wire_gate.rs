@@ -46,7 +46,7 @@ impl Gate{
     pub fn close(&mut self,io:&mut impl Board)->u64{
         if !self.active{return DENIED;}
         self.active=false;
-        if self.started{io.disconnect();}
+        io.disconnect();
         self.started=false;
         0
     }

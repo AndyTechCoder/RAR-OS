@@ -73,8 +73,8 @@ def classify(index, frame):
         return "dns", None
     check(proto == 6 and len(body) >= 20 and word(body,2*index) == 51012
           and word(body,2-2*index) == 9443, "service")
-    offset = body[12] >> 2 << 2
-    check(20 <= offset <= len(body), "TCP payload")
+    offset = (body[12] >> 4)*4
+    check(body[12]&15 == 0 and 20 <= offset <= len(body), "TCP payload")
     data = body[offset:]
     return "tcp", (int.from_bytes(body[4:8], "big"), len(data), digest(data))
 
@@ -194,7 +194,7 @@ class Endpoint:
                     props = {key:request("qom-get", path="/machine/peripheral/rar-nic", property=key)
                              for key in keys}
                     inventory(self.arch, self.index, self.fd, text, request("query-status"), props)
-                    self.report.update(inventory=True, nic=props)
+                    self.report.update(inventory=True, nic=props, network=text.replace("\r\n","\n"))
 
     def write(self, data):
         check(1 <= len(data) <= 10, "input limit")

@@ -114,13 +114,15 @@ fn describe(e:Error)->u32{
     match e{
         Error::Device=>1,Error::Invalid=>2,Error::Expired=>3,Error::Timeout=>4,Error::Closed=>5,
         Error::Discovery=>6,Error::Budget=>7,Error::Cancelled=>8,Error::Authentication=>9,
-        Error::Transport(_)=>10,Error::Secure(_)=>11,Error::Policy(_)=>12,
+        Error::Uncertain=>14,Error::Transport(_)=>10,Error::Secure(_)=>11,Error::Policy(_)=>12,
     }
 }
 
 pub fn worker()->! {
     let Ok(role)=recv(0,u64::MAX) else { exit() };
     let result=service(role);
+    // Also clear if a deadline interrupted a publisher during a copy.
+    let _=publish(&[0;MAX]);
     let retired=call(LINK,0,0)==0 && call(WIRE,0,0)==DENIED;
     match result {
         Ok(r) if retired=>{
@@ -226,7 +228,7 @@ pub fn journey(mode:u8,token:u32) {
     let deadline=ticks()+6100;
     let mut saved=client;
     loop{
-        let message=recv(3,deadline).unwrap();
+        let message=recv(3,deadline).unwrap_or(FAIL+14);
         if message==SAVE&&!saved {
             let size=recv(3,deadline).unwrap() as usize;
             if accept(&mut tree,folder,size).is_err(){
@@ -244,6 +246,8 @@ pub fn journey(mode:u8,token:u32) {
         }else if message==DONE && saved {
             break;
         }else{
+            let _=publish(&[0;MAX]);
+            if message==FAIL+14 || (!client && saved) { line(b"RAR-LINK:UNCERTAIN"); }
             let mut failure=Text::<48>::new();
             write!(&mut failure,"RAR-LINK:FAILED={message:08x}").unwrap();
             line(failure.as_str().as_bytes());

@@ -49,7 +49,7 @@ impl Mailbox {
 
     fn receive(&mut self) -> u64 {
         if self.count == 0 { return RETRY; }
-        let value = self.words[self.first];
+        let value = core::mem::take(&mut self.words[self.first]);
         self.first = (self.first + 1) % self.words.len();
         self.count -= 1;
         u64::from(value)
@@ -281,6 +281,18 @@ mod wire_tests{
             assert_eq!(s.call(LINK,1,0,&mut io),DENIED);
             assert_eq!((io.starts,io.stops,io.requests),(1,1,1));
         }
+    }
+    #[test]
+    fn purge_even_if_worker_dies_before_starting_nic(){
+        let mut s=Scheduler::new();
+        let mut io=Io::default();
+        assert_eq!(s.call(LINK,1,0,&mut io),0);
+        s.current=3;
+        s.retire();
+        s.current=1;
+        s.reconcile(&mut io);
+        s.reconcile(&mut io);
+        assert_eq!((io.starts,io.stops,io.requests),(0,1,0));
     }
     #[test]
     fn expiry_and_malformed_ops_revoke_before_device_use(){

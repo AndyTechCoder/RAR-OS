@@ -179,7 +179,9 @@ address, port, path or executable. Host data, credentials, bridges, forwarding,
 passthrough and external network remain excluded.
 
 At VA 0x1f00000 only task 0 and task 3 share four RW/NX scratch pages.
-These carry the explicitly selected document after its first successful
+In all other roots only the supervisor can access this range to erase it
+on fault, deadline or retirement, including before a device is started.
+The scratch pages carry the explicitly selected document after its first successful
 save, or a staged download before local commit. The scratch area is empty
 outside that operation. Commands and fixed-size inputs travel separately
 as bounded register messages. The shell checks length and UTF-8 of a

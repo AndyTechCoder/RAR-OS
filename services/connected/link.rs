@@ -13,7 +13,7 @@ pub enum Stage{Address,Neighbour,Echo,Service,Name,Connecting,Handshake,Online,C
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Error{
     Policy(mobile::Error),Expired,Invalid,Budget,Cancelled,Device,Discovery,
-    Transport(tcp::Error),Secure(stream::Error),Authentication,Timeout,Closed,
+    Transport(tcp::Error),Secure(stream::Error),Authentication,Timeout,Closed,Uncertain,
 }
 type Result<T>=core::result::Result<T,Error>;
 impl From<wire::Error> for Error{fn from(_:wire::Error)->Self{Self::Invalid}}

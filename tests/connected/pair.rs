@@ -203,7 +203,14 @@ fn operation_never_moves_to_a_second_valid_link(){
 }
 
 #[test]
-fn actual_coordinator_receipt_for_one_durable_commit_and_cpu_adapter() {
+fn actual_coordinator_receipt_for_one_durable_commit_and_cpu_adapter(){
+    paired_coordinator(false);
+}
+#[test]
+fn lost_receipt_after_adapter_commit_reports_uncertain_and_never_repeats(){
+    paired_coordinator(true);
+}
+fn paired_coordinator(lose_receipt: bool) {
     use super::paired::{self, Action, Adapter, Enrollment};
     use std::{sync::mpsc::{channel, Receiver, Sender}, time::Duration};
     // Drive both coordinator loops with no model-specific shortcuts. A
@@ -215,6 +222,7 @@ fn actual_coordinator_receipt_for_one_durable_commit_and_cpu_adapter() {
         expected: Option<Vec<u8>>,
         commits: usize,
         drop_large: bool,
+        lose_reply: bool,
         phases: Vec<Stage>,
     }
     impl Adapter for Port {
@@ -228,6 +236,7 @@ fn actual_coordinator_receipt_for_one_durable_commit_and_cpu_adapter() {
             Ok(())
         }
         fn send(&mut self,frame:&[u8])->Result<(),Error>{
+            if self.lose_reply && self.commits!=0{ return Ok(()); }
             if frame.len()>950 && self.drop_large{
                 self.drop_large=false;
                 return Ok(());
@@ -248,15 +257,21 @@ fn actual_coordinator_receipt_for_one_durable_commit_and_cpu_adapter() {
     let (a,b)=channel();
     let (c,d)=channel();
     let bytes=[53;12288];
-    let mut client=Port{tx:a,rx:d,clock:50,expected:None,commits:0,drop_large:true,phases:Vec::new()};
-    let mut server=Port{tx:c,rx:b,clock:0,expected:Some(bytes.to_vec()),commits:0,drop_large:false,phases:Vec::new()};
+    let mut client=Port{tx:a,rx:d,clock:50,expected:None,commits:0,drop_large:true,lose_reply:false,phases:Vec::new()};
+    let mut server=Port{tx:c,rx:b,clock:0,expected:Some(bytes.to_vec()),commits:0,drop_large:false,lose_reply:lose_receipt,phases:Vec::new()};
     let enroll=|s| Enrollment{local:[s;32],pair:[17;32]};
     let (sent,received)=std::thread::scope(|s|{
         let first=s.spawn(||paired::exchange(&mut client,POOL,enroll(14),Action::Upload(&bytes)));
         let result=paired::exchange(&mut server,POOL,enroll(15),Action::Download(37));
-        (first.join().unwrap().unwrap(),result.unwrap())
+        (first.join().unwrap(),result)
     });
     assert_eq!((client.commits,server.commits),(0,1));
+    if lose_receipt{
+        assert_eq!(sent.err(), Some(Error::Uncertain));
+        assert_eq!(received.err(), Some(Error::Uncertain));
+        return;
+    }
+    let (sent,received)=(sent.unwrap(),received.unwrap());
     assert_eq!((sent.alert,received.alert),(paired::UPLOAD,paired::DOWNLOAD));
     assert_eq!((sent.reference,received.reference),(37,37));
     assert!(sent.stats.tcp.retries>0 && received.stats.tcp.out_of_order>0);
