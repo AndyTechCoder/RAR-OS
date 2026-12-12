@@ -3,14 +3,14 @@
 #![forbid(unsafe_code)]
 use super::{
     connector::{Frame,Event},display::{Contact,Error,Phase,TOUCH,POINTER,KEYBOARD},
-    editor::Movement, layout::Scene, ui::{Action,App,Rect},
+    editor::Movement, gesture::{Change as Gesture,Press}, layout::Scene, ui::{Action,App,Rect},
     workspace::{Failure,Focus,Resulting,Workspace},
 };
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Key {
     Tab(bool), Enter, Escape, Backspace, Undo, Redo, Save, New, Switch(App),
-    Move(Movement,bool), Scroll(bool), Recall, Delete,
+    Move(Movement,bool), Scroll(bool), Recall, Delete, SelectAll,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Dispatch { Redraw(Rect), Edit([Rect;4]), Mode, Save, Finish, Applications, Ignored }
@@ -105,25 +105,37 @@ fn activate(w:&mut Workspace<'_>,action:Action,now:u64,point:Option<(i32,i32)>)-
 
 pub fn contact(w:&mut Workspace<'_>,event:Contact,now:u64)->Result<Dispatch,Failure>{
     let old=w.cursor;
-    let logical=w.contact(event)?;
     let slot=if event.device==POINTER{10}else{usize::from(event.slot)};
+    let logical=match w.contact(event){
+        Ok(p)=>p,
+        Err(e)=>{
+            // Do not let a duplicate press or invalid motion activate
+            // an earlier tap. Obsolete frames do not affect a live seat.
+            if event.epoch==w.seat.epoch() && event.display==w.seat.active().id &&
+               matches!((event.device,event.slot),(TOUCH,0..=9)|(POINTER,0)){
+                w.captured[slot]=None;
+            }
+            return Err(e);
+        }
+    };
     match event.phase{
         Phase::Cancel=>w.captured[slot]=None,
         Phase::Down=>{
-            // Seat clips the last fractional row/column to the logical
-            // edge. Use exactly the same result on down and up.
-            w.captured[slot]=logical.and_then(|p|Scene::new(w).hit(i32::from(p.x),i32::from(p.y)));
+            // The seat clips both ends of the gesture to the same grid.
+            w.captured[slot]=logical.map(|p|Press::begin(w,p,now));
         }
-        Phase::Up=>{
-            let prior=w.captured[slot].take();
-            if let Some(pos)=logical{
-                let (x,y)=(i32::from(pos.x),i32::from(pos.y));
-                if let Some(action)=Scene::new(w).hit(x,y) && prior==Some(action){
-                    return activate(w,action,now,Some((x,y)));
+        Phase::Move|Phase::Up=>{
+            if let (Some(pos),Some(mut press))=(logical,w.captured[slot].take()){
+                let up=event.phase==Phase::Up;
+                let result=press.update(w,pos,event.device==TOUCH,up,now)?;
+                if !up{w.captured[slot]=Some(press);}
+                match result{
+                    Gesture::Tap(action)=>return activate(w,action,now,Some((pos.x.into(),pos.y.into()))),
+                    Gesture::View=>return Ok(Dispatch::Redraw(Scene::new(w).g.screen)),
+                    Gesture::None=>(),
                 }
             }
         }
-        Phase::Move=>(),
     }
     if old!=w.cursor{
         let region=|p:super::display::Point|Rect::new(i32::from(p.x)-2,i32::from(p.y)-2,19,23);
@@ -145,6 +157,10 @@ pub fn frame(w:&mut Workspace<'_>,frame:Frame<'_>,now:u64)->Result<Dispatch,Fail
     let epoch=frame.epoch;
     if w.seat.epoch()!=epoch{return Err(Error::Stale.into());}
     match frame.event {
+        Event::Contact{device,slot,phase,position}=>{
+            let display=w.seat.active().id;
+            contact(w,Contact{epoch,display,device,slot,phase,position},now)
+        }
         Event::Touch(x,y)|Event::Pointer(x,y)|Event::Click(x,y)=>{
             let touch=matches!(frame.event,Event::Touch(..));
             let click=!matches!(frame.event,Event::Pointer(..));
@@ -165,9 +181,10 @@ pub fn frame(w:&mut Workspace<'_>,frame:Frame<'_>,now:u64)->Result<Dispatch,Fail
         Event::Key(code)=>{
             let k=match code{
                 1=>Key::Enter,2=>Key::Escape,3=>Key::Tab(false),4=>Key::Tab(true),5=>Key::Backspace,
-                6=>Key::Undo,7=>Key::Redo,8=>Key::Save,9=>Key::New,10..=15=>Key::Move(
+                6=>Key::Undo,7=>Key::Redo,8=>Key::Save,9=>Key::New,10..=15|21..=26=>Key::Move(
                     [Movement::Left,Movement::Right,Movement::Up,Movement::Down,Movement::Start,Movement::End]
-                    [usize::from(code-10)],false),
+                    [usize::from(code-if code>=21{21}else{10})],code>=21),
+                27=>Key::SelectAll,
                 16=>Key::Scroll(true),17=>Key::Scroll(false),18=>Key::Delete,19=>Key::Recall,
                 31..=34=>Key::Switch(App::ALL[usize::from(code-31)]),
                 _=>return Err(Failure::Unsupported),
@@ -180,6 +197,7 @@ pub fn frame(w:&mut Workspace<'_>,frame:Frame<'_>,now:u64)->Result<Dispatch,Fail
 pub fn key(w:&mut Workspace<'_>,epoch:u64,k:Key,now:u64)->Result<Dispatch,Failure>{
     if w.seat.epoch()!=epoch{return Err(Error::Stale.into());}
     if w.seat.inputs()&KEYBOARD==0{return Err(Error::Input.into());}
+    w.captured.fill(None);
     let action=match k{
         Key::Tab(reverse)=>{
             let scene=Scene::new(w);
@@ -209,6 +227,10 @@ pub fn key(w:&mut Workspace<'_>,epoch:u64,k:Key,now:u64)->Result<Dispatch,Failur
         Key::Backspace=>Action::Erase,
         Key::Undo=>Action::Undo, Key::Redo=>Action::Redo, Key::Save=>Action::Save,
         Key::New=>Action::New,Key::Switch(a)=>Action::Switch(a),
+        Key::SelectAll if w.app()==App::Notes && w.focus==Focus::Editor && w.note_available()=>{
+            w.note.select(0,w.note.text().len())?;
+            return Ok(Dispatch::Redraw(Scene::new(w).g.screen));
+        }
         Key::Move(m,extend)=>{
             let prior=w.note.position().top;
             w.navigate(epoch,m,extend)?;

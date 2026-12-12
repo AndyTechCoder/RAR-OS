@@ -49,7 +49,7 @@ pub struct Workspace<'a>{
     pub keyboard:bool,
     pub keys:Keys,
     pub cursor:Option<Point>,
-    pub(super) captured:[Option<Action>;11],
+    pub(super) captured:[Option<super::gesture::Press>;11],
     pub focus:Focus,
     pub error:Option<Failure>,
     pub save_error:Option<Failure>,
@@ -205,6 +205,11 @@ impl<'a> Workspace<'a>{
         if self.seat.inputs()&TOUCH==0{self.keyboard=false;self.keys=Keys::Letters;}
         Ok(())
     }
+    pub fn leave_surface(&mut self){
+        self.seat.cancel_contacts();
+        self.captured.fill(None);
+        self.cursor=None;
+    }
     pub fn contact(&mut self,c:Contact)->Result<Option<Point>,Failure>{
         let p=self.seat.contact(c)?;
         if c.device==POINTER{self.cursor=p;}
@@ -215,6 +220,7 @@ impl<'a> Workspace<'a>{
         if self.seat.inputs()&device==0 || !matches!(device,KEYBOARD|TOUCH){
             return Err(SeatError::Input.into());
         }
+        self.captured.fill(None);
         if text.chars().any(|c|c.is_control() && !(self.focus==Focus::Editor && matches!(c,'\n'|'\t'))){
             return Err(FileError::Invalid.into());
         }
@@ -232,6 +238,7 @@ impl<'a> Workspace<'a>{
     pub fn navigate(&mut self,epoch:u64,m:Movement,extend:bool)->Result<(),Failure>{
         if epoch!=self.seat.epoch(){return Err(SeatError::Stale.into());}
         if self.seat.inputs()&KEYBOARD==0 || self.focus!=Focus::Editor{return Err(SeatError::Input.into());}
+        self.captured.fill(None);
         self.note.navigate(m,extend);
         Ok(())
     }

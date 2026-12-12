@@ -22,5 +22,7 @@ pub mod art;
 pub mod keyboard;
 pub mod layout;
 pub mod render;
+mod gesture;
 pub mod input;
 #[cfg(test)] #[path="../../tests/adaptive/session.rs"] mod session;
+#[cfg(test)] #[path="../../tests/adaptive/gestures.rs"] mod gestures;

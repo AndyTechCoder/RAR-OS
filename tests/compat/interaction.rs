@@ -973,3 +973,49 @@ fn queued_notices_never_paint_over_a_decision_even_after_resize() {
         });
     }
 }
+
+#[test]
+fn held_native_presses_do_not_survive_account_changes_or_operate_grant_sheets() {
+    use crate::services::display::{Phase as Motion, Point};
+    for cpu in CPUS {
+        interact(cpu, move |d| {
+            d.pick(Target::Package(Item::Card));
+            let drawer = d.client.drawer().unwrap();
+            let (x, y) = drawer
+                .controls()
+                .iter()
+                .find(|v| v.target == Target::Confirm)
+                .unwrap()
+                .area
+                .center();
+            let event = |phase, x, y| Event::Contact {
+                device: TOUCH,
+                slot: 0,
+                phase,
+                position: Point { x, y },
+            };
+            let exchanges = d.client.portal.exchanges();
+            let page = d.client.page();
+            for phase in [Motion::Down, Motion::Move, Motion::Up] {
+                assert_eq!(d.step(event(phase, x as u16, y as u16)), Change::Ignored);
+                assert_eq!(d.client.page(), page);
+                assert_eq!(d.client.portal.exchanges(), exchanges);
+                assert_eq!(d.client.active(), None);
+            }
+            d.pick(Target::Confirm);
+            assert_eq!(d.client.page(), Page::Application);
+            assert!(d.client.portal.exchanges() > exchanges);
+            d.close();
+            d.pick(Target::Native(App::Notes));
+            let (x, y) = (93, 447);
+            d.step(event(Motion::Down, x, y));
+            d.client.portal.catalog().account(2).unwrap();
+            assert!(d.client.tick(d.clock).unwrap());
+            d.paint();
+            d.step(event(Motion::Up, x, y));
+            assert_eq!(d.client.workspace.app(), App::Notes);
+            d.step(Event::Touch(x, y));
+            assert_eq!(d.client.workspace.app(), App::Files);
+        });
+    }
+}

@@ -185,3 +185,28 @@ Terminal directory and trash listings cover the full tree limit. For a
 larger text file, cat borrows the checked contents by document ID and
 revision on each presentation. If that version becomes unavailable it
 shows a prompt to repeat the command. It never substitutes newer data.
+
+## Native gestures
+
+The single-action tap and click frames remain available. For a continuous
+gesture use nine bytes in order. G, the current generation, the device
+(1 touch or 2 pointer), slot (0–9 touch or 0 pointer), phase (0 down,
+1 move, 2 up, 3 cancel), then x and y as two little-endian u16 values
+in physical pixels. The connector rejects unknown fields, extra bytes
+and coordinates outside that device's lab maximum. The active seat
+additionally checks enrollment, display, bounds, generation and contact
+order. These frames belong to the native page only. They cannot grant
+an application access, authorize a package or be replayed across
+an account or display transition.
+
+Press and release on the same control to activate it. A drag, a contact
+leaving a target, or another action that changes the content cancels the
+pending tap. A vertical touch drag scrolls wrapped rows in Notes and
+Terminal, and whole items in Files. Stop at the first or final page and
+use the same limits as the page controls. A pointer drag, horizontal
+finger drag or touch hold in Notes selects text. Keep the last completed
+selection or scroll on cancellation and never edit content on movement.
+A still finger held for 40 ticks selects the word or space under it.
+Use the editor's cluster boundaries. A keyboard can extend the selection
+with codes 21–26 in the same direction order as 10–15. Code 27 selects
+all note text. Keyboard navigation still requires an active keyboard.

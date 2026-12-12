@@ -233,7 +233,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         // Asynchronous storage or lease changes have no input damage.
         self.native_damage = None;
         self.edited = false;
-        self.workspace.cursor = None;
+        self.workspace.leave_surface();
         self.scroll = 0;
         self.reveal = true;
         self.notice = None;
@@ -301,6 +301,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         if self.owner != self.portal.session() {
             self.sequence = self.sequence.checked_add(1).ok_or(Error::Budget)?;
             self.owner = self.portal.session();
+            self.workspace.leave_surface();
             self.painted = None;
             self.native_damage = None;
             if !matches!(self.page, Page::Native | Page::Problem(_)) {

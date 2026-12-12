@@ -113,6 +113,9 @@ impl Seat {
         Ok(())
     }
 
+    /// Switching clients retires held buttons. A subsequent release
+    /// cannot activate a control belonging to a new client.
+    pub fn cancel_contacts(&mut self){self.captures=0;}
     pub fn contact(&mut self,c:Contact)->Result<Option<Point>,Error>{
         let display=self.active();
         if self.epoch!=c.epoch || display.id!=c.display {return Err(Error::Stale);}

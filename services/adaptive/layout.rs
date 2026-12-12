@@ -168,7 +168,7 @@ impl<'a,'b> Scene<'a,'b>{
                 push(button("New folder",top(1),Action::NewFolder).enabled(writable&&!w.trash&&!w.note.dirty()));
                 push(button("New note",top(0),Action::New).enabled(writable&&!w.trash&&!w.note.dirty()));
                 push(cell(w.directory(),Role::Heading,g.title,Action::None,Look::Title));
-                let h=hit.max(41);
+                let h=self.file_height();
                 let (start,limit,n)=self.file_window();
                 let mut visible=false;
                 if w.trash{
@@ -309,13 +309,14 @@ impl<'a,'b> Scene<'a,'b>{
         }
         last
     }
+    pub(super) fn file_height(&self)->i32{self.g.hit.max(if self.g.wide{41}else{44})}
     /// Visible start, last start and capacity. Fill the final page even
     /// after a resize or removal changes its length.
     pub(super) fn file_window(&self)->(usize,usize,usize){
         let w=self.w;
         let count=if w.trash{w.docs().trash_items().count()}
                   else{w.docs().list(w.folder).map_or(0,|files|files.count())};
-        let row=self.g.hit.max(if self.g.wide{41}else{44});
+        let row=self.file_height();
         let n=(self.g.body.h/row).max(0) as usize;
         let limit=count.saturating_sub(n);
         (w.first_visible.min(limit),limit,n)
