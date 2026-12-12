@@ -20,6 +20,7 @@ pub enum Return {
     Enter,
     Done,
     Send,
+    Save,
 }
 impl Return {
     fn label(self) -> &'static str {
@@ -27,6 +28,7 @@ impl Return {
             Self::Enter => "Enter",
             Self::Done => "Done",
             Self::Send => "Send",
+            Self::Save => "Save",
         }
     }
 }

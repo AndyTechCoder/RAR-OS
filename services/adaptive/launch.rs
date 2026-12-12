@@ -42,6 +42,8 @@ mod damage;
 mod handoff;
 #[path = "location.rs"]
 mod location;
+#[path = "packing_ui.rs"]
+mod packing_ui;
 pub use damage::{Damage, Retained};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -112,6 +114,7 @@ pub struct Front<'a, 'b, S, C> {
     edited: bool,
     entry: Entry,
     draft: Text<512>,
+    pack: appview::checklist::Focus,
     keys: Option<Keypad>,
     scroll: i32,
     reveal: bool,
@@ -138,6 +141,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             edited: false,
             entry: Entry::EMPTY,
             draft: Text::EMPTY,
+            pack: appview::checklist::Focus::default(),
             keys: None,
             scroll: 0,
             reveal: true,
@@ -172,7 +176,19 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         self.draft.as_str()
     }
     pub fn keyboard(&self) -> Option<(Keys, Return)> {
-        self.keys.map(|k| (k.page, k.recipient.primary()))
+        self.keys.map(|k| {
+            (
+                k.page,
+                if self.pack.field() {
+                    Return::Save
+                } else {
+                    k.recipient.primary()
+                },
+            )
+        })
+    }
+    pub fn checklist_focus(&self) -> appview::checklist::Focus {
+        self.pack
     }
     fn orientation(&self) -> Orientation {
         let d = self.workspace.seat.layout();
@@ -183,7 +199,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         Rect::new(0, 0, d.width.into(), d.height.into())
     }
     fn unsaved(&self) -> bool {
-        !self.draft.is_empty() || self.portal.editor_dirty()
+        !self.draft.is_empty() || self.pack.editing.is_some() || self.portal.editor_dirty()
     }
     pub fn window(&self) -> Result<Window> {
         let start = self.active.ok_or(Error::Closed)?;
@@ -197,8 +213,8 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         )?;
         if start.item == Item::Card {
             w.upgrade &= self.keys.is_none() && !self.portal.editor_dirty();
-        } else if start.item == Item::Sum {
-            w.upgrade = self.draft.is_empty() && self.portal.waiting_for_line();
+        } else if matches!(start.item, Item::Sum | Item::Packing) {
+            w.upgrade = !self.unsaved() && self.portal.waiting_for_line();
         } else if library::multiple(self.portal.selected()?) {
             w.upgrade &= self.keys.is_none() && self.portal.editor_ready();
         }
@@ -322,6 +338,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         self.active = None;
         self.grants = Rights::NONE;
         self.draft.clear();
+        self.pack = appview::checklist::Focus::default();
         self.entry.clear();
         self.show(Page::Library);
     }
@@ -558,6 +575,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     Rights::NONE
                 };
                 self.draft.clear();
+                self.pack = appview::checklist::Focus::default();
                 self.entry.clear();
                 self.show(Page::Application);
                 self.complete(result)?;
@@ -676,6 +694,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             return Ok(());
         }
         let picture = self.portal.picture()?;
+        if picture.packing().is_some() {
+            return self.enter_pack();
+        }
         match picture.state() {
             Some(State::Input) if picture.image().is_some() => {
                 self.invoke(Action::Keys(Text::new("n")?))
@@ -710,6 +731,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         }
         let picture = self.portal.picture()?;
         Ok(match picture.state() {
+            _ if picture.packing().is_some() => self.pack.field().then_some(Recipient::Line),
             Some(State::Input) if picture.image().is_none() => Some(Recipient::Line),
             None => picture
                 .controls
@@ -774,6 +796,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 let mut request = None;
                 if target == Some(Hit::Body) && self.portal.phase() == Phase::Foreground {
                     let picture = self.portal.picture()?;
+                    if picture.packing().is_some() {
+                        return self.tap_pack(w, x, y, touch);
+                    }
                     if picture.state().is_none() {
                         let layout = Layout::new(w, &picture.controls, self.scroll, false)?;
                         target = layout.hit(x, y);
@@ -865,6 +890,14 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     19 => self.press(Hit::Pause, 0, 0)?,
                     20 => self.press(Hit::Access, 0, 0)?,
                     _ if !visible => (),
+                    3 | 4 | 10..=13
+                        if self.portal.picture()?.packing().is_some()
+                            && (self.pack.editing.is_none() || !matches!(key, 10 | 11)) =>
+                    {
+                        self.dismiss_keys();
+                        self.pack.navigate(key);
+                    }
+                    18 if self.portal.picture()?.packing().is_some() => self.edit_key(key)?,
                     3 | 4 if self.portal.picture()?.state().is_none() => {
                         self.invoke(Action::Event(if key == 3 {
                             Input::Next
@@ -1075,7 +1108,19 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             Canvas::physical(pixels, self.workspace.seat.active(), cache).ok_or(Error::Bounds)?;
         let ok = if self.portal.phase() == Phase::Foreground {
             let picture = self.portal.picture()?;
-            if let Some(image) = picture.image() {
+            if let Some(list) = picture.packing() {
+                let labels = core::array::from_fn(|i| list.rows[i].label.as_str());
+                let checked = core::array::from_fn(|i| list.rows[i].checked);
+                let draft = self.draft.as_str();
+                let model = appview::checklist::Model {
+                    labels,
+                    checked,
+                    draft,
+                    focus: self.pack,
+                    can_save: super::portal::packing::valid_label(draft),
+                };
+                appview::draw_on(w, Content::Checklist(model), &mut canvas, damage)
+            } else if let Some(image) = picture.image() {
                 appview::draw_on(w, Content::Bitmap(image), &mut canvas, damage)
             } else if let Some(state) = picture.state() {
                 appview::draw_on(

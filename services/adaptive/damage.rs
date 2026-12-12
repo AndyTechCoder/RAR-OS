@@ -10,6 +10,7 @@ use super::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Body {
     Controls,
+    Checklist,
     Bitmap,
     Terminal(State),
     Hidden(Phase),
@@ -41,6 +42,7 @@ struct Last {
     keys: Option<Keypad>,
     // Field number and cluster boundaries only. Never retain user text.
     edit: Option<Cursor>,
+    pack: appview::checklist::Focus,
 }
 
 pub struct Retained<'a> {
@@ -124,6 +126,8 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
                 let picture = self.portal.picture()?;
                 if picture.image().is_some() {
                     Body::Bitmap
+                } else if picture.packing().is_some() {
+                    Body::Checklist
                 } else if let Some(state) = picture.state() {
                     Body::Terminal(state)
                 } else {
@@ -156,6 +160,7 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
             notice: self.notice.is_some(),
             keys: self.keys,
             edit: self.entry.selection,
+            pack: self.pack,
         })
     }
     /// The same service epoch pins the same surface, including all text
@@ -250,6 +255,11 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
                     areas.add(screen, w.viewport);
                 } else {
                     match body {
+                        Body::Checklist
+                            if self.edited || old.pack != now.pack || old.edit != now.edit =>
+                        {
+                            areas.add(screen, w.content);
+                        }
                         Body::Controls if old.scroll != now.scroll => areas.add(screen, w.viewport),
                         Body::Controls if self.reveal || self.edited || old.edit != now.edit => {
                             areas.add(screen, self.edit_damage(old, now)?)

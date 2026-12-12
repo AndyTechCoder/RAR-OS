@@ -2279,3 +2279,6 @@ mod handoff;
 
 #[path = "location_ui.rs"]
 mod location_ui;
+
+#[path = "checklist_ui.rs"]
+mod checklist_ui;

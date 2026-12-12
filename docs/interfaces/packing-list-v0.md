@@ -146,3 +146,34 @@ cancellation, split UTF-8, malformed labels and files, short transfers,
 wrong release, rollback, precommit failure, lost acknowledgement and a
 spoofed presentation. Keep precise limits, sample sizes and performance
 measurements with the branch evidence.
+
+## Current interaction contract
+
+In Apps, choose Browse, then Packing list. On compact displays the short
+tile label is Pack. The consent sheet can disable private storage or
+choose the original terminal. Without storage the program exits 3 and
+only an error appears. Both routes run the same signed command processor.
+
+* In the adapted view, tap a row to check it. The pencil opens its separate
+  rename field and selects the previous label. A touch also opens text
+  entry. On a wider screen the pencil has a Rename caption. The field and
+  Save button are separate targets. Use Tab or Shift-Tab to cycle across
+  all six row actions or the three editor controls. Arrows navigate the
+  rows and their actions. Enter activates the focused control. Enter in
+  the field tries to save. With no focus Enter only reveals focus.
+* Invalid or oversize input cannot send a partial command. Cancelling a
+  rename, hiding the keyboard, pausing and changing the display commit
+  nothing. Keep the draft and selection through resize. Creating a draft
+  disables upgrade and protects even an empty draft on dismissal. Leaving
+  through the explicit End access action retires the whole session.
+* A direct terminal accepts a single line at a time. It shows separate
+  standard output and error. At a completed prompt the last response
+  replaces the preceding response. It never grows an unbounded history.
+
+The replaceable painter in services/adaptive/checklist.rs receives three
+validated values, focus, a draft and a save-enabled flag. Geometry drives
+the painter and pointer hit tests. Spacing, icon, summary and progress can
+change without affecting the file, registration, executable or grant.
+The shell binds those controls to user actions in packing_ui.rs. Retained
+rendering tracks focus and caret offsets. Only the foreground monitor
+owns a checked application response.

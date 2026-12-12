@@ -22,7 +22,7 @@ use super::{
 mod privacy;
 pub use privacy::{Access, Panel, Profile};
 
-const EXTRA: [Item; 10] = [
+const EXTRA: [Item; 11] = [
     Item::Trail,
     Item::Pages,
     Item::Card,
@@ -30,6 +30,7 @@ const EXTRA: [Item; 10] = [
     Item::Journal,
     Item::Coast,
     Item::Family,
+    Item::Packing,
     Item::Sum,
     Item::Postcard,
     Item::Waypoints,
@@ -58,6 +59,7 @@ fn caption(item: Item, width: i32, face: Face) -> (&'static str, Face) {
         Item::Journal => "Journal",
         Item::Family => "Process",
         Item::Waypoints => "Trips",
+        Item::Packing => "Pack",
         Item::Sum => "Sum",
         _ => full,
     };
@@ -299,7 +301,7 @@ impl Drawer {
             let first = list.bottom() - featured * row - if wide { 12 } else { 8 };
             for (index, item) in EXTRA
                 .into_iter()
-                .filter(|item| *item != Item::Lookout)
+                .filter(|item| !matches!(item, Item::Lookout | Item::Packing))
                 .take(featured as usize)
                 .enumerate()
             {
@@ -326,9 +328,9 @@ impl Drawer {
         let browse = self.controls[self.count - 1];
         let first = self.controls[NATIVE].area;
         let bottom = self.controls[self.count - 2].area.bottom();
-        // Keep the last two rows stable on both device classes. A fourth
+        // Keep the first and last rows stable on both device classes. A fourth
         // row would crowd the small panel and its native shortcuts.
-        let grid = [&EXTRA[..4], &EXTRA[4..7], &EXTRA[7..]];
+        let grid = [&EXTRA[..4], &EXTRA[4..8], &EXTRA[8..]];
         let rows = grid.len() as i32;
         let y = |i| first.y + i * (bottom - first.y) / rows;
         self.count = NATIVE;
@@ -580,8 +582,8 @@ impl Drawer {
             }
             Item::WayProgress if review.update => "Android · Update to v3",
             Item::WayProgress => "Android · Version 3",
-            Item::SumUpdate if review.update => "Linux · Update to v2",
-            Item::SumUpdate => "Linux · Version 2",
+            Item::SumUpdate | Item::PackingUpdate if review.update => "Linux · Update to v2",
+            Item::SumUpdate | Item::PackingUpdate => "Linux · Version 2",
             Item::Trail
             | Item::Pages
             | Item::Card

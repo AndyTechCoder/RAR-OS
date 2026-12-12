@@ -120,6 +120,7 @@ impl Monitor {
                     Return::Enter => 1,
                     Return::Done => 2,
                     Return::Send => 3,
+                    Return::Save => 4,
                 },
             ],
         });
@@ -200,6 +201,19 @@ impl Monitor {
                     self.field(&(selection.span.caret as u64).to_le_bytes());
                 } else {
                     self.field(&[]);
+                }
+                if matches!(item, Item::Packing | Item::PackingUpdate) {
+                    use super::appview::checklist::Control;
+                    let focus = ui.checklist_focus();
+                    let control = match focus.control {
+                        None => 0,
+                        Some(Control::Check(i)) => 1 + i,
+                        Some(Control::Rename(i)) => 4 + i,
+                        Some(Control::Field) => 7,
+                        Some(Control::Save) => 8,
+                        Some(Control::Cancel) => 9,
+                    };
+                    self.field(&[control, focus.editing.unwrap_or(255)]);
                 }
                 let picture = ui.portal.picture()?;
                 stats = picture.stats;

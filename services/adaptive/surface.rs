@@ -62,6 +62,7 @@ pub fn name(item: Item) -> &'static str {
         Item::Family => "Process log",
         Item::Coast => "Coast",
         Item::Sum | Item::SumUpdate => "Checksum",
+        Item::Packing | Item::PackingUpdate => "Packing list",
         Item::Postcard | Item::PostPreview => "Postcard",
         Item::Waypoints | Item::WayUpdate | Item::WayProgress => "Waypoints",
         _ => "Application",

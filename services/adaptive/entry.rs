@@ -72,6 +72,7 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
         }
         let picture = self.portal.picture()?;
         Ok(match picture.state() {
+            _ if picture.packing().is_some() && !self.pack.field() => None,
             Some(State::Input) if picture.image().is_none() => Some((Recipient::Line, self.draft)),
             None => {
                 let Some(n) = picture
@@ -135,9 +136,15 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
             Edit::Key(30) if !self.entry.copied.is_empty() => self.entry.copied.as_str(),
             _ => return Ok(()),
         };
-        let limit = if who == Recipient::Line { 511 } else { 384 };
+        let limit = if self.pack.field() {
+            32usize
+        } else if who == Recipient::Line {
+            511
+        } else {
+            384
+        };
         if !legible(insertion)
-            || insertion.len() > limit - (text.len() - range.len())
+            || insertion.len() > limit.saturating_sub(text.len() - range.len())
             || insertion.is_empty() && range.is_empty()
         {
             return Ok(());
@@ -213,6 +220,7 @@ impl<S: Store, C: Channel> Front<'_, '_, S, C> {
         match picture.state() {
             Some(State::Input)
                 if picture.image().is_none()
+                    && (picture.packing().is_none() || self.pack.field())
                     && w.field().contains(x, y)
                     && !w.send().contains(x, y) =>
             {

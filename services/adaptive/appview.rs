@@ -16,11 +16,14 @@ use super::{
     surface::{Cell, Detail, Layout, Line, Window, name, wrapped},
 };
 
+#[path = "checklist.rs"]
+pub mod checklist;
 #[path = "postcard.rs"]
 mod postcard;
 
 pub enum Content<'a> {
     Controls(&'a Layout<'a>),
+    Checklist(checklist::Model<'a>),
     Console {
         state: State,
         stdout: &'a [u8],
@@ -342,6 +345,7 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
         Item::Journal => (0x4395a9, 0x16547b),
         Item::Family => (0x4b697d, 0x1a3541),
         Item::Sum | Item::SumUpdate => (0x40b8d4, 0x1f57a5),
+        Item::Packing | Item::PackingUpdate => (0xffaf62, 0xae4223),
         Item::Waypoints | Item::WayUpdate | Item::WayProgress => (0xf68cac, 0xac396d),
         Item::Coast => (0xffb36e, 0x6754a4),
         _ => (0x54c997, 0x08715b),
@@ -407,6 +411,7 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
             c.line((x - 5, y + 11), (x + 5, y + 11), 2, 0xffdeb3);
         }
         Item::Postcard | Item::PostPreview => postcard::plane(c, x, y, 23),
+        Item::Packing | Item::PackingUpdate => checklist::icon(c, x, y),
         Item::Sum | Item::SumUpdate => {
             for d in [-4, 4] {
                 c.line((x - 9, y + d), (x + 9, y + d), 2, 0xffffff);
@@ -1004,6 +1009,13 @@ pub fn draw_on(w: Window, content: Content<'_>, canvas: &mut Canvas<'_>, damage:
             return false;
         }
         Content::Bitmap(bytes) if bytes.len() != SCREEN_BYTES => return false,
+        Content::Checklist(model)
+            if w.route != Route::Adapted
+                || !matches!(w.item, Item::Packing | Item::PackingUpdate)
+                || !model.valid() =>
+        {
+            return false;
+        }
         Content::Console {
             stdout,
             stderr,
@@ -1031,6 +1043,7 @@ pub fn draw_on(w: Window, content: Content<'_>, canvas: &mut Canvas<'_>, damage:
         }
         c.clip(w.content, |c| match content {
             Content::Controls(l) => controls(c, l),
+            Content::Checklist(model) => checklist::paint(c, w, model),
             Content::Bitmap(bytes) => picture(c, w, bytes),
             Content::Console {
                 state,
