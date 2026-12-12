@@ -109,8 +109,14 @@ mod mmio {
     impl Media {
         pub fn open()->Result<Self,Error>{Ok(Self)}
         fn operation(&self,op:u64,lba:u32)->Result<(),Error>{
-            if call(DISK,op,lba.into())!=0 {return Err(Error::Io);}
-            Ok(())
+            let deadline=ticks().saturating_add(100);
+            loop{
+                match call(DISK,op,lba.into()){
+                    0=>return Ok(()),
+                    RETRY if ticks()<deadline=>crate::native::yield_now(),
+                    _=>return Err(Error::Io),
+                }
+            }
         }
     }
     impl Block for Media {
@@ -177,8 +183,11 @@ fn serve()->Result<(),Error>{
 
 pub fn service()->! {
     // Stay alive after publishing the last response. Exit revokes mailboxes.
-    if serve().is_err() {
-        send(0,0);
+    if let Err(failure)=serve() {
+        send(0,match failure{
+            Error::Io=>0x80000001, Error::Stale=>0x80000002, Error::Uncertain=>0x80000003,
+            Error::Corrupt=>0x80000004,_=>0x80000005,
+        });
         let _=request();
     }
     exit()
@@ -195,7 +204,17 @@ pub fn save(t:&Tree<'_>)->Result<(),FileError>{
         match call(RECV,1,0){
             RETRY if ticks()<end=>crate::native::park(20),
             reply if reply==snapshot.len()as u64=>return Ok(()),
-            _=>return Err(FileError::Uncertain),
+            err=>{
+                line(match err{
+                    0x80000001=>b"RAR-BLOCK:IO",
+                    0x80000002=>b"RAR-BLOCK:STALE",
+                    0x80000003=>b"RAR-BLOCK:UNCERTAIN",
+                    0x80000004=>b"RAR-BLOCK:CORRUPT",
+                    0x80000005=>b"RAR-BLOCK:INVALID",
+                    _=>b"RAR-BLOCK:LOST",
+                });
+                return Err(FileError::Uncertain);
+            }
         }
     }
 }

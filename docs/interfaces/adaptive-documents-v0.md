@@ -71,3 +71,16 @@ versions and reserved bits are rejected. The editor uses a separate UTF-8
 buffer with a byte-offset selection and scroll anchor. Save after 750 ms
 of inactivity or five seconds of continuous edits. Updates use the loaded
 revision and stay marked unsaved through a failed write or failed flush.
+
+## Nonblocking ARM queue completion
+
+A disk call may return RETRY with a submitted descriptor outstanding. The
+only permitted continuation is the same operation and sector from the sole
+disk principal. The poll path cannot submit another descriptor, consume a
+changed source page, or transfer ownership of a destination until a valid
+completion. The caller yields before polling again. Set a half-second bound
+on the ARM physical counter, with an independent attempt cap. Unexpected
+operations, reset, invalid completions and timeouts retire the queue without
+reclaiming the DMA pages. A timed-out save has an unknown outcome. Keep
+the draft, block implicit retry, and do not acknowledge a successful close.
+Report only a fixed failure class. No sector contents or key material.

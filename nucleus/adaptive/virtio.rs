@@ -1,8 +1,9 @@
-//! Virtio 1.2 MMIO block, split ring, synchronous depth one. No interrupts.
+//! Virtio 1.2 MMIO block, split ring, polled depth one. No interrupts.
 //! The reviewed virtual board provides coherent guest RAM and a trusted device.
 //! Physical bus mastering and untrusted devices require an IOMMU policy first.
 use crate::{shared::abi::SECTOR,virt::{BLOCK,DMA}};
 use core::{arch::asm,ptr};
+use crate::shared::{abi::RETRY,completion::Completion};
 
 const DESCRIPTORS:u64=DMA;
 const AVAILABLE:u64=DMA+0x1000;
@@ -32,10 +33,10 @@ pub struct Disk {
     mmio:u64,
     sequence:u16,
     generation:u32,
-    failed:bool,
+    pending:Completion,
 }
 impl Disk {
-    pub const fn new()->Self{Self{mmio:0,sequence:0,generation:0,failed:false}}
+    pub const fn new()->Self{Self{mmio:0,sequence:0,generation:0,pending:Completion::new()}}
 
     fn initialize(&mut self)->Option<()> {
         for slot in 0..32 {
@@ -94,39 +95,47 @@ impl Disk {
 
     /// The caller has verified the current task is the sole disk service.
     pub fn transfer(&mut self,operation:u64,lba:u64)->Option<u64> {
-        if self.failed || operation>2 || lba>=16384 || operation==2 && lba!=0 {return None;}
-        self.failed=true;
+        let (now,hz):(u64,u64);
+        unsafe{asm!("isb","mrs {},cntpct_el0","mrs {},cntfrq_el0",out(reg)now,out(reg)hz,options(nostack));}
+        if self.pending.retired(){return None;}
+        let Some(submit)=self.pending.begin(operation,lba,now,hz) else {
+            crate::virt::record("RAR-BLOCK:DEADLINE-OR-RETIRED");
+            return None;
+        };
         if self.mmio==0 {self.initialize()?;}
         let m=self.mmio;
-        if !self.stable() {return None;}
+        if !self.stable() {crate::virt::record("RAR-BLOCK:CONFIG");return None;}
         let flush=operation==2;
-        write32(HEADER,if flush {4} else {operation as u32});
-        write32(HEADER+4,0);
-        write64(HEADER+8,lba);
-        // SAFETY: only role 1 maps SECTOR. DMA uses a separate bounce page.
-        unsafe{
-            (RESULT as *mut u8).write_volatile(0xff);
-            if operation==1 {
-                ptr::copy_nonoverlapping(SECTOR as *const u8,DATA as *mut u8,512);
-            }
-        }
-        descriptor(0,HEADER,16,1,if flush {2} else {1});
-        descriptor(1,DATA,512,if operation==0 {3} else {1},2);
-        descriptor(2,RESULT,1,2,0);
         let slot=u64::from(self.sequence%SIZE);
-        write16(AVAILABLE+4+2*slot,0);
         let next=self.sequence.wrapping_add(1);
-        barrier();
-        write16(AVAILABLE+2,next);
-        barrier();
-        write32(m+0x50,0);
-        for _ in 0..1_000_000 {
+        if submit {
+            write32(HEADER,if flush {4} else {operation as u32});
+            write32(HEADER+4,0);
+            write64(HEADER+8,lba);
+            // SAFETY: only role 1 maps SECTOR. DMA uses a separate bounce page.
+            unsafe{
+                (RESULT as *mut u8).write_volatile(0xff);
+                if operation==1 {
+                    ptr::copy_nonoverlapping(SECTOR as *const u8,DATA as *mut u8,512);
+                }
+            }
+            descriptor(0,HEADER,16,1,if flush {2} else {1});
+            descriptor(1,DATA,512,if operation==0 {3} else {1},2);
+            descriptor(2,RESULT,1,2,0);
+            write16(AVAILABLE+4+2*slot,0);
+            barrier();
+            write16(AVAILABLE+2,next);
+            barrier();
+            write32(m+0x50,0);
+        }
+        for _ in 0..128 {
             let done=unsafe{((USED+2) as *const u16).read_volatile()};
             if done==self.sequence {core::hint::spin_loop();continue;}
             barrier();
             let at=USED+4+8*slot;
             if done!=next || read32(at)!=0 || read32(at+4)!=(if operation==0 {513}else{1}) ||
                unsafe{(RESULT as *const u8).read_volatile()}!=0 || !self.stable() {
+                crate::virt::record("RAR-BLOCK:COMPLETION");
                 return None;
             }
             if operation==0 {
@@ -134,9 +143,10 @@ impl Disk {
                 unsafe{ptr::copy_nonoverlapping(DATA as *const u8,SECTOR as *mut u8,512);}
             }
             self.sequence=next;
-            self.failed=false;
+            self.pending.accepted(true);
             return Some(0);
         }
-        None
+        self.pending.accepted(false);
+        Some(RETRY)
     }
 }
