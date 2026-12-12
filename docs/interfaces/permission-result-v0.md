@@ -125,3 +125,27 @@ and exhausted providers, resize, keyboard traversal, fresh and stale touch,
 account changes, budget failures and process loss. Compare guest evidence
 with host replay on both architectures. Record measured limits and any
 profile exceptions in the [application ledger](../evidence/adaptive/applications.md).
+
+## Rendering the accuracy of a fix
+
+The independent specification role also provided a 2026-12-12 addendum
+based on [Location](https://developer.android.com/reference/android/location/Location),
+[Java String](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/String.html),
+[JLS 5.1.3](https://docs.oracle.com/javase/specs/jls/se17/html/jls-5.html#jls-5.1.3)
+and the same DEX 035 instruction references. Lookout can show the granted
+scope beside the horizontal uncertainty of a synthetic fix in meters.
+Accuracy is an estimated radius at 68% confidence. A larger value
+indicates greater uncertainty. Permission alone implies no measurement.
+
+After a successful provider call, `hasAccuracy()Z` checks availability
+and `getAccuracy()F` returns one binary32 word. The M7 provider admits
+integer meters from 1 through 1,000,000. All are exactly representable.
+`float-to-int` (87 hex, format 12x) converts toward zero, clamping to
+signed 32-bit endpoints on overflow or infinity. NaN becomes zero.
+Test fractional values of both signs, subnormals, infinities, both zeros,
+2,147,483,520 and the range boundaries independently of provider checks.
+`String.valueOf(I)Ljava/lang/String;` formats signed decimal text.
+`String.concat(Ljava/lang/String;)Ljava/lang/String;` appends the
+characters, returning the receiver for an empty suffix. A null reference
+fails. Retain the existing text, object and instruction limits. The
+application itself formats the figure and handles missing accuracy.
