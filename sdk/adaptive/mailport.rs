@@ -53,6 +53,9 @@ impl Mailport {
     }
 }
 impl Port for Mailport {
+    fn peer_alive(&self) -> bool {
+        self.peer == 4 && call(LIVE, 0, 0) & (1 << self.peer) != 0
+    }
     fn put(&mut self, data: &[u8]) -> Result<()> {
         if !(HEADER..=LIMIT).contains(&data.len()) {
             return Err(Error::Bounds);

@@ -34,6 +34,7 @@ fn code(item: Item, r: Route) -> Result<u8> {
         Item::Update => b'U',
         Item::Pages => b'P',
         Item::Card => b'C',
+        Item::CardSend => b'K',
         Item::Journal => b'J',
         Item::Coast => b'B',
         Item::Family => b'F',
@@ -149,6 +150,13 @@ impl Monitor {
             Page::Profiles => b'%',
             Page::Access => b'&',
             Page::Discard => b'!',
+            Page::Send => {
+                let (stage, offset, focus, text) = ui.offer_status()?;
+                self.field(&offset.to_le_bytes());
+                self.field(&[focus]);
+                self.field(text);
+                stage
+            }
             Page::Problem(e) => return Err(e),
             Page::Sheet(r) => {
                 let release = super::library::review(r.start)?.release;

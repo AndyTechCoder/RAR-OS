@@ -151,6 +151,13 @@ impl ShareText {
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
+    pub fn erase(slot: &mut Option<Self>) {
+        if let Some(text) = slot {
+            text.0.clear();
+            core::hint::black_box(text);
+        }
+        *slot = None;
+    }
 }
 
 impl Surface {

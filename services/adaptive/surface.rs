@@ -56,7 +56,7 @@ pub fn name(item: Item) -> &'static str {
     match item {
         Item::Trail | Item::Update => "Trail log",
         Item::Pages | Item::Divide => "Reading list",
-        Item::Card => "Pocket card",
+        Item::Card | Item::CardSend => "Pocket card",
         Item::Journal => "Field journal",
         Item::Family => "Process log",
         Item::Coast => "Coast",
@@ -121,6 +121,7 @@ impl Window {
                 Item::Trail
                     | Item::Update
                     | Item::Card
+                    | Item::CardSend
                     | Item::Waypoints
                     | Item::WayUpdate
                     | Item::Postcard

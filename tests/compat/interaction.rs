@@ -1218,7 +1218,7 @@ impl Display<'_, '_, '_> {
         assert!(!action.empty());
         self.tap(action);
     }
-    fn update_trip(&mut self, next: Item, direct: bool) {
+    fn approve_upgrade(&mut self, next: Item, direct: bool) {
         let before = self.client.access();
         assert!(self.client.window().unwrap().upgrade);
         self.tap(self.client.window().unwrap().badge());
@@ -1303,14 +1303,14 @@ fn waypoint_result_and_commit_survive_a_screen_change_and_two_releases() {
                 assert_eq!(d.client.portal.exchanges(), seen);
                 d.commit_trip();
                 assert_eq!(d.label(5), "Trip saved");
-                d.update_trip(Item::WayUpdate, !direct);
+                d.approve_upgrade(Item::WayUpdate, !direct);
                 assert_eq!(d.label(2), "a2");
                 d.button();
                 d.step(Event::Text(KEYBOARD, "3"));
                 d.button();
                 assert_eq!(d.label(5), "Stop confirmed");
                 d.commit_trip();
-                d.update_trip(Item::WayProgress, false);
+                d.approve_upgrade(Item::WayProgress, false);
                 assert_eq!(
                     d.client.portal.selected().unwrap().route,
                     Route::Fallback(Unsupported::ProgressIndicator)
@@ -1380,8 +1380,8 @@ fn saved_then_changed_cannot_disappear_from_the_last_release_without_explicit_ch
             interact(cpu, move |d| {
                 d.pick(Target::Browse);
                 d.begin(Item::Waypoints, direct);
-                d.update_trip(Item::WayUpdate, direct);
-                d.update_trip(Item::WayProgress, direct);
+                d.approve_upgrade(Item::WayUpdate, direct);
+                d.approve_upgrade(Item::WayProgress, direct);
                 d.step(Event::Text(TOUCH, "Port"));
                 d.commit_trip();
                 assert_eq!(d.label(5), "Trip saved");
@@ -1443,7 +1443,7 @@ fn both_editors_fit_all_logical_sizes_and_text_scales() {
                 d.begin(editions[0], direct);
                 for &item in editions {
                     if item != editions[0] {
-                        d.update_trip(item, direct);
+                        d.approve_upgrade(item, direct);
                     }
                     for child in [false, true] {
                         if child {
@@ -2105,7 +2105,7 @@ fn postcard_reflows_and_preserves_its_private_draft_through_upgrade_and_cancella
                 assert_eq!(d.label(1), "Postcard studio");
                 // An explicit setText resource assignment survives reflow.
                 assert_eq!(d.label(5), "Draft saved");
-                d.update_trip(Item::PostPreview, false);
+                d.approve_upgrade(Item::PostPreview, false);
                 assert_eq!(
                     d.client.portal.selected().unwrap().route,
                     Route::Fallback(Unsupported::ProgressIndicator)
@@ -2270,3 +2270,6 @@ fn retired_calculator_keeps_the_mixed_workspace_and_monitor_alive() {
         }
     }
 }
+
+#[path = "handoff.rs"]
+mod handoff;

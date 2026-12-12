@@ -269,7 +269,7 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
     let (x, y) = r.center();
     let bg = Rect::new(x - 16, y - 16, 32, 32);
     let (a, b) = match item {
-        Item::Card => (0xffad65, 0xd14749),
+        Item::Card | Item::CardSend => (0xffad65, 0xd14749),
         Item::Postcard | Item::PostPreview => (0x62bccc, 0x1953a2),
         Item::Pages | Item::Divide => (0xb68add, 0x6a46a6),
         Item::Journal => (0x4395a9, 0x16547b),
@@ -299,7 +299,7 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
                 );
             }
         }
-        Item::Card => {
+        Item::Card | Item::CardSend => {
             c.rounded(Rect::new(x - 10, y - 7, 20, 15), 3, 0xfff7d7);
             for i in 0..2 {
                 c.fill(
@@ -706,7 +706,7 @@ fn widget(c: &mut Canvas<'_>, layout: &Layout<'_>, cell: Cell) {
 fn controls(c: &mut Canvas<'_>, l: &Layout<'_>) {
     let w = l.window;
     if !w.cover.clip(c.limit()).empty() {
-        if w.item == Item::Card {
+        if matches!(w.item, Item::Card | Item::CardSend) {
             stationery(c, w.cover, w.style.item_corner);
         } else if w.item == Item::Postcard {
             postcard::sky(c, w.cover, w.style.item_corner);

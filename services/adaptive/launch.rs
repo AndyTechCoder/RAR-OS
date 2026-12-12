@@ -38,6 +38,8 @@ mod entry;
 use entry::Entry;
 #[path = "damage.rs"]
 mod damage;
+#[path = "handoff.rs"]
+mod handoff;
 pub use damage::{Damage, Retained};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,6 +50,7 @@ pub enum Page {
     Profiles,
     Access,
     Discard,
+    Send,
     Application,
     Problem(Error),
 }
@@ -95,6 +98,7 @@ pub struct Front<'a, 'b, S, C> {
     focus: Option<Target>,
     all_apps: bool,
     active: Option<Start>,
+    offer: Option<handoff::Offer>,
     grants: Rights,
     page: Page,
     owner: Option<(usize, u64)>,
@@ -120,6 +124,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             focus: None,
             all_apps: false,
             active: None,
+            offer: None,
             grants: Rights::NONE,
             page: Page::Library,
             painted: None,
@@ -185,7 +190,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             start.item,
             self.portal.selected()?.route,
         )?;
-        if start.item == Item::Sum {
+        if start.item == Item::Card {
+            w.upgrade &= self.keys.is_none() && !self.portal.editor_dirty();
+        } else if start.item == Item::Sum {
             w.upgrade = self.draft.is_empty() && self.portal.waiting_for_line();
         } else if library::multiple(self.portal.selected()?) {
             w.upgrade &= self.keys.is_none() && self.portal.editor_ready();
@@ -254,6 +261,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             .bind(self.profile(), panel)
     }
     fn validate(&mut self) -> Result<()> {
+        if self.page == Page::Send {
+            self.validate_offer()?;
+        }
         if self.active.is_some() {
             let id = self.portal.command(Action::Finish).invocation;
             if self.portal.catalog().consented(id)? != self.grants {
@@ -279,6 +289,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     fn show(&mut self, page: Page) {
         self.end_drag();
         self.page = page;
+        if page != Page::Send {
+            self.offer = None;
+        }
         self.keys = None;
         self.focus = None;
         self.painted = None;
@@ -317,6 +330,12 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         change: Change,
         commit: impl FnOnce(&Tree<'_>) -> core::result::Result<(), FileError>,
     ) -> core::result::Result<(), Failure> {
+        if self.pending_offer() {
+            if change != Change::Save {
+                return Err(Failure::Busy);
+            }
+            return self.commit_offer(commit);
+        }
         if matches!(change, Change::Save | Change::Finish)
             && self.workspace.dirty()
             && let Err(error) = self.workspace.save(commit)
@@ -552,6 +571,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         self.reveal = true;
         match result {
             Delivery::Visible => self.receive_notice()?,
+            Delivery::Offer(text) => self.begin_offer(text)?,
             Delivery::Hidden(_) => {
                 self.keys = None;
                 self.notice = None;
@@ -718,6 +738,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     self.select(target, now)?;
                 }
             }
+            Page::Send => self.tap_offer(x, y, now)?,
             Page::Application => {
                 let region = keyboard::bounds(self.screen());
                 if let Some(keys) = self.keys
@@ -813,6 +834,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     _ => (),
                 }
             }
+            Page::Send => self.key_offer(key, now)?,
             Page::Application => {
                 let visible = self.portal.phase() == Phase::Foreground;
                 match key {
@@ -876,6 +898,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             return Ok(match result {
                 Ok(Dispatch::Mode) => {
                     self.dismiss_keys();
+                    self.reflow_offer();
                     // On shorter screens the last shortcut may disappear.
                     // Keep the selection visible before accepting Enter.
                     if self.page == Page::Library
@@ -955,7 +978,11 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             }
             _ => return Ok(Change::Ignored),
         }
-        Ok(Change::View)
+        Ok(if self.pending_offer() {
+            Change::Save
+        } else {
+            Change::View
+        })
     }
 
     /// The final representable generation has room only for a clean
@@ -967,7 +994,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                     || self.workspace.dirty()
                     || matches!(
                         self.page,
-                        Page::Sheet(_) | Page::Discard | Page::Profiles | Page::Access
+                        Page::Sheet(_) | Page::Discard | Page::Profiles | Page::Access | Page::Send
                     )))
     }
 
@@ -981,6 +1008,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         }
         if retired || frame.epoch != self.sequence || self.painted != Some(self.stamp()) {
             return Err(Error::Stale);
+        }
+        if self.pending_offer() {
+            return Err(Error::State);
         }
         if self.sequence == GENERATION_MAX && frame.event != Event::Stop {
             return Err(Error::Budget);
@@ -1064,6 +1094,12 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                 let mut c = Canvas::physical(pixels, display, cache).ok_or(Error::Bounds)?;
                 let drawer = self.drawer()?;
                 c.clip(area, |c| drawer.draw(c, self.focus));
+            }
+            Page::Send => {
+                let mut c = Canvas::physical(pixels, display, cache).ok_or(Error::Bounds)?;
+                let mut result = Ok(());
+                c.clip(area, |c| result = self.paint_offer(c));
+                result?;
             }
             Page::Application => self.paint_app(pixels, cache, area)?,
             Page::Problem(e) => {

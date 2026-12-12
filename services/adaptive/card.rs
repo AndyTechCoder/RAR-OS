@@ -6,7 +6,7 @@ use super::super::contract::{
     protocol::{Action, Message},
     storage::Files,
     types::{Error, Result, Text},
-    view::{Input, Role, Surface},
+    view::{Input, Role, ShareText, Surface},
 };
 use super::trip::record;
 
@@ -32,6 +32,7 @@ pub(super) struct Editor {
     draft: Text<384>,
     first: Option<Targets>,
     second: bool,
+    can_send: bool,
     denied: bool,
 }
 impl Drop for Editor {
@@ -43,7 +44,8 @@ impl Drop for Editor {
 }
 
 impl Editor {
-    pub(super) fn load(files: &Files) -> Result<Self> {
+    pub(super) fn load(files: &Files, version: u32) -> Result<Self> {
+        check(matches!(version, 1 | 2))?;
         let stored = if files.is_empty() {
             Text::EMPTY
         } else {
@@ -54,6 +56,7 @@ impl Editor {
             draft: stored,
             first: None,
             second: false,
+            can_send: version == 2,
             denied: false,
         })
     }
@@ -68,12 +71,35 @@ impl Editor {
     pub(super) fn permits(&self, request: &Message<'_>, files: &Files, count: u32) -> bool {
         count == 1 && self.saving(request) && record(files, HOME, HEADER) == Ok(self.draft.as_str())
     }
-    pub(super) fn observe(
+    // Only this immutable release publishes a tenth control. No text
+    // from an editable page is ever a sender identity or a destination.
+    fn sharing(&self, action: Action) -> bool {
+        self.can_send && self.second && action == Action::Event(Input::Activate(10))
+    }
+    pub(super) fn invalid_share(&self, action: Action) -> bool {
+        self.sharing(action) && ShareText::new(self.stored.as_str()).is_err()
+    }
+    pub(super) fn observe_offer(
         &mut self,
         request: &Message<'_>,
         s: &Surface,
         writes: u32,
+        offer: Option<ShareText>,
     ) -> Result<()> {
+        match request {
+            Message::Command(c) if self.sharing(c.action) => {
+                check(
+                    writes == 0
+                        && !self.dirty()
+                        && !self.denied
+                        && offer == Some(ShareText::new(self.stored.as_str())?),
+                )?;
+            }
+            _ => check(offer.is_none())?,
+        }
+        self.observe(request, s, writes)
+    }
+    fn observe(&mut self, request: &Message<'_>, s: &Surface, writes: u32) -> Result<()> {
         use Role::*;
         let mut expected = self.draft;
         let mut preview = self.second;
@@ -91,6 +117,7 @@ impl Editor {
                         preview = writes == 1;
                         denied = !preview;
                     }
+                    action if self.sharing(action) => (),
                     Action::Event(Input::Back) if preview => preview = false,
                     Action::Event(Input::Focus(_) | Input::Next | Input::Previous)
                     | Action::Resize(_)
@@ -101,7 +128,9 @@ impl Editor {
             _ => return Err(Error::State),
         }
         let n = s.nodes();
-        let roles: &[Role] = if preview {
+        let roles: &[Role] = if preview && self.can_send {
+            &[Column, Label, Label, Label, Button]
+        } else if preview {
             &[Column, Label, Label, Label]
         } else {
             &[Column, Label, Edit, Button, Label]
@@ -116,12 +145,24 @@ impl Editor {
                         && (node.parent == 0 || node.parent == n[0].id)
                 }),
         )?;
-        check(n[2].text == expected)?;
+        check(s.title.as_str() == "Pocket card" && n[2].text == expected)?;
+        if self.can_send {
+            let first = if preview { 6 } else { 1 };
+            check(
+                n.iter()
+                    .enumerate()
+                    .all(|(i, node)| node.id == first + i as u32),
+            )?;
+        }
         if preview {
             check(
                 n[1].text.as_str() == "Saved card"
                     && n[3].text.as_str() == "Back to edit"
-                    && s.focus == 0,
+                    && if self.can_send {
+                        s.focus == 10 && n[4].text.as_str() == "Share card"
+                    } else {
+                        s.focus == 0
+                    },
             )?;
         } else {
             let status = if denied {

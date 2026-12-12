@@ -20,11 +20,19 @@ use std::{
     time::Duration,
 };
 
+// Independent board liveness is sampled on the shell thread. A test
+// can withdraw it without breaking the pipe that checks cleanup.
+std::thread_local! {
+    static PEER_LIVE:std::cell::Cell<bool>=const {std::cell::Cell::new(true)};
+}
 struct Endpoint {
     rx: Receiver<Vec<u8>>,
     tx: SyncSender<Vec<u8>>,
 }
 impl Port for Endpoint {
+    fn peer_alive(&self) -> bool {
+        PEER_LIVE.get()
+    }
     fn put(&mut self, data: &[u8]) -> Result<()> {
         self.tx.try_send(data.to_vec()).map_err(|_| Error::Closed)
     }

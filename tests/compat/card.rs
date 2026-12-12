@@ -31,13 +31,25 @@ fn action(action: Action) -> Message<'static> {
     })
 }
 fn picture(value: &str, saved: bool) -> Surface {
+    screen(value, saved, false)
+}
+fn screen(value: &str, saved: bool, v2: bool) -> Surface {
     use Role::*;
     let mut s = Surface::EMPTY;
     s.title = Text::new("Pocket card").unwrap();
     s.invocation = 2;
     s.epoch = 8;
     s.phase = Phase::Foreground;
-    let rows: &[(Role, &str)] = if saved {
+    let first = if v2 && saved { 6 } else { 1 };
+    let rows: &[(Role, &str)] = if saved && v2 {
+        &[
+            (Column, ""),
+            (Label, "Saved card"),
+            (Label, value),
+            (Label, "Back to edit"),
+            (Button, "Share card"),
+        ]
+    } else if saved {
         &[
             (Column, ""),
             (Label, "Saved card"),
@@ -55,8 +67,8 @@ fn picture(value: &str, saved: bool) -> Surface {
     };
     for (i, &(role, text)) in rows.iter().enumerate() {
         s.add(Node {
-            id: i as u32 + 1,
-            parent: u32::from(i != 0),
+            id: i as u32 + first,
+            parent: u32::from(i != 0) * first,
             role,
             text: Text::new(text).unwrap(),
             hint: Text::new(if role == Edit { "Write your card" } else { "" }).unwrap(),
@@ -67,12 +79,14 @@ fn picture(value: &str, saved: bool) -> Surface {
     }
     if !saved {
         s.select(3).unwrap();
+    } else if v2 {
+        s.select(10).unwrap();
     }
     s.validate().unwrap();
     s
 }
 fn draft() -> Editor {
-    let mut edit = Editor::load(&file(HOME, HEADER, "Bay")).unwrap();
+    let mut edit = Editor::load(&file(HOME, HEADER, "Bay"), 1).unwrap();
     edit.observe(
         &Message::Start(
             crate::contract::view::Orientation::Portrait,
@@ -181,6 +195,72 @@ fn no_label_or_invalid_snapshot_acknowledges_an_edit() {
     ] {
         let mut f = Files::EMPTY;
         f.replace(HOME, malformed).unwrap();
-        assert!(Editor::load(&f).is_err());
+        assert!(Editor::load(&f, 1).is_err());
     }
+}
+
+#[test]
+fn a_share_requires_the_measured_release_exact_button_receipt_and_value() {
+    let start = Message::Start(
+        crate::contract::view::Orientation::Portrait,
+        Start {
+            item: Item::CardSend,
+            cpu: Cpu::Arm64,
+            preference: Preference::Automatic,
+        },
+    );
+    let text = Some(ShareText::new("Tide").unwrap());
+    let save = action(Action::Event(Input::Activate(4)));
+    let send = action(Action::Event(Input::Activate(10)));
+    let preview = screen("Tide", true, true);
+    let mut second = Editor::load(&file(HOME, HEADER, "Tide"), 2).unwrap();
+    assert!(
+        second
+            .observe_offer(&start, &picture("Tide", false), 0, text)
+            .is_err()
+    );
+    second
+        .observe_offer(&start, &picture("Tide", false), 0, None)
+        .unwrap();
+    assert!(second.observe_offer(&save, &preview, 1, text).is_err());
+    assert!(second.observe_offer(&save, &preview, 0, None).is_err());
+    second.observe_offer(&save, &preview, 1, None).unwrap();
+    assert!(second.observe_offer(&send, &preview, 0, None).is_err());
+    assert!(
+        second
+            .observe_offer(&send, &preview, 0, Some(ShareText::new("tide").unwrap()))
+            .is_err()
+    );
+    assert!(second.observe_offer(&send, &preview, 1, text).is_err());
+    assert!(
+        second
+            .observe_offer(&send, &screen("Tides", true, true), 0, text)
+            .is_err()
+    );
+    assert!(
+        second
+            .observe_offer(&send, &picture("Tide", true), 0, text)
+            .is_err()
+    );
+    for forged in [
+        Action::Resume(crate::contract::view::Orientation::Landscape),
+        Action::Event(Input::Next),
+        Action::Event(Input::Activate(9)),
+        Action::Event(Input::Back),
+    ] {
+        assert!(
+            second
+                .observe_offer(&action(forged), &preview, 0, text)
+                .is_err()
+        );
+    }
+    second.observe_offer(&send, &preview, 0, text).unwrap();
+    let mut old = draft();
+    let value = picture("Bays", true);
+    old.observe_offer(&save, &value, 1, None).unwrap();
+    assert!(
+        old.observe_offer(&send, &value, 0, Some(ShareText::new("Bays").unwrap()))
+            .is_err()
+    );
+    assert!(Editor::load(&Files::EMPTY, 3).is_err());
 }

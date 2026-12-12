@@ -35,6 +35,7 @@ pub enum Item {
     WayProgress,
     Postcard,
     PostPreview,
+    CardSend,
 }
 impl Item {
     pub const fn upgrade(self) -> Option<Self> {
@@ -44,6 +45,7 @@ impl Item {
             Self::Waypoints => Some(Self::WayUpdate),
             Self::WayUpdate => Some(Self::WayProgress),
             Self::Postcard => Some(Self::PostPreview),
+            Self::Card => Some(Self::CardSend),
             _ => None,
         }
     }
@@ -139,6 +141,11 @@ pub enum Message<'a> {
 }
 
 pub trait Channel {
+    /// Only a transport with independent process liveness can authorize
+    /// a pending handoff while the foreground activity is stopped.
+    fn peer_alive(&self) -> bool {
+        false
+    }
     fn send(&mut self, message: &Message<'_>) -> Result<()>;
     fn receive(&mut self) -> Result<Message<'_>>;
     /// Release any private storage backing the last received message.
@@ -166,6 +173,7 @@ const ITEMS: &[Item] = &[
     Item::WayProgress,
     Item::Postcard,
     Item::PostPreview,
+    Item::CardSend,
 ];
 const ROUTES: &[Route] = &[
     Route::Adapted,
@@ -824,6 +832,9 @@ pub fn decode(data: &[u8], turn: u64) -> Result<Message<'_>> {
 /// A transport exchanges only exact-length owned byte copies. Implementors
 /// erase the exchange after receipt even when validation will later fail.
 pub trait Port {
+    fn peer_alive(&self) -> bool {
+        false
+    }
     fn put(&mut self, data: &[u8]) -> Result<()>;
     fn get(&mut self, out: &mut [u8]) -> Result<usize>;
 }
@@ -865,6 +876,9 @@ impl<P> Drop for Link<'_, P> {
     }
 }
 impl<P: Port> Channel for Link<'_, P> {
+    fn peer_alive(&self) -> bool {
+        !self.closed() && self.port.peer_alive()
+    }
     fn send(&mut self, message: &Message<'_>) -> Result<()> {
         let turn = self.next(true)?;
         let result = encode(turn, message, self.scratch);

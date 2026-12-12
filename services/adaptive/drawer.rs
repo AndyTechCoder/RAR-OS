@@ -53,7 +53,7 @@ fn caption(item: Item, width: i32, face: Face) -> (&'static str, Face) {
     let short = match item {
         Item::Trail => "Trail",
         Item::Pages => "Reading",
-        Item::Card => "Card",
+        Item::Card | Item::CardSend => "Card",
         Item::Journal => "Journal",
         Item::Family => "Process",
         Item::Waypoints => "Trips",
@@ -70,6 +70,7 @@ fn caption(item: Item, width: i32, face: Face) -> (&'static str, Face) {
 fn family(item: Item) -> &'static str {
     match item {
         Item::Card
+        | Item::CardSend
         | Item::Trail
         | Item::Update
         | Item::Pages
@@ -538,10 +539,14 @@ impl Drawer {
         let title = Rect::new(r.x + 50, sheet.y + 12, r.w - 50, 27);
         c.label(title, name(item), st.heading, p.ink, false);
         let version = match item {
-            Item::Update | Item::WayUpdate | Item::PostPreview if review.update => {
+            Item::Update | Item::WayUpdate | Item::PostPreview | Item::CardSend
+                if review.update =>
+            {
                 "Android · Update to v2"
             }
-            Item::Update | Item::WayUpdate | Item::PostPreview => "Android · Version 2",
+            Item::Update | Item::WayUpdate | Item::PostPreview | Item::CardSend => {
+                "Android · Version 2"
+            }
             Item::WayProgress if review.update => "Android · Update to v3",
             Item::WayProgress => "Android · Version 3",
             Item::SumUpdate if review.update => "Linux · Update to v2",

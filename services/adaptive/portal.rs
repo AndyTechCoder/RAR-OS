@@ -9,7 +9,7 @@ use super::{
             Action, Channel, Command, Console, Item, Message, SCREEN_BYTES, Start, State, Stats,
         },
         types::{Error, Origin, Result, Rights},
-        view::{Event, Orientation, Phase, Surface},
+        view::{Event, Orientation, Phase, ShareText, Surface},
     },
     library,
 };
@@ -37,7 +37,7 @@ impl Checkpoint {
                 files,
             )?)))
         } else if r.origin == Origin::Android && r.name.as_str() == "org.example.card" {
-            Ok(Some(Self::Card(card::Editor::load(files)?)))
+            Ok(Some(Self::Card(card::Editor::load(files, r.version)?)))
         } else {
             Ok(None)
         }
@@ -65,6 +65,7 @@ impl Checkpoint {
 pub enum Delivery {
     Visible,
     Hidden(Phase),
+    Offer(Option<ShareText>),
     Finished,
     Refused(Error),
 }
@@ -226,6 +227,9 @@ impl<S: Store, C: Channel> Portal<S, C> {
     pub(crate) fn waiting_for_line(&self) -> bool {
         self.phase == Phase::Foreground && self.picture.state == Some(State::Input)
     }
+    pub(crate) fn sender_live(&self) -> bool {
+        self.phase == Phase::Stopped && !self.failed && !self.retired && self.channel.peer_alive()
+    }
     pub(crate) fn editor_ready(&self) -> bool {
         self.phase == Phase::Foreground
             && matches!(&self.checkpoint, Some(Checkpoint::Trip(e)) if e.ready())
@@ -382,6 +386,12 @@ impl<S: Store, C: Channel> Portal<S, C> {
                     epoch: cmd.epoch,
                     input,
                 })?;
+                // A signed saved card can be longer than the small-text
+                // contract. Refuse locally before launching the callback.
+                if matches!(&self.checkpoint,Some(Checkpoint::Card(e)) if e.invalid_share(cmd.action))
+                {
+                    return Ok(Delivery::Offer(None));
+                }
                 Expect::View
             }
             Action::Keys(_) | Action::Eof
@@ -567,7 +577,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
                     self.phase = phase;
                     return Ok(Delivery::Hidden(phase));
                 }
-                Message::View(s, stats, None)
+                Message::View(s, stats, offer)
                     if allowed
                         && s.invocation == id
                         && s.epoch == next
@@ -583,19 +593,24 @@ impl<S: Store, C: Channel> Portal<S, C> {
                         self.channel.send(&discard(id, next))?;
                         continue;
                     }
-                    match (&mut self.checkpoint, stats.timeline) {
-                        (Some(Checkpoint::Trip(e)), Some(t)) => {
+                    match (&mut self.checkpoint, stats.timeline, offer) {
+                        (Some(Checkpoint::Trip(e)), Some(t), None) => {
                             e.observe(request, self.phase, &s, t, writes)?;
                         }
-                        (Some(Checkpoint::Card(e)), None) => e.observe(request, &s, writes)?,
-                        (None, None) => (),
+                        (Some(Checkpoint::Card(e)), None, offer) => {
+                            e.observe_offer(request, &s, writes, offer)?
+                        }
+                        (None, None, None) => (),
                         _ => return Err(Error::State),
                     }
                     self.picture.controls = s;
                     self.picture.stats = stats;
                     self.phase = Phase::Foreground;
                     self.epoch = next;
-                    return Ok(Delivery::Visible);
+                    return Ok(match offer {
+                        Some(_) => Delivery::Offer(offer),
+                        None => Delivery::Visible,
+                    });
                 }
                 Message::Terminal(c, stats)
                     if allowed

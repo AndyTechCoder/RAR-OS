@@ -59,7 +59,7 @@ fn identity(release: &Release) -> Result<Package> {
     Package::new(kind, &release.issuer, release.name.as_str()).map_err(mobile_error)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub struct Choice {
     pub release: Release,
     pub route: Route,
