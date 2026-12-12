@@ -36,11 +36,11 @@ fn signal(args: core::fmt::Arguments<'_>) {
     line(text.as_str().as_bytes());
 }
 
-fn fix<S: Store>(gate: &mut Catalog<S>) {
+fn fix<S: Store>(gate: &mut Catalog<S>, accuracy_m: u32) {
     gate.fix(Some(Position {
         lat_e7: 512700001,
         lon_e7: -1050001,
-        accuracy_m: 42,
+        accuracy_m,
         measured: ticks(),
     }))
     .unwrap();
@@ -412,6 +412,7 @@ enum Exercise {
     Routes,
     Postcards,
     Sends,
+    Lookout,
     Detach,
 }
 
@@ -477,10 +478,34 @@ fn run<'a>(
     } else if !resume {
         rejection(&mut p, cpu);
     }
-    fix(p.catalog());
+    let lookout = || {
+        library::review(Start {
+            item: Item::Lookout,
+            cpu,
+            preference: Preference::Automatic,
+        })
+        .unwrap()
+    };
+    if exercise == Exercise::Lookout {
+        assert_eq!(p.catalog().installed(lookout()), Ok(resume.then_some(1)));
+        if resume {
+            p.catalog().fix(None).unwrap();
+        } else {
+            // The synthetic challenge is a sensor accuracy, never a coordinate.
+            fix(p.catalog(), 8 + token % 290);
+        }
+    } else {
+        fix(p.catalog(), 42);
+    }
     signal(format_args!("RAR-CPU:{}", cpu.machine()));
     interact(&mut Front::new(&mut workspace, &mut p, cpu));
-    if exercise == Exercise::Sends {
+    if exercise == Exercise::Lookout {
+        assert_eq!(p.catalog().installed(lookout()), Ok(Some(1)));
+        assert_eq!(p.catalog().invocation(), None);
+        assert_eq!(workspace.docs().count(), 5);
+        assert!(!workspace.dirty());
+        line(b"RAR-CHECK:LOCATION");
+    } else if exercise == Exercise::Sends {
         // Read the delivered documents from the workspace. The shell
         // cannot use the application's private state as a substitute.
         let docs = workspace.docs();
@@ -536,10 +561,11 @@ pub fn session(mode: u8, token: u32) {
         b'I' | b'K' => Exercise::Routes,
         b'F' | b'O' => Exercise::Postcards,
         b'Q' | b'Z' => Exercise::Sends,
+        b'C' | b'S' => Exercise::Lookout,
         b'G' | b'X' => Exercise::Library,
         _ => panic!(),
     };
-    let cpu = if matches!(mode.to_ascii_uppercase(), b'G' | b'I' | b'F' | b'Q')
+    let cpu = if matches!(mode.to_ascii_uppercase(), b'G' | b'I' | b'F' | b'Q' | b'C')
         || (exercise == Exercise::Detach && cfg!(target_arch = "x86_64"))
     {
         Cpu::Arm64

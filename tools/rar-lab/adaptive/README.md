@@ -457,3 +457,24 @@ bytes, including the header. Require all twelve views, the two snapshot
 hashes, unchanged reader disk, event counts and timing bounds in the
 offline audit. Time from the successful input poll through presentation
 is distinct from wall time and time waiting for device reports.
+
+### One location reading
+
+The look_arm64 and look_x64 profiles use the same two-boot offline
+application VM as the card tests. Use a reviewed controller containing
+look.py. Modes C and c select the ARM64 package CPU, S and s select x64.
+The fresh challenge on boot one determines reported accuracy in metres
+(8 plus the unsigned nonce modulo 290), with a fixed synthetic position.
+Boot two reopens the same installation with an unavailable provider.
+No host sensor, user coordinates, device or external network is involved.
+
+Compare look_fixture() with tests/compat/look.hex. Forty input packets
+include one stale confirmation and 39 accepted actions on boot one. All
+20 packets are accepted on boot two. Require a view-only launch for each
+route, one closed worker and native return per boot. The decision sheet
+requires explicit confirmation even after clicking an accuracy twice.
+Dock and density changes reset the choice. Use the host apps procedure
+with RAR_LOOK_REPLAY and conversations::replay::replay_look. Keep the
+SOURCE and JOB, 13 and nine RASTER entries, and a MODEL and DAMAGE per
+boot. The reference checks each permission choice, display result and
+retired access before submitting 28 lines to the independent verifier.

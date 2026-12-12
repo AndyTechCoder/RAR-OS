@@ -560,6 +560,14 @@ def host_measurements(data, run):
     return result
 
 
+def look_states(episode, pages, launches):
+    expected = [[(3,"A",1), (31,"a",1)], [(4,"a",1), (15,"A",1)]]
+    require([(r["step"],r["code"],r["rights"]) for r in launches] == expected[episode-1],
+            "incorrect location launch")
+    require(pages == ("..?A@@A@A@@@A@@@@@@@@@@@@AAA.??a@@a@@a.", "..??a@@aaa@aa.?A@@A.")[episode-1],
+            "incorrect location decision")
+
+
 def send_states(episode, pages, launches):
     expected = [[(2, "C", 3), (7, "K", 3)], [(7, "k", 3)]]
     require([(row["step"], row["code"], row["rights"]) for row in launches] == expected[episode-1],
@@ -584,8 +592,12 @@ def optional(run,boot,events,episodes,reference,frames):
     token = run["nonce"] if episode == 1 else run["second"]
     routes = run["scenario"] in ("routes_arm64", "routes_x64")
     cards = run["scenario"] in ("cards_arm64", "cards_x64")
+    look = run["scenario"] in ("look_arm64","look_x64")
     sends = run["scenario"] in ("send_arm64", "send_x64")
     actions,names,pages,opens = frames(token.encode(),episode)
+    if look:
+        require((len(actions),len(pages),len(names)) == ((40,39,12),(20,20,8))[episode-1],
+                "location action count")
     if sends:
         require((len(actions),len(pages),len(names)) == ((32,31,12),(23,23,8))[episode-1],
                 "handoff action count")
@@ -650,7 +662,7 @@ def optional(run,boot,events,episodes,reference,frames):
             dispatch,paint,total,ops,native,calls,translated,peak,revision = map(int,values[3:])
             require(total >= dispatch+paint and total<6000 and ops > 0 and revision>0 and peak>0,
                     "launch metrics")
-            route = "adapted" if mark in "TUCFJSHWYMK" else "fallback" if mark in "RGZQ" else "direct"
+            route = "adapted" if mark in "TUCFJSHWYMKA" else "fallback" if mark in "RGZQ" else "direct"
             require((translated>0)==(route=="adapted"), "wrong execution engine")
             launches.append(dict(step=accepted,code=mark,route=route,rights=rights,revision=revision,
                                  dispatch_ticks=dispatch,paint_ticks=paint,open_ticks=total,
@@ -658,7 +670,9 @@ def optional(run,boot,events,episodes,reference,frames):
                                  lowered_operations=translated,peak=peak))
     with_profiles = "profiles" in names.values() or "work" in names.values()
     require(width == 320, "missing undock")
-    if sends:
+    if look:
+        look_states(episode,pages,launches)
+    elif sends:
         send_states(episode,pages,launches)
     elif cards:
         postcard_states(episode,pages,launches)
@@ -694,10 +708,10 @@ def optional(run,boot,events,episodes,reference,frames):
         read(r"RAR-COST:(\d+)"+r",(\d+)"*8))
     require(count == accepted and count+replays == len(actions)
             and replays==(len(repeats) if cards else int(episode==1))
-            and alerts==int(episode==1 and not routes and not cards and not sends)
+            and alerts==int(episode==1 and not routes and not cards and not sends and not look)
             and opening==max(row["open_ticks"] for row in launches) and
             max(event,resize,redraw)<6000 and exchanges>20 and 640*480*4<=scratch<=2097152, "activity totals")
-    expect("RAR-CHECK:CARD-FLOOR" if sends else "RAR-CHECK:POSTCARD-FLOOR" if cards else "RAR-CHECK:BOTH-FLOORS" if routes else "RAR-CHECK:ROLLBACK")
+    expect("RAR-CHECK:LOCATION" if look else "RAR-CHECK:CARD-FLOOR" if sends else "RAR-CHECK:POSTCARD-FLOOR" if cards else "RAR-CHECK:BOTH-FLOORS" if routes else "RAR-CHECK:ROLLBACK")
     expect("RAR-ISOLATION:APP-STORAGE")
     shell,worker = map(int,read(r"RAR-SAMPLED:(\d+),(\d+)"))
     require(scratch <= shell < 3145728 and 0 < worker < 3145728, "stack samples")
@@ -967,8 +981,9 @@ def verify(directory, app_fixture=None, native_reference=None):
                 "paired contract")
     routes = run["scenario"] in ("routes_arm64","routes_x64")
     cards = run["scenario"] in ("cards_arm64","cards_x64")
+    look = run["scenario"] in ("look_arm64","look_x64")
     sends = run["scenario"] in ("send_arm64","send_x64")
-    applications = routes or cards or sends or run["scenario"] in ("apps_arm64","apps_x64")
+    applications = routes or cards or sends or look or run["scenario"] in ("apps_arm64","apps_x64")
     seat = run["scenario"]=="seat"
     clients = run["scenario"]=="clients"
     removal = clients or run["scenario"]=="removal"
@@ -1019,7 +1034,7 @@ def verify(directory, app_fixture=None, native_reference=None):
         reference = host_measurements(native_reference,run)
         # Use the local fixed fixture, never a path from the result record.
         scope = {}
-        fixture = (Path(__file__).with_name("sends.py" if sends else "postcards.py" if cards else "routes.py" if routes else "app_frames.py").read_bytes()
+        fixture = (Path(__file__).with_name("look.py" if look else "sends.py" if sends else "postcards.py" if cards else "routes.py" if routes else "app_frames.py").read_bytes()
                    if app_fixture is None else app_fixture)
         exec(compile(fixture, "app_frames", "exec"),scope)
     if pair:
@@ -1078,7 +1093,7 @@ def verify(directory, app_fixture=None, native_reference=None):
             extra["devices"]=seat_evidence(boot,events,episodes,reference)
         if applications:
             extra["applications"]=optional(run,boot,events,episodes,
-                                           reference[len(episodes)+1],scope["send_frames" if sends else "postcard_frames" if cards else "route_frames" if routes else "app_frames"])
+                                           reference[len(episodes)+1],scope["look_frames" if look else "send_frames" if sends else "postcard_frames" if cards else "route_frames" if routes else "app_frames"])
         if pair:
             extra["connection"] = (paired(run,boot,events,episodes) if legacy else
                                    sharing(run,boot,events,episodes,reference))

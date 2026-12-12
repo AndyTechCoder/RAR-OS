@@ -146,7 +146,7 @@ pub extern "C" fn _start(id:u64)->! {
         #[cfg(rar_seat)]
         b'm'=>video::seat::reader(),
         #[cfg(rar_compat)]
-        b'G'|b'X'|b'g'|b'x'|b'E'|b'e'|b'I'|b'i'|b'K'|b'k'|b'F'|b'f'|b'O'|b'o'|b'Q'|b'q'|b'Z'|b'z'=>optional::session(mode,value),
+        b'G'|b'X'|b'g'|b'x'|b'E'|b'e'|b'I'|b'i'|b'K'|b'k'|b'F'|b'f'|b'O'|b'o'|b'Q'|b'q'|b'Z'|b'z'|b'C'|b'c'|b'S'|b's'=>optional::session(mode,value),
         #[cfg(not(rar_compat))]
         b'N'=>video::continued(value),
         b'B'=>(),

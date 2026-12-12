@@ -76,6 +76,7 @@ enum Trace {
     Routes,
     Postcards,
     Sends,
+    Look,
 }
 
 fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
@@ -88,6 +89,7 @@ fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
         let mut home = Vec::new();
         let mut lines = match trace {
             Trace::Routes => include_str!("routes.hex"),
+            Trace::Look => include_str!("look.hex"),
             Trace::Sends => include_str!("sends.hex"),
             Trace::Postcards => include_str!("postcards.hex"),
             Trace::Library => include_str!("session.hex"),
@@ -97,6 +99,17 @@ fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
             let expected = lines.next().unwrap();
             if pass == 2 {
                 p.catalog().account(0).unwrap();
+            }
+            let accuracy = 8 + u32::from_str_radix(nonce, 16).unwrap() % 290;
+            if trace == Trace::Look {
+                p.catalog()
+                    .fix((pass == 1).then_some(crate::connected::mobile::Position {
+                        lat_e7: 512700001,
+                        lon_e7: -1050001,
+                        accuracy_m: accuracy,
+                        measured: 10,
+                    }))
+                    .unwrap();
             }
             let mut store = vec![0; 65536];
             let mut edit = vec![0; 32768];
@@ -209,6 +222,10 @@ fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
                     "pass {pass}, step {step}, {frame_event:?}, {:?}",
                     ui.page()
                 );
+                if trace == Trace::Look {
+                    look::check(&mut ui, pass, step, mark, accuracy);
+                    continue;
+                }
                 if trace == Trace::Sends {
                     sends::check(&mut ui, pass, step, mark, &a, &b);
                     continue;
@@ -436,6 +453,12 @@ fn replay_postcards() {
 fn replay_sends() {
     replay("RAR_SEND_REPLAY", Trace::Sends);
 }
+#[test]
+fn replay_look() {
+    replay("RAR_LOOK_REPLAY", Trace::Look);
+}
+#[path = "look.rs"]
+mod look;
 #[path = "sends.rs"]
 mod sends;
 

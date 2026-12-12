@@ -5,7 +5,7 @@ import unittest
 
 HERE = Path(__file__).parent
 scope = {"__name__": "data_only"}
-for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "sends", "seat", "pair", "removal", "controller", "verify"):
+for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "sends", "look", "seat", "pair", "removal", "controller", "verify"):
     path = HERE / (name + ".py")
     exec(compile(path.read_text(), str(path), "exec"), scope)
 
@@ -63,7 +63,7 @@ class Lab(unittest.TestCase):
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair","seat",
                                       "recovery","apps_arm64","apps_x64","removal","clients",
                                       "routes_arm64","routes_x64","cards_arm64","cards_x64","send_arm64","send_x64",
-                                      "offline","decline",
+                                      "look_arm64","look_x64","offline","decline",
                                       "silent","unpaired","lostreceipt","localtimeout","offertimeout"})
         for token in [b"12345678",b"deadbeef"]:
             frames=tuple(len(scope["app_frames"](token,n)[1])+1 for n in (1,2))
@@ -165,6 +165,40 @@ class Lab(unittest.TestCase):
         for token, episode in [(b"00",1),("deadbeef",2),(b"1234\0def",1),(b"12345678",0),(b"12345678",3)]:
             with self.assertRaises(ValueError):
                 make(token,episode)
+
+    def test_location_uses_fixed_input_and_a_separate_confirmation(self):
+        self.assertEqual(scope["look_fixture"](),
+                         (HERE.parents[2] / "tests/compat/look.hex").read_text())
+        make = scope["look_frames"]
+        for token,n in [(b"1234",1), ("abcdef01",1), (b"1234567g",2), (b"abcd0123",True),
+                        (b"abcd0123",3), (b"DEADBEEF",0), (bytearray(b"12345678"),1)]:
+            with self.assertRaises(ValueError):
+                make(token,n)
+        for n,total,count in [(1,40,13),(2,20,9)]:
+            result = make(b"feedc0de",n)
+            self.assertEqual(result,make(b"badc1a55",n))
+            events,names,pages,opens = result
+            self.assertEqual((len(events),len(names)+1),(total,count))
+            for mode in ("look_arm64","look_x64"):
+                self.assertEqual(scope["CAPTURES"][mode][n-1],count)
+            launch = [dict(step=i,code=mark,rights=rights) for i,(mark,rights) in opens.items()]
+            scope["look_states"](n,pages,launch)
+            for attack in [pages.replace("@","A",1),pages.replace("a","A"),pages[:-1]]:
+                with self.assertRaisesRegex(ValueError, "location decision"):
+                    scope["look_states"](n,attack,launch)
+            with self.assertRaisesRegex(ValueError, "location launch"):
+                scope["look_states"](n,pages,[dict(row,rights=9) for row in launch])
+            mark = stale = 0
+            for event in events:
+                self.assertTrue(2 <= len(event) <= 8 and event[0] in b"BTPCSZDU")
+                if event[1] == mark:
+                    stale += 1
+                    self.assertEqual((n,mark,event[2:]),(1,10,bytes([224,0,138,1])))
+                else:
+                    mark += 1
+                    self.assertEqual(mark,event[1])
+            self.assertEqual(stale,int(n==1))
+            self.assertEqual(events[-1],bytes([83,mark]))
 
     def test_send_requires_separate_consent_and_an_independent_note(self):
         self.assertEqual(scope["send_fixture"](),
@@ -833,6 +867,11 @@ class Lab(unittest.TestCase):
         scripts["sends.py"]="notes"
         self.assertEqual(audit["profile"](test,pin,source),("arm64","send_x64"))
         self.assertIn("\nnotes\nlaunch('arm64','send_x64',",
+                      audit["program"](test,scripts,record,0))
+        test=dict(r,scenario="look_arm64")
+        scripts["look.py"]="consent"
+        self.assertEqual(audit["profile"](test,pin,source),("arm64","look_arm64"))
+        self.assertIn("\nconsent\nlaunch('arm64','look_arm64',",
                       audit["program"](test,scripts,record,0))
         scripts["pair.py"]="linked"
         for mode in scope["PAIRED_CASES"]:

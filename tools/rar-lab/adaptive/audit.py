@@ -22,8 +22,9 @@ LAB = "tools/rar-lab/adaptive/"
 MIB = 1024 * 1024
 ROUTES = ("routes_arm64", "routes_x64")
 CARDS = ("cards_arm64", "cards_x64")
+LOOK = ("look_arm64", "look_x64")
 SENDS = ("send_arm64", "send_x64")
-APPS = ("apps_arm64", "apps_x64", *ROUTES, *CARDS, *SENDS)
+APPS = ("apps_arm64", "apps_x64", *ROUTES, *CARDS, *SENDS, *LOOK)
 PAIRS = ("pair", "offline", "decline", "unpaired", "silent", "lostreceipt", "localtimeout", "offertimeout")
 FIRST_REVIEW = "b0875443ff91acb2f63eb7a5b016ff72189c9119"
 FIRST_RENDERER = "e30ef37923f07b77a07c2f9b6aeef41963c5c1641060f1874f5cdf03f743dc81"
@@ -179,7 +180,7 @@ def program(r, scripts, record, primary_length):
     if mode == "seat":
         header += scripts["seat.py"] + "\n"
     if mode in APPS:
-        header += scripts["sends.py" if mode in SENDS else "postcards.py" if mode in CARDS else "routes.py" if mode in ROUTES else "app_frames.py"] + "\n"
+        header += scripts["look.py" if mode in LOOK else "sends.py" if mode in SENDS else "postcards.py" if mode in CARDS else "routes.py" if mode in ROUTES else "app_frames.py"] + "\n"
     return header + "launch(" + ",".join(map(repr, args)) + ")"
 
 
@@ -212,6 +213,8 @@ class Audit:
             script = git("cat-file","blob",self.pin+":"+LAB+"seat.py")
             self.scripts["seat.py"] = script.decode()
             audit["gestures_sha256"] = digest(script)
+        if scenario in LOOK:
+            self.scripts["look.py"] = git("cat-file","blob",self.pin+":"+LAB+"look.py").decode()
         if scenario in SENDS:
             self.scripts["sends.py"] = git("cat-file","blob",self.pin+":"+LAB+"sends.py").decode()
         if scenario in CARDS:
@@ -245,7 +248,7 @@ class Audit:
                                       "elapsed_seconds": rec["elapsed"]}
         fixture = None
         if scenario in APPS:
-            name = "sends.py" if scenario in SENDS else "postcards.py" if scenario in CARDS else "routes.py" if scenario in ROUTES else "app_frames.py"
+            name = "look.py" if scenario in LOOK else "sends.py" if scenario in SENDS else "postcards.py" if scenario in CARDS else "routes.py" if scenario in ROUTES else "app_frames.py"
             fixture = self.scripts[name].encode()
             # The previous gesture stream is reviewed and separately pinned.
             # Never execute arbitrary code from a source under evaluation.
