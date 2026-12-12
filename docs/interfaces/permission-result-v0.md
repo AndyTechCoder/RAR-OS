@@ -1,0 +1,127 @@
+# A location request from a running application
+
+Private extension to [Android application behavior](universal-formats-v0.md),
+[adaptation](adaptation-v0.md), [trusted presentation](runtime-isolation-v0.md)
+and [RAR Mobile Services](mobile-v0.md). A signed application can ask the
+person using it for a foreground location fix. The application starts
+without access. Both interpreters use the same trusted RAR decision and
+provider. The installation receipt stores no answer or location.
+
+## Observable specification and provenance
+
+On 2026-12-12 the independent read-only specification role supplied the
+public behavior, bytecode formats and acceptance cases before the writer
+implemented this feature. Reference identifiers from public API knowledge
+include Android Developers [Activity](https://developer.android.com/reference/android/app/Activity),
+[Context](https://developer.android.com/reference/android/content/Context),
+[PackageManager](https://developer.android.com/reference/android/content/pm/PackageManager),
+[manifest declarations](https://developer.android.com/guide/topics/manifest/uses-permission-element),
+[runtime permissions](https://developer.android.com/training/permissions/requesting),
+[foreground location](https://developer.android.com/develop/sensors-and-location/location/permissions/runtime)
+and [approximate location in Android 12](https://developer.android.com/about/versions/12/behavior-changes-12#approximate-location).
+The [DEX format](https://source.android.com/docs/core/runtime/dex-format),
+[bytecode](https://source.android.com/docs/core/runtime/dalvik-bytecode)
+and [instruction formats](https://source.android.com/docs/core/runtime/instruction-formats)
+define the encodings. No platform implementation, app library, vendor SDK
+or third-party application code was used. The small limits, interaction
+policy and IPC below are RAR decisions. They do not claim equivalence to
+any complete platform or a particular vendor's permission dialog.
+
+## Application calls
+
+| Public method | DEX descriptor | Contract |
+| --- | --- | --- |
+| Context.checkSelfPermission | `(Ljava/lang/String;)I` | Current status, no UI, no grant use. Activity receivers inherit this method. |
+| Activity.requestPermissions | `([Ljava/lang/String;I)V` | Copy the names and code during the call. Return to the caller. |
+| Activity.onRequestPermissionsResult | `(I[Ljava/lang/String;[I)V` | Public instance callback with the same code, ordered names and results. Calling the matching base method is optional. |
+| String.equals | `(Ljava/lang/Object;)Z` | Compare the text of strings, false for null or other types. |
+
+Support the exact manifest names `android.permission.ACCESS_COARSE_LOCATION`
+and `android.permission.ACCESS_FINE_LOCATION`. Accept a coarse-only list
+or both once each in either order, and codes 0 through 65535. An ordinary
+grant is 0 and a denial is signed −1. Accept requests only from a verified
+single-activity program declaring the requested rights. Require the
+matching public callback. A click in the current foreground instance may
+submit one request. A pending request cannot be replaced. No requests
+from lifecycle callbacks, a worker thread or a second activity. No mixed
+share, external activity, background permission, rationale or settings API.
+
+The successful click returns before the framework pauses the activity.
+Suspend input, delivery of mobile services and drawing by the app while a
+trusted decision is pending. A successful return to the same live instance
+restores service visibility, invokes its permission callback and then
+resumes it before publishing its next view. A denial is a normal result.
+Back or an interrupted prompt for a still-valid caller returns the same
+code and **two empty, non-null arrays**. Already approved access can only
+be reported if still valid. No automatic renewal or new use allowance.
+A lost caller, switch of profile, revoke, lock, update, stale command,
+failed callback or uncertain delivery cannot transfer access, retry an
+operation or cause a route change. Callback arguments are ordinary app
+data. Modifying a result array cannot modify a grant.
+
+## Arrays in DEX 035
+
+Support one-dimensional `[Ljava/lang/String;` and `[I` arrays of zero,
+one or two elements. Both use a single reference register and L in the
+short form of a prototype. The request and callback use VLI and VILL.
+Initialize elements to null and 0 respectively. Preserve aliasing and
+retain strings reachable from live arrays when reclaiming heap objects.
+
+| Instructions | Formats | Checks |
+| --- | --- | --- |
+| array-length (21), new-array (23) | 12x, 22c | Reference array operand or integer length and exact type constant |
+| filled-new-array (24, 25) | 35c, 3rc | Check each explicit or consecutive register and immediate object result |
+| aget, aget-object (44, 46) | 23x | Exact array component, signed index, typed destination |
+| aput, aput-object (4b, 4d) | 23x | Compatible value, exact array component and signed index |
+
+Numbers above are hexadecimal. Check type flow and all register and
+instruction boundaries before activation. The direct and lowered engines
+share these checks. A null receiver, invalid store, incompatible component,
+negative length, out-of-bounds access or budget violation fails closed.
+There are no general Java exceptions, reflection, multidimensional arrays,
+variable external allocations or array-data payloads in this profile.
+
+## Trusted request and answer
+
+The original Lookout demo starts with presentation only, even though its
+signed declaration includes both location scopes. A prompt is available
+only after a trusted action on its verified location button. Associate it
+with the signed release, route, account session, active incarnation,
+activity, request code, order, view epoch and exclusive deadline. Use a
+dedicated paused response in the private protocol. Only an answer for
+that request or termination may leave the pending state. No worker string
+or control supplies the prompt labels, button geometry or default choice.
+
+Identify the verified app and profile. Explain the purpose, scope and
+lifetime. Keep the first selection separate from confirmation. A fresh
+choice can approve approximate location alone or explicitly both
+approximate and precise when requested. Neither selecting an accuracy nor
+changing the display grants anything. The trusted broker checks scope and
+issues separate bounded foreground tickets only on confirmation. Recheck
+at service access. Round approximate replies per the M7 rule. Represent a
+stale or absent fix as unavailable. Access expires no later than the active
+session. Closing, switching or withdrawing access retires tickets. A
+live decision cannot survive a restart. Synthetic positions only.
+
+## Acceptance cases
+
+Compare the same signed bytes through direct and adapted execution.
+Demand a visible result derived by the program from its actual arrays.
+
+| Request or event | Observable result |
+| --- | --- |
+| Coarse, code 0, approve approximate | Code 0, coarse name and [0] |
+| Coarse then fine, approve approximate | [0, −1] |
+| Fine then coarse, approve approximate | [−1, 0] |
+| Both with explicit approval, code 65535 | Code 65535 and [0, 0] |
+| Refuse both | Both names and [−1, −1] |
+| Cancel a live request | Original code with zero names and zero results |
+| Mutate names after requesting or results after callback | Frozen order and unchanged trusted authority |
+| Lost caller, replay, expiry or stale approval | No new consent or sample |
+| Invalid DEX, undeclared, duplicate, null, overlong or fine-only names | Admission failure or contained error before prompting |
+
+Test service checks separately from actual location use. Include offline
+and exhausted providers, resize, keyboard traversal, fresh and stale touch,
+account changes, budget failures and process loss. Compare guest evidence
+with host replay on both architectures. Record measured limits and any
+profile exceptions in the [application ledger](../evidence/adaptive/applications.md).
