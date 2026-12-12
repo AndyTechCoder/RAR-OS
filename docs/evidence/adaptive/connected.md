@@ -83,3 +83,53 @@ Provider outages preserve the latest measurement time. Each app-facing
 broker view now consumes itself in one synchronous dispatch. The wire caps
 match the documented lab limits. Eleven common scheduler and authority
 tests passed, including failure on either participant's death.
+
+## Two virtual boards
+
+[Verified evidence](pair.json) for source and reviewed controller
+ac9976855ed8bc80baa035647b091af668b1229c. Controller file SHA-256
+d506326a31304c95e47441227f6a2b08e57f86abde926aa5fa53420e8ecc89ae.
+Use the [external bootstrap](../../../tools/rar-lab/adaptive/README.md)
+with those pins, scenario pair, arm64 and then x86_64 as the sender.
+Run the independent verifier against both run directories. All four copies
+of each ISA artifact matched. The execution environment is disposable
+Codex cloud. These results do not depend on a Mac or physical device.
+
+| Sender | Receiver | Sender ticks | Receiver ticks | Recovered | Fresh read |
+| --- | --- | ---: | ---: | ---: | --- |
+| ARM64 virtio | x86-64 NE2000 | 322 | 323 | 1 | Exact |
+| x86-64 NE2000 | ARM64 virtio | 325 | 323 | 1 | Exact |
+
+Both tests sent an 11,880-byte UTF-8 Notes document with a fresh sender
+challenge and 512 samples. Each trace contained 27 forward and 19 reverse
+frames, including DHCP, ARP, ICMP echo, DNS and TCP. The relay independently
+checked addresses, transport checksums and boundaries. It dropped a large
+data segment, duplicated a later segment and observed the same sequence,
+byte count and payload digest again. Both receivers observed four
+out-of-order segments. The sender's application receipt included the
+receiver's own challenge after authenticated acceptance, local volume
+commit, rekey and bilateral shutdown. The times include one induced
+retransmission and the mandatory two-second quiet interval. These figures
+are 10 ms guest ticks on TCG, not physical performance measurements.
+
+A third machine with no NIC in each test mounted the receiving data disk
+and checked the file. Its disk hash stayed unchanged. Python independently
+derived the expected document and all three document digests matched.
+The scanner checked for selected contiguous clear markers in individual
+frames. This cannot establish absence of all disclosures. The QMP frames
+showed distinct sender and receiver alerts. No fixture traffic or signing
+material is a production enrollment.
+
+Review before activation caught an incorrect TCP data offset in the
+controller. The new tests include a no-payload SYN and a known payload
+length and hash. The guest review led to pre-owner account-switch testing,
+erasure on exit and timeout, and an explicit uncertain outcome after a lost
+receipt. The 72-case connected host suite and 12 scheduler checks passed,
+as did 12 driver cases, six lab control tests and 55 workspace tests.
+The coordinator test checks one commit despite a lost reply. Later shell
+diagnostics print the uncertain outcome separately from definitive failure.
+
+Connected coverage is the private point-to-point profile and a controlled
+test provider. No WAN routing, public resolver access, Wi-Fi radio, physical
+sensor, manufacturer attestation, push gateway, commercial login, public
+certificate infrastructure or hardware key storage was exercised.

@@ -247,10 +247,13 @@ pub fn journey(mode:u8,token:u32) {
             break;
         }else{
             let _=publish(&[0;MAX]);
-            if message==FAIL+14 || (!client && saved) { line(b"RAR-LINK:UNCERTAIN"); }
-            let mut failure=Text::<48>::new();
-            write!(&mut failure,"RAR-LINK:FAILED={message:08x}").unwrap();
-            line(failure.as_str().as_bytes());
+            if message==FAIL+14 || (!client && saved) {
+                line(b"RAR-LINK:UNCERTAIN");
+            }else{
+                let mut failure=Text::<48>::new();
+                write!(&mut failure,"RAR-LINK:FAILED={message:08x}").unwrap();
+                line(failure.as_str().as_bytes());
+            }
             panic!();
         }
     }

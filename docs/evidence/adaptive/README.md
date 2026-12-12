@@ -149,3 +149,8 @@ This does not prove a specific cause of the earlier failure. Subsequent
 changes in the session client count acknowledged commits only and latch an
 initial provisioning failure as an offline, unsaved draft. The amended host
 suites passed 55 workspace and nine scheduler, ELF and device-policy cases.
+
+## M7 connected services
+
+[Connected protocol, provider and paired-device evidence](connected.md)
+includes recovery in both ARM64 ↔ x86-64 directions and fresh-disk checks.
