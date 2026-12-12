@@ -1,0 +1,34 @@
+"""Offline reference-data generator. Prints canonical lowercase hex only."""
+from pathlib import Path
+import json
+import sys
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0,str(ROOT))
+import publisher
+import packages
+
+
+def generate():
+    key = publisher.Fixture()
+    yield from publisher.vectors(key)
+    yield from packages.vectors(key)
+
+
+def main():
+    assert sys.argv[1:] in ([],["--emit"])
+    known = {}
+    for name,data in generate():
+        assert name not in known and 0 < len(data) <= 262144
+        known[name] = data.hex()
+    if sys.argv[1:]:
+        print(json.dumps(known,sort_keys=True))
+    else:
+        for name,data in known.items():
+            assert (ROOT/(name+".hex")).read_bytes() == data.encode("ascii")+b"\n", name
+        assert set(p.stem for p in ROOT.glob("*.hex")) == set(known)
+        print(len(known),"public vectors regenerated and compared")
+
+
+if __name__=="__main__":
+    main()
