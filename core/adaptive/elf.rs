@@ -79,6 +79,9 @@ pub fn parse(bytes: &[u8], machine: u16) -> Result<Image, Error> {
             file.checked_add(size).is_none_or(|end|end>bytes.len() as u64) {
             return Err(Error::Bounds);
         }
+        if flags==5 && (size==0 || mem.div_ceil(PAGE)!=size.div_ceil(PAGE)) {
+            return Err(Error::Permission);
+        }
         let end = base + mem.div_ceil(PAGE) * PAGE;
         if image.segments().iter().any(|s| base < s.end && s.start < end) {
             return Err(Error::Overlap);
@@ -121,6 +124,16 @@ pub(crate) mod tests {
         b[24]=64;
         assert_eq!(parse(&b,183),Err(Error::Entry));
         b[68]=7;
+        assert_eq!(parse(&b,183),Err(Error::Permission));
+    }
+    #[test]
+    fn no_entirely_unbacked_executable_page() {
+        let mut b=file();
+        b[104..112].copy_from_slice(&PAGE.to_le_bytes());
+        assert!(parse(&b,183).is_ok());
+        b[104..112].copy_from_slice(&(PAGE+1).to_le_bytes());
+        assert_eq!(parse(&b,183),Err(Error::Permission));
+        b[96]=0;
         assert_eq!(parse(&b,183),Err(Error::Permission));
     }
     #[test]

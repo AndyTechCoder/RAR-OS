@@ -250,8 +250,9 @@ impl<'a> Process<'a> {
             self.tty.ready(reason)
         }
     }
+    // End all execution and discard mutable machine state before publishing
+    // the last batch. Keep the lease only for presentation until Drop/abort.
     fn close_all(&mut self) {
-        self.access.close();
         self.closed = true;
         self.memory.clear();
         if let Some(child) = self.copy.as_mut() {
@@ -265,6 +266,7 @@ impl<'a> Process<'a> {
         self.tty.end_input();
     }
     pub fn abort(&mut self) {
+        self.access.close();
         self.close_all();
         self.tty = Terminal::EMPTY;
     }
@@ -448,6 +450,7 @@ impl<'a> Process<'a> {
             return Ok(status);
         }
         self.access.check(Rights::VIEW)?;
+        self.access.batch();
         let mut steps = 0;
         while steps < operations {
             let mut runnable = None;

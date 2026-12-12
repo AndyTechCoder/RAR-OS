@@ -82,3 +82,9 @@ exchange from slot 4 at the end of a session. Only a user read translation
 fault on that exact address reports the expected isolation event. Other
 faults retain their original error behavior. Require release of mailboxes,
 wiped shared data, a responsive native shell and no repeatable activation.
+
+Reject an executable mapping that would include an entirely unbacked
+page. Only the last, partly file-backed page may include padding.
+Preflight saved PC, stack and platform-specific frame conditions before
+applying any system call. A rejected frame cannot cause I/O. Timer
+acknowledgement and fault reporting still run before retirement.

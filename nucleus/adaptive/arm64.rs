@@ -81,6 +81,7 @@ extern "C" fn dispatch(irq:u64,address:u64)->u64 {
     if address!=saved(id) {fatal("TRAP-STACK");}
     let frame=unsafe{&mut *(address as *mut Frame)};
     if frame.psr & 31 !=0 {fatal("TRAP-ORIGIN");}
+    let valid=r.images.arm_frame(id,frame.pc,frame.sp);
     let mut reschedule=true;
     if irq==1 {
         virt::acknowledge();
@@ -89,9 +90,11 @@ extern "C" fn dispatch(irq:u64,address:u64)->u64 {
         let esr:u64;
         unsafe{asm!("mrs {},esr_el1",out(reg)esr,options(nostack));}
         if esr>>26==0x15 && esr&0xffff==0 {
-            let op=frame.x[8];
-            reschedule=matches!(op,YIELD|EXIT|PARK);
-            frame.x[0]=r.cpu.call(op,frame.x[0],frame.x[1],&mut r.io);
+            if valid {
+                let op=frame.x[8];
+                reschedule=matches!(op,YIELD|EXIT|PARK);
+                frame.x[0]=r.cpu.call(op,frame.x[0],frame.x[1],&mut r.io);
+            }
         } else {
             let far:u64;
             unsafe{asm!("mrs {},far_el1",out(reg)far,options(nostack));}
@@ -104,12 +107,7 @@ extern "C" fn dispatch(irq:u64,address:u64)->u64 {
             r.cpu.retire();
         }
     }
-    if frame.pc%4!=0 || !r.images.executable(id,frame.pc) ||
-       !r.images.executable(id,frame.pc.saturating_add(3)) || !(STACK..=TOP).contains(&frame.sp) ||
-       frame.sp%16!=0 {
-        r.cpu.retire();
-        reschedule=true;
-    }
+    if !valid {r.cpu.retire();}
     frame.psr &= 0xf0000000;
     #[cfg(rar_compat)]
     if matches!(id,0|shared::APP_SLOT)&&!r.cpu.alive(id){

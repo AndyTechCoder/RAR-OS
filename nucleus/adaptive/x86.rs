@@ -209,9 +209,11 @@ pub extern "sysv64" fn trap(frame:*mut arch::Trap,saved:u64)->u64 {
     if saved!=top-SAVE || frame as u64!=saved+512 {fatal("RAR-PANIC:TRAP-STACK");}
     let f=unsafe{&mut *frame};
     if f.cs!=0x1b || f.ss!=0x23 {fatal("RAR-PANIC:TRAP-ORIGIN");}
+    let valid=r.images.x86_frame(id,f.rip,f.rsp,[f.ds,f.es,f.fs,f.gs]);
     let mut reschedule=true;
     match f.vector {
         32 => { unsafe{out(0x20,0x20);} r.cpu.interrupt(); }
+        128 if !valid => (),
         128 => {
             reschedule=matches!(f.rax,YIELD|EXIT|PARK);
             f.rax=r.cpu.call(f.rax,f.rdi,f.rsi,&mut r.io);
@@ -229,11 +231,7 @@ pub extern "sysv64" fn trap(frame:*mut arch::Trap,saved:u64)->u64 {
         }
         _ => fatal("RAR-PANIC:VECTOR"),
     }
-    if !r.images.executable(id,f.rip) || !(STACK..=TOP).contains(&f.rsp) ||
-        [f.ds,f.es,f.fs,f.gs].iter().any(|s| !matches!(s,0|0x1b|0x23)) {
-        r.cpu.retire();
-        reschedule=true;
-    }
+    if !valid {r.cpu.retire();}
     f.flags=(f.flags&0xcd5)|0x202;
     #[cfg(rar_compat)]
     if matches!(id,0|shared::APP_SLOT)&&!r.cpu.alive(id){

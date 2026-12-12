@@ -164,9 +164,10 @@ mod tests {
         assert!(gate.can_display(receipt.invocation, Route::Direct).is_err());
         gate.can_display(receipt.invocation, choice.route).unwrap();
         gate.time(500).unwrap();
+        assert_eq!(gate.invocation(), None);
         assert_eq!(
             gate.can_display(receipt.invocation, choice.route),
-            Err(Error::Revoked)
+            Err(Error::Stale)
         );
         assert_eq!(
             gate.check(receipt.invocation, Rights::VIEW),
@@ -397,6 +398,7 @@ mod tests {
         let mut v = volume::Volume::provision_lab(&mut disk, key).unwrap();
         let mut scratch = vec![0; 131072];
         let choice = sample();
+        let old;
         {
             let tree = Tree::fresh(&mut scratch).unwrap();
             let private = appdata::Private::open(tree, |tree| {
@@ -407,6 +409,7 @@ mod tests {
             .unwrap();
             let mut gate = Catalog::new(private, broker(), 10);
             let mut a = open(&mut gate, choice).unwrap();
+            old = a.invocation;
             for (i, bytes) in [b"private beta".as_slice(), b"verified private data"]
                 .into_iter()
                 .enumerate()
@@ -443,6 +446,193 @@ mod tests {
         let b = gate.open(&choice.release, choice.route).unwrap();
         assert_eq!(b.files.open(0).unwrap().data(), b"verified private data");
         assert_eq!(b.revision, 3);
+        assert!(b.invocation > old);
+        assert_eq!(gate.commit(old, b.revision, &b.files), Err(Error::Stale));
+        assert_eq!(gate.can_display(old, choice.route), Err(Error::Stale));
+        let mut view = super::contract::view::Surface::EMPTY;
+        view.invocation = b.invocation;
+        view.epoch = 1;
+        view.phase = super::contract::view::Phase::Foreground;
+        let mut delayed = view.event(Input::Next);
+        delayed.invocation = old;
+        assert_eq!(view.accepts(&delayed), Err(Error::Stale));
+        gate.close(old);
+        assert_eq!(gate.invocation(), Some(b.invocation));
         assert_eq!(gate.check(b.invocation, Rights::NOTIFY), Err(Error::Denied));
+    }
+
+    #[test]
+    fn idle_expiry_releases_both_approvals_and_running_slots() {
+        let mut gate = Catalog::new(Memory::default(), broker(), 10);
+        let choice = sample();
+        let permit = |until| Consent::Launch {
+            rights: choice.release.request,
+            until,
+            uses: 2,
+        };
+        gate.approve(choice, permit(12)).unwrap();
+        gate.time(12).unwrap();
+        gate.approve(choice, permit(15)).unwrap();
+        let first = gate.open(&choice.release, choice.route).unwrap();
+        gate.time(15).unwrap();
+        gate.approve(choice, permit(25)).unwrap();
+        let second = gate.open(&choice.release, choice.route).unwrap();
+        assert_ne!(first.invocation, second.invocation);
+        let mut next = choice;
+        next.release.version += 1;
+        gate.approve(
+            next,
+            Consent::Update {
+                current: second.invocation,
+                retain: choice.release.request,
+            },
+        )
+        .unwrap();
+        gate.time(25).unwrap();
+        open(&mut gate, choice).unwrap();
+    }
+
+    #[test]
+    fn expiry_during_a_durable_write_suppresses_the_receipt_without_replay() {
+        use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+        static CLOCK: AtomicU64 = AtomicU64::new(10);
+        struct Slow(Memory);
+        impl Store for Slow {
+            fn record(&self, key: &Digest) -> Result<Option<&[u8]>> {
+                self.0.record(key)
+            }
+            fn publish(&mut self, key: &Digest, old: Option<Digest>, bytes: &[u8]) -> Result<()> {
+                self.0.publish(key, old, bytes)?;
+                if old.is_some() {
+                    CLOCK.store(510, Relaxed);
+                }
+                Ok(())
+            }
+        }
+        let mut gate =
+            Catalog::new(Slow(Memory::default()), broker(), 10).with_clock(|| CLOCK.load(Relaxed));
+        let choice = sample();
+        let mut lease = open(&mut gate, choice).unwrap();
+        lease.files.replace("ok", b"confirmed").unwrap();
+        assert_eq!(
+            gate.commit(lease.invocation, lease.revision, &lease.files),
+            Err(Error::Revoked)
+        );
+        assert_eq!(gate.invocation(), None);
+        assert_eq!(
+            gate.commit(lease.invocation, lease.revision, &lease.files),
+            Err(Error::Stale)
+        );
+        gate.approve(
+            choice,
+            Consent::Launch {
+                rights: choice.release.request,
+                until: 600,
+                uses: 1,
+            },
+        )
+        .unwrap();
+        let next = gate.open(&choice.release, choice.route).unwrap();
+        assert_eq!(next.revision, 2);
+        assert_eq!(next.files.open(0).unwrap().data(), b"confirmed");
+    }
+
+    #[test]
+    fn the_trusted_shell_controls_mobile_and_display_across_lifecycle_changes() {
+        let src = bytes(include_str!("afterpause.hex"));
+        let (mut dex, mut scratch, mut plan) = ([0; 8192], [0; 8192], Plan::EMPTY);
+        let app = Program::admit(&src, &pin(), Cpu::X64, &mut dex, &mut scratch).unwrap();
+        for pref in [Preference::Automatic, Preference::Direct] {
+            let portal = Rc::new(RefCell::new(Catalog::new(Memory::default(), broker(), 10)));
+            let mut link = Connection(portal.clone());
+            let mut space = vec![0; 80000];
+            let choice = selection(&app, pref);
+            portal
+                .borrow_mut()
+                .approve(
+                    choice,
+                    Consent::Launch {
+                        rights: choice.release.request,
+                        until: 500,
+                        uses: 2,
+                    },
+                )
+                .unwrap();
+            let mut a = app
+                .start(pref, &mut link, &mut space, &mut plan, Limits::MAX)
+                .unwrap();
+            let id = a.invocation();
+            portal.borrow_mut().focus(id, false).unwrap();
+            a.pause().unwrap();
+            a.stop().unwrap();
+            let hidden = || {
+                let mut gate = portal.borrow_mut();
+                assert_eq!(gate.can_display(id, choice.route), Err(Error::Revoked));
+                assert_eq!(gate.check(id, Rights::VIEW), Ok(()));
+                assert!(matches!(gate.position(id, false), Err(Error::Denied)));
+                assert_eq!(gate.notify(id, 1, "Hidden", "test"), Err(Error::Denied));
+            };
+            hidden();
+            // A resume in the worker cannot restore trusted focus.
+            a.resume().unwrap();
+            hidden();
+            portal.borrow_mut().focus(id, true).unwrap();
+            portal.borrow_mut().can_display(id, choice.route).unwrap();
+            assert!(portal.borrow_mut().position(id, false).is_ok());
+            assert!(matches!(
+                portal.borrow_mut().position(id, false),
+                Err(Error::Denied)
+            ));
+            portal.borrow_mut().focus(id, false).unwrap();
+            a.finish().unwrap();
+            assert_eq!(portal.borrow().invocation(), None);
+        }
+    }
+
+    #[test]
+    fn short_process_publishes_its_final_batch_only_with_a_valid_lease() {
+        use super::contract::{linux, signature::Publisher};
+        let leaf = bytes(include_str!("leaf.hex"));
+        let publisher = Publisher::open(&leaf, &pin()).unwrap();
+        let binary = bytes(include_str!("familyx.hex"));
+        let signature = bytes(include_str!("familyx_sig.hex"));
+        let app = linux::Program::admit(&binary, &signature, &publisher).unwrap();
+        for locked in [false, true] {
+            let portal = Rc::new(RefCell::new(Catalog::new(Memory::default(), broker(), 10)));
+            let mut link = Connection(portal.clone());
+            let mut space = vec![0; 163840];
+            let mut copy = vec![0; 163840];
+            let choice = Choice {
+                release: app.release(),
+                route: Route::Adapted,
+            };
+            portal
+                .borrow_mut()
+                .approve(choice, allow(&choice.release))
+                .unwrap();
+            let mut process = app
+                .start(
+                    Preference::Automatic,
+                    &mut link,
+                    &mut space,
+                    Some(&mut copy),
+                    linux::Limits::MAX,
+                )
+                .unwrap();
+            assert_eq!(process.pump(131072), Ok(linux::Status::Exited(0)));
+            assert_eq!(process.input(b"late"), Err(Error::Closed));
+            if locked {
+                portal.borrow_mut().lock();
+            }
+            let auth = portal
+                .borrow_mut()
+                .can_display(process.invocation(), process.route());
+            assert_eq!(auth.is_ok(), !locked);
+            if auth.is_ok() {
+                assert_eq!(process.terminal().stdout(), b"ABC");
+            }
+            drop(process);
+            assert_eq!(portal.borrow().invocation(), None);
+        }
     }
 }

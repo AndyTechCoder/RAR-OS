@@ -47,6 +47,9 @@ pub struct Costs {
     pub instructions: u64,
     pub native_instructions: u64,
     pub services: u64,
+    pub native_calls: u32,
+    pub native_bytes: usize,
+    pub writes: u32,
     pub events: u32,
     pub live_objects: usize,
     pub peak_objects: usize,
@@ -73,6 +76,11 @@ pub struct Activity<'a> {
     pub(super) channels: [(Text<64>, i32); CHANNELS],
     pub(super) fuel: u64,
     pub(super) services: u64,
+    pub(super) event_services: u32,
+    native_calls: u32,
+    event_calls: u32,
+    native_bytes: usize,
+    event_bytes: usize,
     pub(super) native_cost: u64,
     pub(super) frames: usize,
     pub(super) limit: Limits,
@@ -127,6 +135,11 @@ impl<'a> Activity<'a> {
             left: limit.instructions,
             fuel: limit.per_event,
             services: 0,
+            event_services: 0,
+            native_calls: 0,
+            event_calls: 0,
+            native_bytes: 0,
+            event_bytes: 0,
             frames: 0,
             native_cost: 0,
             phase: Phase::Starting,
@@ -166,6 +179,9 @@ impl<'a> Activity<'a> {
             instructions: self.limit.instructions - self.left,
             native_instructions: self.native_cost,
             services: self.services,
+            native_calls: self.native_calls,
+            native_bytes: self.native_bytes,
+            writes: self.access.writes(),
             events: self.used,
             live_objects: self.heap.count(),
             peak_objects: self.heap.high(),
@@ -186,7 +202,27 @@ impl<'a> Activity<'a> {
         let charged = n.min(self.left).min(self.fuel);
         self.left -= charged;
         self.fuel -= charged;
-        if charged == n { Ok(()) } else { Err(Error::Budget) }
+        if charged == n {
+            Ok(())
+        } else {
+            Err(Error::Budget)
+        }
+    }
+    /// Charge reset, segment copies and destruction even if the call traps.
+    pub(super) fn reserve_native(&mut self, mapped: usize) -> Result<()> {
+        let traffic = mapped.checked_mul(3).ok_or(Error::Budget)?;
+        if self.event_calls >= 8
+            || self.native_calls >= 512
+            || traffic > (4 << 20) - self.event_bytes
+            || traffic > (128 << 20) - self.native_bytes
+        {
+            return Err(Error::Budget);
+        }
+        self.event_calls += 1;
+        self.native_calls += 1;
+        self.event_bytes += traffic;
+        self.native_bytes += traffic;
+        Ok(())
     }
     fn lifecycle(&mut self, life: Life) -> Result<()> {
         self.history = self.history.rotate_left(4) ^ u64::from(life as u8 + 1);
@@ -205,6 +241,7 @@ impl<'a> Activity<'a> {
         self.collect()
     }
     fn enter(&mut self) -> Result<()> {
+        self.access.mobile_visible(true);
         if self.phase == Phase::Stopped {
             self.lifecycle(Life::Restart)?;
         }
@@ -219,6 +256,7 @@ impl<'a> Activity<'a> {
         Ok(())
     }
     fn leave(&mut self, stop: bool) -> Result<()> {
+        self.access.mobile_visible(false);
         if self.phase == Phase::Foreground {
             self.lifecycle(Life::Pause)?;
             self.phase = Phase::Paused;
@@ -281,6 +319,10 @@ impl<'a> Activity<'a> {
             }
             self.used += 1;
             self.fuel = self.limit.per_event;
+            self.event_calls = 0;
+            self.event_bytes = 0;
+            self.event_services = 0;
+            self.access.batch();
             let focus = change(self)?;
             self.publish(focus)
         };

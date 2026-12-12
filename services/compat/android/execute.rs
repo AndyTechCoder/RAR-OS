@@ -72,6 +72,7 @@ impl Activity<'_> {
         let mut remaining = self.left.min(self.fuel);
         let before = remaining;
         let needed = image.mapped_bytes() + cpu::memory::STACK_BYTES;
+        self.reserve_native(needed)?;
         let result = cpu::numeric_leaf(
             image,
             name.as_str(),
@@ -94,6 +95,10 @@ impl Activity<'_> {
             Target::Method(mid) => self.invoke(mid, params, depth + 1),
             Target::Native(mid) => self.native_leaf(mid, params),
             Target::Service(cmd) => {
+                if self.event_services >= 256 || self.services >= 65536 {
+                    return Err(Error::Budget);
+                }
+                self.event_services += 1;
                 self.services += 1;
                 self.service(cmd, params)
             }

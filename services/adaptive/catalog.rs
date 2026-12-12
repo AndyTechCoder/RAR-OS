@@ -217,11 +217,27 @@ const MOBILE: [(Rights, Scope); 3] = [
     (Rights::NOTIFY, Scope::Notify),
 ];
 
+// There is one trusted workspace image per boot. Its writable data lives
+// across account locks, volume remounts and replacement Catalog values.
+// Only the number is shared. No application data uses this atomic as a lock.
+static NEXT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
+fn reserve() -> Result<u64> {
+    use core::sync::atomic::Ordering::Relaxed;
+    let mut n = NEXT.load(Relaxed);
+    loop {
+        let next = n.checked_add(1).ok_or(Error::Budget)?;
+        match NEXT.compare_exchange_weak(n, next, Relaxed, Relaxed) {
+            Ok(_) => return Ok(n),
+            Err(actual) => n = actual,
+        }
+    }
+}
+
 pub struct Catalog<S> {
     store: S,
     broker: Broker,
     now: u64,
-    serial: u64,
+    clock: Option<fn() -> u64>,
     live: Option<Active>,
     pending: Option<Pending>,
     frozen: bool,
@@ -233,11 +249,16 @@ impl<S: Store> Catalog<S> {
             store,
             broker,
             now,
-            serial: 0,
+            clock: None,
             live: None,
             pending: None,
             frozen: false,
         }
+    }
+    /// Board composition samples trusted ticks again after any durable write.
+    pub fn with_clock(mut self, clock: fn() -> u64) -> Self {
+        self.clock = Some(clock);
+        self
     }
     pub fn frozen(&self) -> bool {
         self.frozen
@@ -257,8 +278,20 @@ impl<S: Store> Catalog<S> {
             self.freeze();
             return Err(Error::Revoked);
         }
+        if self.frozen {
+            return Err(Error::Uncertain);
+        }
         self.now = now;
-        self.ready()
+        if let Some(live) = self.live.filter(|app| now >= app.until) {
+            self.close(live.id);
+        }
+        if self.pending.is_some_and(|p| match p.consent {
+            Consent::Launch { until, .. } => now >= until,
+            Consent::Update { current, .. } => self.invocation() != Some(current),
+        }) {
+            self.cancel();
+        }
+        Ok(())
     }
     pub fn lock(&mut self) {
         self.pending = None;
@@ -269,12 +302,8 @@ impl<S: Store> Catalog<S> {
         self.lock();
         self.frozen = true;
     }
-    fn ready(&self) -> Result<()> {
-        if self.frozen {
-            Err(Error::Uncertain)
-        } else {
-            Ok(())
-        }
+    fn ready(&mut self) -> Result<()> {
+        self.time(self.clock.map_or(self.now, |clock| clock()))
     }
     pub fn account(&mut self, slot: usize) -> Result<()> {
         self.ready()?;
@@ -289,11 +318,22 @@ impl<S: Store> Catalog<S> {
     }
     fn current(&mut self, id: u64) -> Result<Active> {
         self.ready()?;
-        let app = self.live.filter(|a| a.id == id).ok_or(Error::Stale)?;
-        if self.now >= app.until {
-            self.close(id);
-            return Err(Error::Revoked);
+        self.live.filter(|a| a.id == id).ok_or(Error::Stale)
+    }
+    // A background lease permits private cleanup and lifecycle delivery.
+    // Display, activation, mobile and notice delivery require separate focus.
+    pub fn focus(&mut self, id: u64, visible: bool) -> Result<()> {
+        let app = self.current(id)?;
+        self.broker
+            .focus(self.now, visible.then_some(app.actor))
+            .map_err(mobile_error)?;
+        if !visible {
+            self.cancel();
         }
+        Ok(())
+    }
+    fn visible(&mut self, id: u64) -> Result<Active> {
+        let app = self.current(id)?;
         self.broker
             .require_foreground(self.now, app.actor)
             .map_err(mobile_error)?;
@@ -324,7 +364,7 @@ impl<S: Store> Catalog<S> {
                 rights
             }
             Consent::Update { current, retain } => {
-                let old = self.current(current)?;
+                let old = self.visible(current)?;
                 if old.key != key || old.package != package {
                     return Err(Error::Signature);
                 }
@@ -374,7 +414,7 @@ impl<S: Store> Catalog<S> {
         Ok(())
     }
     pub fn notice(&mut self, id: u64) -> Result<Option<Delivered>> {
-        let live = self.current(id)?;
+        let live = self.visible(id)?;
         let next = self.broker.deliver(self.now).map_err(mobile_error)?;
         if next.as_ref().is_some_and(|n| n.actor != live.actor) {
             return Err(Error::Stale);
@@ -400,7 +440,7 @@ impl<S: Store> Catalog<S> {
         {
             return Err(Error::Stale);
         }
-        let counter = self.serial.checked_add(1).ok_or(Error::Budget)?;
+        let counter = reserve()?;
         let previous = self.store.record(&key)?;
         let hash = previous.map(|r| digest(&[r]));
         let (version, revision, mut files) = if let Some(raw) = previous {
@@ -420,7 +460,7 @@ impl<S: Store> Catalog<S> {
                 (None, rights, until)
             }
             Consent::Update { current, retain } => {
-                let old = self.current(current)?;
+                let old = self.visible(current)?;
                 if old.key != key
                     || old.package != package
                     || !old.ceiling.allows(retain)
@@ -442,7 +482,14 @@ impl<S: Store> Catalog<S> {
             if published == Err(Error::Uncertain) {
                 self.freeze();
             }
-            (next, published?)
+            let receipt = published?;
+            // The persisted version is authoritative even if a slow commit
+            // outlasted consent. Never install or restore the older actor.
+            self.ready()?;
+            if self.now >= until {
+                return Err(Error::Revoked);
+            }
+            (next, receipt)
         };
         let mut install = || -> Result<(Actor, [Option<Ticket>; 5])> {
             if let Some(old) = prior {
@@ -490,7 +537,6 @@ impl<S: Store> Catalog<S> {
                 ceiling = ceiling.without(right);
             }
         }
-        self.serial = counter;
         self.live = Some(Active {
             id: counter,
             actor,
@@ -514,7 +560,7 @@ impl<S: Store> Catalog<S> {
         })
     }
     pub fn can_display(&mut self, id: u64, route: Route) -> Result<()> {
-        let app = self.current(id)?;
+        let app = self.visible(id)?;
         if app.selection.route != route {
             return Err(Error::Policy);
         }
@@ -541,7 +587,10 @@ impl<S: Store> Bridge for Catalog<S> {
                 let ticket = app.tickets[scope.index()].ok_or(Error::Denied)?;
                 self.broker
                     .available(self.now, app.actor, scope, ticket)
-                    .map_err(mobile_error)?;
+                    .map_err(|failure| match failure {
+                        mobile::Error::Background => Error::Denied,
+                        other => mobile_error(other),
+                    })?;
             }
         }
         Ok(())
@@ -566,7 +615,13 @@ impl<S: Store> Bridge for Catalog<S> {
             self.freeze();
         }
         let record = saved?;
-        let live = self.live.as_mut().ok_or(Error::Uncertain)?;
+        self.ready()?;
+        // Expiry during the write suppresses the receipt. No retry is safe.
+        let live = self
+            .live
+            .as_mut()
+            .filter(|a| a.id == id)
+            .ok_or(Error::Revoked)?;
         live.revision = next;
         live.record = record;
         Ok(next)

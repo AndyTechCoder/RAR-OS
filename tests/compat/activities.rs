@@ -457,3 +457,65 @@ fn very_small_budgets_and_ambiguous_writes_stay_on_the_selected_route() {
         assert_eq!(host.closed, [1, 2]);
     }
 }
+
+#[test]
+fn calls_and_storage_are_bounded_before_work_on_both_routes() {
+    let rights = Cell::new(Rights::ALL);
+    let mut plan = Plan::EMPTY;
+    for (source, calls, writes) in [
+        (include_str!("jniloop.hex"), 8, 0),
+        (include_str!("commitloop.hex"), 1, 2),
+    ] {
+        let raw = bytes(source);
+        for cpu in CPUS {
+            let mut dex = [0; 8192];
+            let mut scratch = [0; 8192];
+            let app = Program::admit(&raw, &pin(), cpu, &mut dex, &mut scratch).unwrap();
+            for pref in [Preference::Automatic, Preference::Direct] {
+                let mut host = Host::new(&rights);
+                let mut space = vec![0; 80000];
+                let mut a = app
+                    .start(pref, &mut host, &mut space, &mut plan, Limits::MAX)
+                    .unwrap();
+                assert_eq!(click(&mut a), Err(Error::Budget));
+                let costs = a.costs();
+                assert_eq!(costs.native_calls, calls);
+                assert_eq!(costs.writes, writes);
+                assert!(costs.native_bytes <= 4 << 20);
+                assert!(costs.instructions < 1024);
+                assert_eq!(a.phase(), Phase::Destroyed);
+                drop(a);
+                assert_eq!(host.writes.len(), writes as usize);
+                assert_eq!(host.closed.len(), 1);
+                assert!(host.notices.is_empty());
+                assert!(space.iter().all(|&v| v == 0));
+            }
+        }
+    }
+}
+
+#[test]
+fn activity_initiated_finish_restricts_mobile_while_destroying() {
+    let rights = Cell::new(Rights::ALL);
+    let raw = bytes(include_str!("afterpause.hex"));
+    let mut plan = Plan::EMPTY;
+    for cpu in CPUS {
+        let mut dex = [0; 8192];
+        let mut scratch = [0; 8192];
+        let app = Program::admit(&raw, &pin(), cpu, &mut dex, &mut scratch).unwrap();
+        for pref in [Preference::Automatic, Preference::Direct] {
+            let mut host = Host::new(&rights);
+            let mut space = vec![0; 80000];
+            let mut a = app
+                .start(pref, &mut host, &mut space, &mut plan, Limits::MAX)
+                .unwrap();
+            a.pause().unwrap();
+            a.stop().unwrap();
+            a.resume().unwrap();
+            a.deliver(a.view().event(Input::Back)).unwrap();
+            assert_eq!(a.phase(), Phase::Destroyed);
+            drop(a);
+            assert_eq!(host.locations, 1);
+        }
+    }
+}

@@ -176,3 +176,31 @@ An unexpected failure after the commit locks the broker. A new user grant
 requires a distinct approved launch. Restarting a process or a machine
 never revives a mobile ticket. Removing the runtime leaves the private
 store inert and the standard native profile independent.
+
+## Time, focus and work limits
+
+Reserve each invocation number from the trusted workspace's boot-lifetime
+counter. A slot cannot restart, so remounting storage or replacing the
+catalog cannot reset this counter. Exhaustion refuses installation.
+Tick expiry discards idle grants and pending approvals. Read trusted ticks
+at dispatch and again after storage returns. If an acknowledged disk write
+outlasts consent, keep the durable state and suppress the application
+receipt. Do not retry it.
+
+The trusted shell removes focus before pause, stop or shutdown. A
+background lease can deliver lifecycle calls and perform authorized private
+cleanup. The display, mobile capabilities and notification delivery remain
+inaccessible until the shell itself restores focus. A worker lifecycle
+transition can further restrict its own callbacks. A program that exits
+within one pump releases its descriptors, registers and software memory
+immediately. Hold the presentation lease until the final private snapshot
+is accepted or discarded. Lock, expiry and actor change invalidate it.
+
+Charge work on both routes before performing an effect. Limit initial
+startup and each subsequent Android event to 256 framework dispatches,
+eight native calls and 4 MiB of native memory traffic. The invocation
+ceilings are 65536 dispatches, 512 calls and 128 MiB. Reserve three times
+the image and stack span for initialization, copies and disposal. Up to
+two durable writes per callback or Linux pump and 512 per invocation.
+An exhausted budget disposes the session and never repeats an effect.
+The signed jniloop, commitloop and afterpause samples exercise this policy.

@@ -106,13 +106,27 @@ def activity(package, progress, step,case=""):
     create+=call(ACT,"setContentView",[VIEW],[7,0])+[0x0e]
     d.define(d.method(cls,"onCreate","V",[BUNDLE]),4,9,create)
     for name in ("onStart","onResume","onPause","onStop","onDestroy"):
-        d.define(d.method(cls,name),4,1,call(ACT,name,[],[0],mode="super")+[0x0e])
+        if case=="afterpause" and name in ("onStop","onDestroy"):
+            event=call(ACT,name,[],[3],mode="super")
+            event+=d.text(0,"android.permission.ACCESS_COARSE_LOCATION")
+            event+=call(ACT,"checkSelfPermission",[STRING],[3,0],"I",0)
+            event+=[0x0039,("jump","done")]
+            event+=d.text(0,"location")+call(ACT,"getSystemService",[STRING],[3,0],OBJECT,0)
+            event+=[0x001f,("type",LOCATOR)]+d.text(1,"network")
+            event+=call(LOCATOR,"getLastKnownLocation",[STRING],[0,1],LOCATION,0)
+            d.define(d.method(cls,name),4,4,event+[("label","done"),0x0e])
+        else:
+            d.define(d.method(cls,name),4,1,call(ACT,name,[],[0],mode="super")+[0x0e])
 
     click=field("iget",0,7,value)
     if progress:
         click+=[0x00d8,0x0500]
     else:
+        if case=="jniloop":
+            click+=[("label","again")]
         click+=constant(1,step)+invoke("static",native,0,1)+result(0)
+        if case=="jniloop":
+            click+=[0x0139,("jump","again")]
     if case=="divide":
         click+=[0x00db,0]
     if case=="exhaust":
@@ -123,9 +137,13 @@ def activity(package, progress, step,case=""):
     click+=call(INTEGER,"toString",["I"],[0],STRING,2,"static")+call(TEXT,"setText",[CHARS],[1,2])
     if progress:
         click+=field("iget-object",1,7,bar)+call(METER,"setProgress",["I"],[1,0])
+    if case=="commitloop":
+        click+=[("label","commitAgain")]
     click+=preferences(1)+call(PREF,"edit",[],[1],EDITOR,1,"interface")
     click+=d.text(2,"total")+call(EDITOR,"putInt",[STRING,"I"],[1,2,0],EDITOR,1,"interface")
     click+=call(EDITOR,"commit",[],[1],"Z",1,"interface")
+    if case=="commitloop":
+        click+=[0x0139,("jump","commitAgain")]
     click+=[0x0138,("jump","finishClick")]
     if not progress:
         click+=d.text(1,"android.permission.POST_NOTIFICATIONS")
@@ -167,6 +185,8 @@ def vectors(key):
     yield "trail3",application(key,version=3,delta=2)
     yield "pages",application(key,progress=True)
     yield "pocket",pocket(key)
+    for case in ("jniloop","commitloop","afterpause"):
+        yield case,application(key,case=case)
     for case in ("badface","badkind","badsig","narrow","nosuper","divide","exhaust","nosymbol","badload"):
         yield case,application(key,progress=case not in ("nosymbol","badload"),case=case)
 

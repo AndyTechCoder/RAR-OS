@@ -33,6 +33,9 @@ pub struct Session<'a> {
     route: Route,
     open: bool,
     dirty: bool,
+    mobile_visible: bool,
+    writes: u32,
+    batch_writes: u32,
 }
 impl Drop for Session<'_> {
     fn drop(&mut self) {
@@ -56,6 +59,9 @@ impl<'a> Session<'a> {
             route,
             open: true,
             dirty: false,
+            mobile_visible: true,
+            writes: 0,
+            batch_writes: 0,
         };
         let active = value.lease.ceiling;
         if value.lease.invocation == 0
@@ -86,6 +92,16 @@ impl<'a> Session<'a> {
             self.lease.ceiling = Rights::NONE;
         }
     }
+    pub(crate) fn batch(&mut self) {
+        self.batch_writes = 0;
+    }
+    pub(crate) fn writes(&self) -> u32 {
+        self.writes
+    }
+    // A worker may further restrict authority. Only trusted focus can grant it.
+    pub(crate) fn mobile_visible(&mut self, visible: bool) {
+        self.mobile_visible = visible;
+    }
     pub fn active(&self) -> bool {
         self.open
     }
@@ -93,7 +109,13 @@ impl<'a> Session<'a> {
         if !self.open {
             return Err(Error::Closed);
         }
-        if !self.lease.ceiling.allows(requested) {
+        let mobile = Rights::NOTIFY
+            .with(Rights::COARSE)
+            .with(Rights::PRECISE)
+            .with(Rights::IDENTITY);
+        if !self.lease.ceiling.allows(requested)
+            || !self.mobile_visible && requested.intersect(mobile) != Rights::NONE
+        {
             return Err(Error::Denied);
         }
         let result = self.bridge.check(self.lease.invocation, requested);
@@ -123,6 +145,12 @@ impl<'a> Session<'a> {
         if !self.dirty {
             return Ok(());
         }
+        if self.batch_writes >= 2 || self.writes >= 512 {
+            self.close();
+            return Err(Error::Budget);
+        }
+        self.batch_writes += 1;
+        self.writes += 1;
         self.check(Rights::DOCUMENT)?;
         let before = self.lease.revision;
         let next = before.checked_add(1).ok_or(Error::Budget)?;

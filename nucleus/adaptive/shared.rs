@@ -36,6 +36,16 @@ impl<'a> Images<'a>{
         Ok(Self{bytes,plans})
     }
     pub fn task(&self,id:usize)->(&'a[u8],&elf::Image){(self.bytes[id],&self.plans[id])}
+    #[cfg(any(target_arch="aarch64",test))]
+    pub fn arm_frame(&self,id:usize,pc:u64,sp:u64)->bool{
+        pc%4==0 && self.executable(id,pc) && self.executable(id,pc.saturating_add(3))
+            && (STACK..=TOP).contains(&sp) && sp%16==0
+    }
+    #[cfg(any(target_arch="x86_64",test))]
+    pub fn x86_frame(&self,id:usize,pc:u64,sp:u64,selectors:[u64;4])->bool{
+        self.executable(id,pc) && (STACK..=TOP).contains(&sp)
+            && selectors.iter().all(|s|matches!(s,0|0x1b|0x23))
+    }
     pub fn executable(&self,id:usize,address:u64)->bool{
         self.plans.get(id).is_some_and(|image|image.executable(address))
     }
@@ -209,6 +219,14 @@ mod tests {
             assert_eq!(source,if id==APP_SLOT{&other}else{&workspace});
             assert_eq!(selected.executable(id,elf::BASE),id!=APP_SLOT);
             assert_eq!(selected.executable(id,start),id==APP_SLOT);
+            assert!(selected.arm_frame(id,image.entry+60,TOP));
+            assert!(!selected.arm_frame(id,image.entry+61,TOP));
+            assert!(!selected.arm_frame(id,image.entry,TOP+16));
+            assert!(!selected.arm_frame(id,image.entry,TOP-1));
+            assert!(selected.x86_frame(id,image.entry+63,STACK,[0,0x1b,0x23,0]));
+            assert!(!selected.x86_frame(id,image.entry+64,STACK,[0;4]));
+            assert!(!selected.x86_frame(id,image.entry,STACK,[0,0,0,8]));
+            assert!(!selected.x86_frame(id,image.entry,STACK-1,[0;4]));
             assert!(selected.executable(id,image.entry+63));
             assert!(!selected.executable(id,image.entry+64));
         }
