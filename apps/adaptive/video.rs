@@ -224,7 +224,28 @@ pub fn session(token:u32){
     proof(&w);
 }
 
-fn proof(w:&Workspace<'_>){
+/// Booted without a compatibility worker. Continue a previously saved
+/// native document with the same input and durability path as a session.
+#[cfg(not(rar_compat))]
+#[inline(never)]
+pub fn continued(token:u32){
+    assert_eq!(call(LIVE,0,0),0b1011);
+    for op in [SEND,RECV]{assert_eq!(call(op,4,0),DENIED);}
+    line(b"RAR-CONTINUE:NATIVE");
+    let mut store=[0;256*1024];
+    let mut scratch=[0;128*1024];
+    let docs=crate::storage::continue_session(&mut store);
+    let id=docs.resolve(0,"Journal/Coast path").unwrap();
+    let mut w=Workspace::new(u64::from(token)+1,docs,&mut scratch,id,false).unwrap();
+    w.gallery=id;
+    proof(&w);
+    run(&mut w,0);
+    assert!(!w.dirty()&&w.save_error.is_none());
+    crate::storage::finish_session();
+    proof(&w);
+}
+
+pub fn proof(w:&Workspace<'_>){
     let mut result=Text::<128>::new();
     let hash=crate::services::sha256::sha256(w.docs().snapshot()).unwrap();
     result.push("RAR-WORK:SNAPSHOT=").unwrap();

@@ -5,7 +5,7 @@ import unittest
 
 HERE = Path(__file__).parent
 scope = {"__name__": "data_only"}
-for name in ("guard", "build", "launch", "app_frames", "pair", "controller", "verify"):
+for name in ("guard", "build", "launch", "app_frames", "pair", "removal", "controller", "verify"):
     path = HERE / (name + ".py")
     exec(compile(path.read_text(), str(path), "exec"), scope)
 
@@ -31,7 +31,7 @@ class Lab(unittest.TestCase):
     def test_reviewed_capture_limits_match_the_input_fixtures(self):
         limits=scope["CAPTURES"]
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair",
-                                      "recovery","apps_arm64","apps_x64"})
+                                      "recovery","apps_arm64","apps_x64","removal"})
         for token in [b"12345678",b"deadbeef"]:
             frames=tuple(len(scope["app_frames"](token,n)[1])+1 for n in (1,2))
             self.assertEqual(frames,(17,9))
@@ -39,6 +39,20 @@ class Lab(unittest.TestCase):
                 self.assertEqual(limits[name],frames)
             self.assertEqual(limits["session"],(len(scope["session_frames"](token)[1]),0))
         self.assertEqual(limits["pair"],(1,1,0))
+        scripts=[scope["removal_frames"](b"feedc0de",i) for i in range(1,4)]
+        self.assertEqual(limits["removal"],tuple(len(v)+(i!=1) for i,(_,v) in enumerate(scripts)))
+        fixture=[]
+        for i,(inputs,views) in enumerate(scripts):
+            self.assertTrue(all(2<=len(e)<=11 for e in inputs))
+            self.assertEqual(inputs[-1][0],ord("S"))
+            self.assertTrue(all(0<=step<len(inputs) for step in views))
+            for n,data in enumerate(inputs):
+                fixture.append(data.hex()+" "+views.get(n,"-"))
+        reference=(HERE.parents[2]/"tests/compat/removal.hex").read_text().splitlines()
+        self.assertEqual(reference,fixture)
+        for token,phase in [(b"too long here",1),(b"DEADBEEF",2),(b"feedc0de",4)]:
+            with self.assertRaises(ValueError):
+                scope["removal_frames"](token,phase)
         self.assertEqual(limits["workspace"],(3,))
         self.assertEqual(limits["boot"],(0,))
         self.assertEqual(limits["recovery"],(1,1))

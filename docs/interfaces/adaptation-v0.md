@@ -314,3 +314,36 @@ broker during a trusted decision, including through a resize. Check
 delivery again on return. Never layer an app notice over consent or
 access controls. A tap dismissing a notice cannot activate a button
 under it.
+
+## Removal and authenticated reattachment
+
+The lab supervisor selects either the native-only boot artifact or the
+artifact containing the separate application worker. It never edits a
+boot image or the running executable. Both choices must be independently
+reproducible. A trusted shutdown at an idle optional service locks the
+session, then sends message tag 19 with no payload from shell to worker.
+Accept it only at the top-level service loop. It is not an application
+command. Reject removal during a live call. The worker exits voluntarily.
+Require kernel retirement, dead queues and a cleared exchange before
+returning to native Notes. Keep the deliberate isolation fault as a
+different test.
+
+Start the same board from the native-only artifact on the same synthetic
+medium. Its measured user image inventory must contain no optional
+runtime, it must have no live task 4, and the native volume service can
+address only Documents. A private continuation command mounts two
+healthy authenticated generations, reads the highest transaction, and
+resumes monotonic writes through the existing durability gate. Do not
+provision an empty volume, import any foreign data, initialize an
+application key or retry after an uncertain response. Require a durable
+edit through the ordinary Notes UI. Compare the two disjoint application
+areas before and after this boot byte for byte.
+
+On a third boot select the original authenticated optional image again.
+The native document tree must exactly match the intervening edit.
+Recheck the same signed package, version floor and private progress
+without reviving any previous grant. Require fresh consent for the
+new invocation, reject the retired version and leave location disabled
+until separately granted. This is removal by boot configuration in the
+disposable lab. Persistent firmware slot choice and media erasure are
+separate product features.

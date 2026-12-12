@@ -35,6 +35,7 @@ fn all_shapes_are_exact_and_truncation_fails() {
         preference: Preference::Automatic,
     }));
     round(Message::Isolation);
+    round(Message::Shutdown);
     round(Message::Open(
         Release {
             origin: Origin::Android,

@@ -128,12 +128,14 @@ def boot(arch, scenario, nonce, episode, volume):
     # A guest can only solicit the next fixed lab event, once and in order.
     # No host paths, filenames, guest commands or shell are accepted.
     optional = scenario in ("apps_arm64", "apps_x64")
-    mode = {"apps_arm64": b"G" if episode == 1 else b"g",
+    detach = scenario == "removal"
+    mode = {"removal": {1:b"E",2:b"N",3:b"e"}.get(episode),
+            "apps_arm64": b"G" if episode == 1 else b"g",
             "apps_x64": b"X" if episode == 1 else b"x", "boot": b"B", "workspace": b"W", "persistence": b"P" if episode == 1 else b"R",
             "recovery": b"D" if episode == 1 else b"V",
             "session": b"J" if episode == 1 else b"A", "paired_read": b"T"}[scenario]
     exchanges = [(b"RAR-LAB:READY", nonce + b"\n" + mode)]
-    if optional or scenario in ("persistence", "workspace", "session", "paired_read", "recovery"):
+    if optional or detach or scenario in ("persistence", "workspace", "session", "paired_read", "recovery"):
         for i in range(4):
             exchanges.append((f"RAR-LAB:VOLUME-{i}".encode(), volume[i*8:i*8+8] + b"\n"))
     if scenario == "recovery":
@@ -154,6 +156,11 @@ def boot(arch, scenario, nonce, episode, volume):
     if mode == b"J":
         frames, snapshots = session_frames(nonce)
         exchanges.extend((b"RAR-LAB:NEXT", payload) for payload in frames)
+    if detach:
+        frames, snapshots = removal_frames(nonce, episode)
+        exchanges.extend((b"RAR-LAB:NEXT", payload) for payload in frames)
+        if episode != 2:
+            exchanges.append((b"RAR-LAB:RETURN", b"Y"))
     if optional:
         frames, snapshots, _, _ = app_frames(nonce, episode)
         exchanges.extend((b"RAR-LAB:NEXT", payload) for payload in frames)
@@ -202,11 +209,11 @@ def boot(arch, scenario, nonce, episode, volume):
                         if step in snapshots:
                             result["frames"].append(capture(len(result["frames"])))
                         step += 1
-                    if optional and trigger == b"RAR-LAB:NEXT":
+                    if (optional or detach) and trigger == b"RAR-LAB:NEXT":
                         if step in snapshots:
                             result["frames"].append(capture(episode*20 + len(result["frames"])))
                         step += 1
-                    if optional and trigger == b"RAR-LAB:RETURN":
+                    if (optional or detach) and trigger == b"RAR-LAB:RETURN":
                         result["frames"].append(capture(episode*20 + len(result["frames"])))
                     proc.stdin.write(reply)
                     proc.stdin.flush()

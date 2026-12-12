@@ -344,6 +344,7 @@ fn run<'a>(
     cpu: Cpu,
     token: u32,
     resume: bool,
+    detach: bool,
     docs: &'a mut [u8],
     size: usize,
     apps: &mut [u8],
@@ -382,7 +383,10 @@ fn run<'a>(
     assert_eq!(broker.enroll(now, [3; 16]).unwrap(), 2);
     broker.activate(now, 0).unwrap();
     let mut p = Portal::new(Catalog::new(store, broker, now).with_clock(ticks), link);
-    if !resume {
+    if detach {
+        video::proof(&workspace);
+        assert!(p.catalog().invocation().is_none());
+    } else if !resume {
         rejection(&mut p, cpu);
     }
     fix(p.catalog());
@@ -403,19 +407,29 @@ fn run<'a>(
     );
     assert_eq!(p.catalog().invocation(), None);
     line(b"RAR-CHECK:ROLLBACK");
-    p.isolate().unwrap();
+    if detach {
+        p.shutdown().unwrap();
+        assert!(p.retired() && p.session().is_none());
+        line(b"RAR-CONTINUE:SHUTDOWN");
+    } else {
+        p.isolate().unwrap();
+    }
     native_return(&mut workspace);
     workspace.save(storage::save).unwrap();
+    if detach {
+        video::proof(&workspace);
+    }
     line(b"RAR-APP:STORAGE-OK");
 }
 pub fn session(mode: u8, token: u32) {
-    let cpu = if mode.eq_ignore_ascii_case(&b'G') {
+    let detach = mode.eq_ignore_ascii_case(&b'E');
+    let cpu = if mode.eq_ignore_ascii_case(&b'G') || (detach && cfg!(target_arch = "x86_64")) {
         Cpu::Arm64
     } else {
         Cpu::X64
     };
     let resume = mode.is_ascii_lowercase();
     storage::volumes(resume, |docs, size, apps, n| {
-        run(cpu, token, resume, docs, size, apps, n)
+        run(cpu, token, resume, detach, docs, size, apps, n)
     });
 }

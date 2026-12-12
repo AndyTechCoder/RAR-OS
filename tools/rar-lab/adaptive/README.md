@@ -249,3 +249,26 @@ one overflow byte, rejects symbolic links and non-regular input, and
 records the SHA-256 of the same bytes used to verify the six pictures
 and final document tree. Run against a private, completed evidence
 directory with no concurrent writer.
+
+### Removing the optional service
+
+The removal scenario is available only with a separately reviewed pin
+containing removal.py. Build the full image twice and the native-only
+image twice on the same ISA from identical source. Supply the two
+distinct, reproduced artifacts in order to one otherwise unchanged
+launch sandbox, each at most 16 MiB. Keep the 32 MiB individual file
+limit, 20 MiB output cap and existing time and disk limits. There is
+one virtual machine at a time. The three boots use the same disposable
+8 MiB disk inside the container and fresh guest RAM and firmware state.
+
+The first boot uses a signed cross-ISA Trail update and requests a
+voluntary worker shutdown. The second boots the image without the worker,
+selects text in Notes, switches to a wider display with the selection
+active, pastes and saves a fresh challenge. Compare both private storage
+regions inside the launch sandbox with their prior bytes. The third
+boot returns to the original full image with fresh consent, verifies
+the version floor and reads the existing state in direct execution.
+The supervisor chooses both artifacts, all 34 connector packets and
+the 15 QMP readbacks. There is no guest choice of image, filename or
+external device. Only the hashes of the disk and its two areas leave
+the launch sandbox.

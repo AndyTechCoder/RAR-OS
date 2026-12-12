@@ -171,3 +171,11 @@ atomically and never truncates a UTF-8 sequence. Clear the private copy
 when the document, native app, active profile or surface changes. It
 is not a keyboard, file, session or cross-app service. Do not persist,
 expose or log the buffer. This draft provides no global clipboard.
+
+For the native-only continuation of an existing lab disk, use private
+command 9. Authenticate both document generations at the normal bank
+offsets. Enforce the same first-half bank ceiling as the optional image.
+Return exactly the verified tree, then accept ordinary SAVE and STOP.
+Use checked successors to the mounted transaction counter. Never reset
+it on a reattach, even if the mount follows a native-only boot. The
+standard read-only reopen commands remain read-only.

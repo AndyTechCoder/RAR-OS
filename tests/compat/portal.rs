@@ -104,7 +104,7 @@ mod tests {
             route: Route::Adapted,
         }
     }
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     pub(super) struct Memory {
         slots: BTreeMap<Digest, Vec<u8>>,
         pub(super) stop: Cell<Option<Error>>,

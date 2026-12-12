@@ -92,6 +92,7 @@ pub extern "C" fn _start(id: u64) -> ! {
         match agent::serve(&mut link, buffers) {
             Ok(agent::Step::Complete) => (),
             Ok(agent::Step::Isolation) => isolation(),
+            Ok(agent::Step::Shutdown) => exit(),
             Err(_) => exit(),
         }
     }

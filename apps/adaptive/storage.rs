@@ -144,6 +144,7 @@ mod mmio {
 const CREATE:u32=1;
 const MOUNT:u32=2;
 const REOPEN:u32=4;
+#[cfg(not(rar_compat))] const CONTINUE:u32=9;
 const SAVE:u32=0x10000000;
 const STOP:u32=3;
 
@@ -173,6 +174,14 @@ fn serve()->Result<(),Error>{
             send(0,1);
             vol
         }
+        #[cfg(not(rar_compat))]
+        CONTINUE=>{
+            let (vol,size)=Volume::mount(&mut medium,key,scratch)?;
+            if vol.read_only()||vol.generation()<2{return Err(Error::ReadOnly);}
+            outbox(&scratch[..size]);
+            send(0,size as u32);
+            vol
+        }
         MOUNT|REOPEN=>{
             let (vol,size)=Volume::mount(&mut medium,key,scratch)?;
             if vol.read_only() || (command==MOUNT&&vol.generation()!=2) ||
@@ -184,7 +193,7 @@ fn serve()->Result<(),Error>{
         }
         _=>return Err(Error::Invalid),
     };
-    let mut transaction=0u64;
+    let mut transaction=volume.last_transaction();
     loop {
         let word=request();
         if word==STOP{return Ok(());}
@@ -333,6 +342,16 @@ pub fn start_session()->Result<(),FileError>{
     })
 }
 pub fn finish_session(){send(1,STOP);}
+
+#[cfg(not(rar_compat))]
+pub fn continue_session(storage:&mut[u8])->Tree<'_>{
+    exchange_fixture().unwrap();
+    send(1,CONTINUE);
+    let len=receive(1)as usize;
+    assert!((16..=storage.len()).contains(&len));
+    inbox(&mut storage[..len]);
+    Tree::open(storage,len).unwrap()
+}
 
 pub fn reopen(storage:&mut[u8])->Tree<'_>{
     reopen_with(storage,REOPEN)

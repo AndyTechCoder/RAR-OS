@@ -128,6 +128,7 @@ pub struct Portal<S, C> {
     phase: Phase,
     picture: Picture,
     failed: bool,
+    retired: bool,
     exchanges: u64,
 }
 impl<S: Store, C: Channel> Portal<S, C> {
@@ -142,6 +143,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
             phase: Phase::Destroyed,
             picture: Picture::EMPTY,
             failed: false,
+            retired: false,
             exchanges: 0,
         }
     }
@@ -212,7 +214,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
         self.drive(Message::Start(s), Expect::Opening)
     }
     fn idle(&self) -> Result<()> {
-        if self.failed {
+        if self.failed || self.retired {
             return Err(Error::Closed);
         }
         if self.current.is_some() || self.id != 0 || self.gate.invocation().is_some() {
@@ -228,6 +230,19 @@ impl<S: Store, C: Channel> Portal<S, C> {
             return Err(Error::Policy);
         }
         self.drive(Message::Start(s), Expect::Examine)
+    }
+    /// Only the trusted supervisor can end service. Never discard a live
+    /// invocation. A failed terminal send must not reopen or retry the port.
+    pub fn shutdown(&mut self) -> Result<()> {
+        self.idle()?;
+        self.gate.lock();
+        self.retired = true;
+        self.channel
+            .send(&Message::Shutdown)
+            .inspect_err(|_| self.failed = true)
+    }
+    pub fn retired(&self) -> bool {
+        self.retired
     }
     pub fn isolate(mut self) -> Result<()> {
         self.idle()?;
@@ -255,7 +270,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
     }
 
     pub fn deliver(&mut self, cmd: Command) -> Result<Delivery> {
-        if self.failed {
+        if self.failed || self.retired {
             return Err(Error::Closed);
         }
         if self.id == 0 || cmd.invocation != self.id || cmd.epoch != self.epoch {

@@ -25,7 +25,7 @@ MIB = 1024 * 1024
 CAPTURES = {
     "boot": (0,), "workspace": (3,), "persistence": (0, 0),
     "session": (6, 0), "pair": (1, 1, 0), "recovery": (1, 1),
-    "apps_arm64": (17, 9), "apps_x64": (17, 9),
+    "apps_arm64": (17, 9), "apps_x64": (17, 9), "removal": (5, 6, 4),
 }
 GIT = ["/usr/bin/git", "--no-replace-objects"]
 
@@ -208,7 +208,7 @@ def main(controller, source, arch, scenario):
     try:
         src = sources(rev)
         packer = command([*GIT, "show", pin + ":tools/rar-lab/modern/boot_image.py"]).decode()
-        optional = scenario in ("apps_arm64", "apps_x64")
+        optional = scenario in ("apps_arm64", "apps_x64", "removal")
         extra = ",True" if scenario == "recovery" else ""
         images_out = [execute(pin, images, "build", f"build({arch!r},{packer!r},{optional!r}{extra})", src, directory,
                               "build-" + suffix, records) for suffix in ("a", "b")]
@@ -216,7 +216,20 @@ def main(controller, source, arch, scenario):
         require(blob == images_out[1] and 1024 <= len(blob) <= 16 * MIB, "reproducibility")
         call = f"launch({arch!r},{scenario!r},{sha(blob)!r},{nonce!r},{second!r},{volume!r})"
         tokens = [nonce, second] if scenario in ("persistence", "session", "recovery") or optional else [nonce]
-        if optional:
+        if scenario == "removal":
+            third = secrets.token_hex(4)
+            tokens = [nonce, second, third]
+            require(len(set(tokens)) == 3, "removal collision")
+            summary.update(third=third)
+            native = [execute(pin, images, "build", f"build({arch!r},{packer!r},False)", src,
+                              directory, "native-" + suffix, records) for suffix in ("a","b")]
+            other = native[0]
+            require(other == native[1] and 1024 <= len(other) <= 16*MIB and other != blob,
+                    "native reproduction")
+            call = trusted(pin, "removal.py") + "\n" + (
+                f"removal({arch!r}, {len(blob)}, {(sha(blob),sha(other))!r}, {tokens!r}, {volume!r})")
+            blob += other
+        elif optional:
             call = trusted(pin, "app_frames.py") + "\n" + call
         if scenario == "pair":
             peer = "arm64" if arch == "x86_64" else "x86_64"

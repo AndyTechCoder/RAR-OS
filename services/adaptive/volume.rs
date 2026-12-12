@@ -5,6 +5,9 @@ use super::{aead,sha256::{Sha256,sha256},tree::{Tree,MAX}};
 pub type Sector=[u8;512];
 const BANK:u32=8192;
 const CHUNK:usize=496;
+// Both native generations, even at the maximum admitted size, end
+// strictly before the private half of their respective banks.
+const _:()=assert!(MAX.div_ceil(CHUNK)<BANK as usize/2);
 const ZERO:Sector=[0;512];
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Error { Io, Corrupt, ReadOnly, Invalid, Stale, Uncertain, Capacity }
@@ -98,7 +101,6 @@ pub struct Volume {
 impl Volume {
     pub fn read_only(&self)->bool { self.read_only }
     pub fn generation(&self)->u64 { self.current.map_or(0,|h|h.generation) }
-    #[cfg(any(test,rar_compat))]
     pub fn last_transaction(&self)->u64 { self.last_transaction }
 
     fn headers(disk:&mut impl Block)->Result<[Sector;2],Error>{

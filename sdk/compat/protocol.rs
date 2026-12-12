@@ -98,6 +98,7 @@ pub enum Message<'a> {
     Start(Start),
     Command(Command),
     Isolation,
+    Shutdown,
     Open(Release, Route),
     Check(u64, Rights),
     Commit(u64, u64, Files),
@@ -337,6 +338,7 @@ impl Writer<'_> {
                 self.command(c)
             }
             Isolation => self.u8(3),
+            Shutdown => self.u8(19),
             Open(app, route) => {
                 app.validate()?;
                 self.u8(4)?;
@@ -596,6 +598,7 @@ impl<'a> Reader<'a> {
             }),
             2 => Message::Command(self.command()?),
             3 => Message::Isolation,
+            19 => Message::Shutdown,
             4 => {
                 let app = Release {
                     origin: match self.u8()? {

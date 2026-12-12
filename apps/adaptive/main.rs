@@ -130,7 +130,9 @@ pub extern "C" fn _start(id:u64)->! {
     line(b"RAR-APP:IPC-OK");
     match mode {
         #[cfg(rar_compat)]
-        b'G'|b'X'|b'g'|b'x'=>optional::session(mode,value),
+        b'G'|b'X'|b'g'|b'x'|b'E'|b'e'=>optional::session(mode,value),
+        #[cfg(not(rar_compat))]
+        b'N'=>video::continued(value),
         b'B'=>(),
         b'L'|b'H'|b'T'=>peer::journey(mode,value),
         b'W'=>video::journey(value),

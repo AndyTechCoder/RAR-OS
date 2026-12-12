@@ -41,6 +41,9 @@ impl Port for Endpoint {
 type Shell<'a> = Portal<Memory, Link<'a, Endpoint>>;
 
 fn lab(work: impl FnOnce(&mut Shell<'_>) + Send + 'static) {
+    lab_with(Memory::default(), work);
+}
+fn lab_with(store: Memory, work: impl FnOnce(&mut Shell<'_>) + Send + 'static) {
     let (sx, wr) = sync_channel(1);
     let (wx, sr) = sync_channel(1);
     let worker = thread::Builder::new()
@@ -52,7 +55,8 @@ fn lab(work: impl FnOnce(&mut Shell<'_>) + Send + 'static) {
             loop {
                 match agent::serve(&mut link, &mut buffers) {
                     Ok(Step::Complete) => (),
-                    Ok(Step::Isolation) => break,
+                    Ok(Step::Isolation) => break false,
+                    Ok(Step::Shutdown) => break true,
                     other => panic!("worker failure: {other:?}"),
                 }
             }
@@ -63,15 +67,19 @@ fn lab(work: impl FnOnce(&mut Shell<'_>) + Send + 'static) {
         .spawn(move || {
             let mut page = [0; LIMIT];
             let link = Link::new(Endpoint { rx: sr, tx: sx }, &mut page, true);
-            let mut portal = Portal::new(Catalog::new(Memory::default(), broker(), 10), link);
+            let mut portal = Portal::new(Catalog::new(store, broker(), 10), link);
             work(&mut portal);
             assert!(!portal.failed());
             assert!(portal.exchanges() > 0);
-            portal.isolate().unwrap();
+            if portal.retired() {
+                true
+            } else {
+                portal.isolate().unwrap();
+                false
+            }
         })
         .unwrap();
-    shell.join().unwrap();
-    worker.join().unwrap();
+    assert_eq!(shell.join().unwrap(), worker.join().unwrap());
 }
 fn begin(p: &mut Shell<'_>, s: Start) {
     let choice = library::review(s).unwrap();
@@ -585,3 +593,25 @@ mod interaction;
 
 #[path = "replay.rs"]
 mod replay;
+
+#[test]
+fn voluntary_shutdown_requires_idle_and_retires_the_whole_session() {
+    lab(|p| {
+        let s = Start {
+            item: Item::Trail,
+            cpu: Cpu::Arm64,
+            preference: Preference::Automatic,
+        };
+        begin(p, s);
+        let n = p.exchanges();
+        assert_eq!(p.shutdown(), Err(Error::State));
+        assert!(!p.retired() && p.session().is_some());
+        assert_eq!(n, p.exchanges());
+        p.discard().unwrap();
+        p.shutdown().unwrap();
+        assert!(p.retired());
+        assert_eq!(p.session(), None);
+        assert_eq!(p.shutdown(), Err(Error::Closed));
+        assert_eq!(p.start(s, Rights::VIEW, 900, 1), Err(Error::Closed));
+    });
+}

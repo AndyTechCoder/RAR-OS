@@ -298,12 +298,17 @@ impl<C: Channel> Agent<'_, C> {
 pub enum Step {
     Complete,
     Isolation,
+    Shutdown,
 }
 #[inline(never)]
 pub fn serve<C: Channel>(link: &mut C, buffers: &mut Buffers) -> Result<Step> {
     let start = match link.receive()? {
         Message::Start(s) => s,
         Message::Isolation => return Ok(Step::Isolation),
+        Message::Shutdown => {
+            link.forget();
+            return Ok(Step::Shutdown);
+        }
         _ => return Err(Error::State),
     };
     link.forget();
