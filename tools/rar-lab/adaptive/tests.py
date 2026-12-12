@@ -254,6 +254,50 @@ class Lab(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(path, size)
 
+    def test_removal_reference_binds_intervening_tree_and_every_view(self):
+        run = dict(source="a"*40, arch="x86_64", second="0a1b2c3d")
+        lines = ["SOURCE "+"a"*40, "JOB arm64,0a1b2c3d"]
+        for i,(views,_,pages) in scope["REMOVAL"].items():
+            for label in views:
+                if label=="native":
+                    lines.append(f"MODEL {i} {pages} "+"1"*64)
+                    lines.append(f"AREA {i} 1,1,0,100,120")
+                lines.append(f"IMAGE {i} {label} "+scope["sha"](f"{i}{label}".encode()))
+            lines.append(f"TREE {i} "+("b" if i<=2 else "c")*64+" "+("b" if i==1 else "c")*64)
+        data=("\n".join(lines)+"\n").encode()
+        parse=scope["removal_reference"]
+        result=parse(run,data)
+        self.assertEqual(len(result[2]["images"]),6)
+        for invalid in [data[:100],data+b"\n",data.replace(b"\n",b"\r\n"),
+                        data.replace(b"arm64",b"x64"),data.replace(b"0a1b2c3d",b"01234567"),
+                        data.replace(b"TREE 3 c",b"TREE 3 d"),
+                        data.replace(b"b"*64,b"c"*64),data.replace(b" prior ",b" fresh "),
+                        data.replace(b"??uu",b"??UU"),data.replace(b" pasted ",b" docked ")]:
+            with self.assertRaises(ValueError):
+                parse(run,invalid)
+
+    def test_removal_rejects_replaced_private_state_or_wrong_boot_image(self):
+        check=scope["removal_proof"]
+        run=dict(records=[{"output":c*64} for c in "aabb"])
+        prior=[dict(disk="1"*64,removal=dict(apps_sha256="4"*64,documents_sha256="2"*64))]
+        ref={2:dict(before="a"*64,after="b"*64,images=[],widths=[])}
+        boot=dict(episode=2,artifact="b"*64,applications="4"*64,documents="3"*64,
+                  disk="5"*64,elapsed_ms=list(range(20)),frames=[])
+        events=["RAR-APP:IPC-OK","RAR-CONTINUE:NATIVE"]+[f"RAR-LAB:VOLUME-{i}" for i in range(4)]
+        events+=["RAR-WORK:SNAPSHOT="+"a"*64]+["RAR-LAB:NEXT"]*14
+        events+=["RAR-WORK:SESSION=14,1,0,1","RAR-WORK:SNAPSHOT="+"b"*64,"RAR-LAB:COMPLETE"]
+        self.assertEqual(check(run,boot,events,prior,ref)["commits"],1)
+        for k,v in [("applications","8"*64),("artifact","a"*64),("documents","2"*64),
+                    ("disk","1"*64),("episode",3),("elapsed_ms",[0]*19)]:
+            with self.assertRaises(ValueError,msg=k):
+                check(run,dict(boot,**{k:v}),events,prior,ref)
+        for bad in [events[:3]+events[4:],events[:-1]+["RAR-LAB:NEXT"]+events[-1:],
+                    events[:1]+["RAR-ISOLATION:APP-STORAGE"]+events[1:],
+                    events[:1]+["RAR-PANIC:worker"]+events[1:],
+                    [s.replace("14,1,0,1","14,0,0,1") for s in events]]:
+            with self.assertRaises(ValueError):
+                check(run,boot,bad,prior,ref)
+
     def test_audit_inputs(self):
         import runpy
         audit = runpy.run_path(str(HERE/"audit.py"))

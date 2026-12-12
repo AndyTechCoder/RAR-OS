@@ -114,7 +114,7 @@ def profile(r, pin, rev):
           "run pin or status")
     arch, scenario = r["arch"], r["scenario"]
     check(arch in ("arm64", "x86_64") and
-          scenario in ("boot", "workspace", "session", "persistence", "recovery", "pair", *APPS), "scenario")
+          scenario in ("boot", "workspace", "session", "persistence", "recovery", "pair", "removal", *APPS), "scenario")
     pair = scenario == "pair"
     challenges = [r["nonce"], r["second"]]
     volumes = [r["volume"]]
@@ -122,10 +122,13 @@ def profile(r, pin, rev):
         check(arch != r["peer"] and r["peer"] in ("arm64", "x86_64"), "peer identity")
         challenges.append(r["third"])
         volumes.append(r["other_volume"])
+    elif scenario == "removal":
+        challenges.append(r["third"])
     for cells, size in [(challenges, 8), (volumes, 32)]:
         check(all(hex_value(v, size) for v in cells) and len(set(cells)) == len(cells),
               "test fixture identities")
-    phases = ["build-a", "build-b"] + (["peer-a", "peer-b"] if pair else []) + ["launch"]
+    other = ["peer-a","peer-b"] if pair else ["native-a","native-b"] if scenario=="removal" else []
+    phases = ["build-a", "build-b", *other, "launch"]
     check([a["phase"] for a in r["records"]] == phases, "phases")
     return arch, scenario
 
@@ -142,10 +145,14 @@ def program(r, scripts, record, primary_length):
     if kind == "build":
         args = [r["peer"] if peer else arch, scripts["packer"]]
         if not peer:
-            args.append(mode in APPS)
+            args.append(mode in APPS or mode=="removal" and not phase.startswith("native-"))
             if mode == "recovery":
                 args.append(True)
         return header + "build(" + ",".join(map(repr, args)) + ")"
+    if mode == "removal":
+        hashes = tuple(r["records"][n]["output"] for n in (0, 2))
+        args = [arch, primary_length, hashes, [r["nonce"],r["second"],r["third"]], r["volume"]]
+        return header + scripts["removal.py"] + "\nremoval(" + ", ".join(map(repr,args)) + ")"
     if mode == "pair":
         hashes = tuple(r["records"][n]["output"] for n in (0, 2))
         args = [arch, primary_length, hashes, [r["nonce"], r["second"], r["third"]],
@@ -181,6 +188,10 @@ class Audit:
         check(r["images"] == self.images and r["runner"]["system"] == "Linux", "lab identity")
         audit = {"controller_sha256": self.controller, "input_tar_sha256": self.source_hash,
                  "journal_sha256": digest(journal), "phases": {}}
+        if scenario == "removal":
+            script = git("cat-file","blob",self.pin+":"+LAB+"removal.py")
+            self.scripts["removal.py"] = script.decode()
+            audit["gestures_sha256"] = digest(script)
         primary = 0
         for rec in r["records"]:
             phase = rec["phase"]
@@ -224,10 +235,14 @@ class Audit:
             # Use the same bounded bytes for the replay and its provenance.
             native_reference = read(path/"reference.txt", 1024)
             audit["reference_sha256"] = digest(native_reference)
+        if scenario == "removal":
+            native_reference = read(path/"reference.txt", 4096)
+            audit["reference_sha256"] = digest(native_reference)
         result = self.verify(path, fixture, native_reference)
         check(result["source"] == self.rev and result["controller"] == self.pin and
               "build_images" in result, "missing pin or image information")
         check(scenario != "pair" or "peer_images" in result, "missing peer image measurements")
+        check(scenario != "removal" or "native_images" in result, "missing native measurements")
         check(digest(read(path/"run.json", 256*1024)) == audit["journal_sha256"], "journal changed")
         if scenario == "session":
             check(result["episodes"][0]["application"].get("compared") is True,

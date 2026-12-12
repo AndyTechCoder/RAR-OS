@@ -432,6 +432,127 @@ def optional(run,boot,events,episodes,reference,frames):
                 model=reference["model"],captures=labels,widths=widths,compared=True, **extras)
 
 
+# Expected label order and geometry are independent of the gesture generator.
+REMOVAL = {
+    1: (("review","trail","upgrade","updated","native"),(320,320,640,320,320),".???TTTT^^UUU."),
+    2: (("opening","selected","docked","pasted","saved","compact"),(320,320,640,640,640,320),None),
+    3: (("fresh","prior","advanced","native"),(320,320,320,320),".??uu."),
+}
+
+
+def removal_reference(run, raw):
+    require(len(raw)<=4096 and raw.endswith(b"\n") and re.fullmatch(rb"[ -~\n]+",raw), "removal replay length")
+    lines = iter(raw.decode("ascii").splitlines())
+
+    def read(pattern):
+        match = re.fullmatch(pattern, next(lines,""))
+        require(match, "removal replay order")
+        return match.groups()
+
+    cpu = "x64" if run["arch"]=="arm64" else "arm64"
+    read("SOURCE " + re.escape(run["source"]))
+    read("JOB " + cpu + "," + re.escape(run["second"]))
+    previous = None
+    result = {}
+    value = "([0-9a-f]{64})"
+    for i,(names,widths,pages) in REMOVAL.items():
+        record = dict(labels=names, widths=widths, images=[], compared=True)
+        for name in names:
+            if name=="native":
+                model, = read(f"MODEL {i} " + re.escape(pages) + " " + value)
+                area, = read(f"AREA {i} "+r"([0-9]+(?:,[0-9]+){4})")
+                record.update(model=model, pages=pages, area=tuple(map(int,area.split(","))))
+            image, = read(f"IMAGE {i} {name} "+value)
+            record["images"].append(image)
+        before,after = read(f"TREE {i} " + value + " " + value)
+        require(len(set(record["images"])) == len(names) and (before!=after)==(i==2) and
+                (previous is None or previous==before), "removal tree or views")
+        record.update(before=before,after=after)
+        previous = after
+        result[i] = record
+    require(next(lines,None) is None, "extra removal reference")
+    return result
+
+
+def removal_proof(run,boot,events,episodes,reference):
+    i = len(episodes)+1
+    stage = reference[i].copy()
+    times = boot["elapsed_ms"]
+    require(len(times)==(21,20,13)[i-1] and all(type(t) is int and 0<=t<=40001 for t in times)
+            and sorted(times)==times, "removal triggers")
+    require(re.fullmatch("[0-9a-f]{64}",boot["disk"]) and
+            all(e["disk"]!=boot["disk"] for e in episodes), "removal disk")
+    artifact = run["records"][2 if i==2 else 0]["output"]
+    require(boot["artifact"]==artifact and boot["episode"]==i, "removal boot selection")
+    docs, apps = boot["documents"],boot["applications"]
+    require(all(re.fullmatch("[0-9a-f]{64}",v) and v!=sha(bytes(4194304))
+                for v in [docs,apps]) and docs!=apps, "volume digests")
+    if i>1:
+        prior = episodes[-1]["removal"]
+        require((prior["apps_sha256"]==apps)==(i==2) and prior["documents_sha256"]!=docs,
+                "unexpected volume change")
+    for data,expected,width in zip(boot["frames"],stage["images"],stage["widths"],strict=True):
+        image = base64.b64decode(data, validate=True)
+        require(sha(image)==expected, "removal screen")
+        raster(image,width,12)
+    sequence = iter(events[events.index("RAR-APP:IPC-OK")+1:-1])
+
+    def expect(text):
+        require(next(sequence,None)==text,"removal expected "+text)
+
+    def numbers(prefix,count):
+        text = next(sequence,"")
+        require(re.fullmatch(re.escape(prefix)+r"\d+"+r",\d+"*(count-1),text),
+                "removal report "+text)
+        return tuple(map(int,text[len(prefix):].split(",")))
+
+    if i==2:
+        expect("RAR-CONTINUE:NATIVE")
+    for n in range(4):
+        expect(f"RAR-LAB:VOLUME-{n}")
+    expect("RAR-WORK:SNAPSHOT="+stage["before"])
+    if i==2:
+        for _ in range(14):
+            expect("RAR-LAB:NEXT")
+        count,saves,auto,worst = numbers("RAR-WORK:SESSION=",4)
+        require(count==14 and saves==1 and auto<=1 and worst<6000, "continued session")
+        stage.update(commits=saves, autosaves=auto, max_event_ticks=worst)
+    else:
+        expect("RAR-CPU:" + ("62" if run["arch"]=="arm64" else "183"))
+        opens = {4:("T",15),10:("U",11)} if i==1 else {3:("u",3)}
+        times = []
+        for step in range(1,len(stage["pages"])+1):
+            expect("RAR-LAB:NEXT")
+            if step not in opens:
+                continue
+            code,rights = opens[step]
+            dispatch,paint,total,ops,_,calls,translated,peak,revision = numbers(
+                f"RAR-OPEN:{step},{code},{rights},",9)
+            require(dispatch+paint<=total<6000 and min(ops,calls,peak,revision)>0 and
+                    (translated>0)==(i==1), "execution route and costs")
+            times.append(total)
+        expect("RAR-PAGES:"+stage["pages"])
+        expect("RAR-MODEL:"+stage["model"])
+        full,part,skip,sent,total,compose,scan,peak = numbers("RAR-REPAINT:",8)
+        require((full,part,skip,sent,total)==stage["area"] and 0<sent<=total and
+                full+part+skip==len(stage["pages"]) and peak<=compose+scan<6000,
+                "removal repaint")
+        count,stale,alerts,launch,event,resize,redraw,ipc,scratch = numbers("RAR-COST:",9)
+        require(count==len(stage["pages"]) and stale==0 and alerts==int(i==1) and
+                launch==max(times) and max(event,resize,redraw)<6000 and ipc>0 and
+                640*480*4<=scratch<=2097152, "removal cost")
+        expect("RAR-CHECK:ROLLBACK")
+        expect("RAR-CONTINUE:SHUTDOWN")
+        shell,worker = numbers("RAR-SAMPLED:",2)
+        require(scratch<=shell<3145728 and 0<worker<3145728,"removal tasks")
+        expect("RAR-LAB:RETURN")
+        expect("RAR-APP:NATIVE-RESUMED")
+        stage.update(opens=times, notices=alerts, exchange_count=ipc)
+    expect("RAR-WORK:SNAPSHOT="+stage["after"])
+    if i!=2:
+        expect("RAR-APP:STORAGE-OK")
+    require(next(sequence,None) is None,"extra removal event")
+    return dict(stage,artifact_sha256=artifact,documents_sha256=docs,apps_sha256=apps)
 def verify(directory, app_fixture=None, native_reference=None):
     run = json.loads((directory / "run.json").read_bytes())
     require(run["passed"] is True, "failed run")
@@ -439,12 +560,14 @@ def verify(directory, app_fixture=None, native_reference=None):
     records = run["records"]
     pair = run["scenario"] == "pair"
     applications = run["scenario"] in ("apps_arm64","apps_x64")
-    require(pair or applications or run["scenario"] in ("session","boot","workspace","persistence","recovery"),
+    removal = run["scenario"]=="removal"
+    require(pair or applications or removal or run["scenario"] in ("session","boot","workspace","persistence","recovery"),
             "unknown scenario")
     require(run["arch"] in ("arm64","x86_64") and
             all(re.fullmatch("[0-9a-f]{40}",run[k]) for k in ("source","controller")),"profile")
     require(run["nonce"]!=run["second"], "challenge collision")
-    phases = ["build-a", "build-b"] + (["peer-a", "peer-b"] if pair else []) + ["launch"]
+    other = ["peer-a","peer-b"] if pair else ["native-a","native-b"] if removal else []
+    phases = ["build-a", "build-b", *other, "launch"]
     require([r["phase"] for r in records] == phases, "phases")
     require(len(set(record["id"] for record in records)) == len(records), "reused container")
     for record in records:
@@ -459,15 +582,20 @@ def verify(directory, app_fixture=None, native_reference=None):
     require(a["input"] == b["input"] and a["program"] == b["program"]
             and a["output"] == b["output"], "reproduction")
     summary = {}
-    for label,arch in ([("build",run["arch"]),("peer",run["peer"])] if pair else [("build",run["arch"])]):
+    builds = [("build",run["arch"])]
+    if pair:
+        builds.append(("peer",run["peer"]))
+    if removal:
+        builds.append(("native",run["arch"]))
+    for label,arch in builds:
         measured=image_report(directory,label+"-a",arch)
         require(measured == image_report(directory,label+"-b",arch), "image measurements")
         if measured:
-            expected={"application.elf","runtime.elf"} if applications else {"application.elf"}
+            expected={"application.elf","runtime.elf"} if applications or (removal and label=="build") else {"application.elf"}
             require(set(measured)==expected, "wrong user programs")
             summary[label+"_images"]=measured
         else:
-            require(not applications, "no optional image measurements")
+            require(not applications and not removal, "no optional image measurements")
     if applications:
         reference = host_measurements(directory/"reference.txt",run)
         # Use the local fixed fixture, never a path from the result record.
@@ -484,13 +612,26 @@ def verify(directory, app_fixture=None, native_reference=None):
         payload = (directory/"build-a.out").read_bytes() + (directory/"peer-a.out").read_bytes()
         require(launch["input"] == sha(payload), "paired launch input")
         summary.update(peer_build_sha256=c["output"],peer_build_count=2,peer=run["peer"])
+    elif removal:
+        c,d = records[2:4]
+        require(c["input"]==d["input"]==a["input"] and c["program"]==d["program"]
+                and c["program"]!=a["program"] and c["output"]==d["output"]!=a["output"],
+                "native-only reproduction")
+        require(len({run["nonce"],run["second"],run["third"]})==3,"removal challenge collision")
+        pair_bytes = (directory/"build-a.out").read_bytes()+(directory/"native-a.out").read_bytes()
+        require(launch["input"]==sha(pair_bytes),"removal launch input")
+        if native_reference is None:
+            with (directory/"reference.txt").open("rb") as src:
+                native_reference=src.read(4097)
+        reference = removal_reference(run,native_reference)
+        summary.update(native_build_sha256=c["output"],native_build_count=2)
     else:
         require(a["output"] == launch["input"], "launch input")
     boots = json.loads(out)
     tokens = [run["nonce"]]
-    if applications or pair or run["scenario"] in ("persistence","session","recovery"):
+    if applications or pair or removal or run["scenario"] in ("persistence","session","recovery"):
         tokens.append(run["second"])
-    if pair:
+    if pair or removal:
         tokens.append(run["third"])
     require(len(boots) == len(tokens), "count")
     episodes = []
@@ -504,6 +645,8 @@ def verify(directory, app_fixture=None, native_reference=None):
                                            reference[len(episodes)+1],scope["app_frames"])
         if pair:
             extra["connection"] = paired(run,boot,events,episodes)
+        if removal:
+            extra["removal"] = removal_proof(run,boot,events,episodes,reference)
         if run["scenario"] == "recovery":
             reference_path = directory / "reference.ppm"
             require(reference_path.stat().st_size < 1024*1024, "recovery reference cap")

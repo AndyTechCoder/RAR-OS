@@ -272,3 +272,15 @@ The supervisor chooses both artifacts, all 34 connector packets and
 the 15 QMP readbacks. There is no guest choice of image, filename or
 external device. Only the hashes of the disk and its two areas leave
 the launch sandbox.
+
+To replay, use the same isolated host harness as the app proof. Set
+RAR_REMOVAL_REPLAY to the program ISA, a comma and the eight lowercase
+hex digits of the second boot challenge. Use x64 for the ARM64 board
+and arm64 for the x86-64 board. Select the exact test
+`conversations::replay::removal::replay_removal` with uncaptured output.
+Require success. Begin a new reference.txt with SOURCE, one space and
+the source ID. Copy its exact JOB line and the 15 IMAGE, two MODEL,
+two AREA and three TREE lines in emission order with LF endings. The
+strict audit requires 24 lines total. It checks all three boot artifact
+choices, both reproducible build pairs and the private region invariant
+in addition to the input, timing, model, image and disk evidence.

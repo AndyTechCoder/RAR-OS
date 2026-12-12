@@ -240,3 +240,32 @@ The slowest open on each board was Coast in the x86-64 program set,
 a direct graphics fallback that executed 53,163 instructions. On ARM64
 17 of those 21 ticks were spent in dispatch. Do not infer physical
 performance from emulator timings.
+
+## Remove the worker, keep working, restore it
+
+[Removal evidence](removal.json) at a95a1cadd725 uses the independently
+reviewed controller at the same revision. All eight builds completed.
+Each full and each native-only pair matched on its own board and the
+artifacts differed between the two configurations. Both ARM64 and
+x86-64 completed three consecutive cold starts per disposable disk.
+
+1. With a cross-ISA program, open Trail, grant storage, notifications
+   and coarse location, add a mile and update. Add two more miles.
+   Deny the older version, dispatch shutdown and confirm worker retirement,
+   dead queues, a cleared exchange and a return to native Notes.
+2. Without the worker, select Saturday in the first line by touch,
+   keep the selection visible when docking, copy and paste at the end,
+   append the fresh token and save. The private application area was
+   byte-identical before and after this boot. The document area changed.
+3. Back on the original artifact, verify the same native document tree.
+   Open Trail v2 directly, with new approval for view and storage only.
+   Check three miles before the tap and five after, with location off.
+   Refuse the older signed release again.
+
+The host replay matched all 30 scanouts, four application model digests
+and presentation counters, and six before/after document tree pairs.
+The audited transcripts exclude a panic or the deliberate storage fault.
+This revision confirms dispatch and retirement. A protocol error could
+also exit the worker without a distinct reply. This is removal by boot
+configuration with retained data. It does not erase private data or
+modify the active boot image.
