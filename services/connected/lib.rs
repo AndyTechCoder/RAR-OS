@@ -17,3 +17,6 @@ pub mod wire;
 pub mod tcp;
 pub mod dhcp;
 pub mod dns;
+#[path="../../sdk/connected/mobile.rs"] pub mod mobile;
+pub mod identity;
+pub mod broker;
