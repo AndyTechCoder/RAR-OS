@@ -12,7 +12,7 @@ use super::{
     cpu::{
         Registers,
         elf::{Format, Image},
-        lower::{Plan, Site},
+        lower::Plan,
         memory::Space,
     },
     digest,
@@ -86,23 +86,6 @@ impl<'a> Program<'a> {
         if !direct {
             return self.plan.step(reg, space, fuel);
         }
-        // The verified boundary table keeps scheduling quanta identical.
-        // Every instruction and syscall ID still comes from ELF bytes.
-        let count = self.plan.cost(reg)?;
-        for i in 0..count {
-            if let Some(call) = reg.step(space, fuel)? {
-                if i + 1 != count {
-                    return Err(Error::InvalidCode);
-                }
-                return Ok(Some((
-                    Operation::resolve(reg.cpu(), call.number),
-                    call.args,
-                )));
-            }
-        }
-        if count == 2 {
-            return Err(Error::InvalidCode);
-        }
-        Ok(None)
+        self.plan.original(reg, space, fuel)
     }
 }

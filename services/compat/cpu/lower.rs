@@ -9,6 +9,7 @@ use super::{
 };
 
 const LIMIT: usize = 1024;
+const SLOTS: usize = 512;
 
 pub trait Site: Copy {
     fn resolve(cpu: Cpu, number: u64) -> Self;
@@ -16,27 +17,26 @@ pub trait Site: Copy {
     fn translatable(self) -> bool;
 }
 
+#[path = "a64.rs"]
+mod a64;
+#[path = "amd.rs"]
+mod amd;
+
 #[derive(Clone, Copy)]
 enum Cond {
     Always,
-    Eq,
-    Ne,
-    Lt,
-    Ge,
-    Le,
-    Gt,
+    X86(u8),
+    Arm(u8),
+    Bits(u8, u64, bool),
 }
 
 impl Cond {
-    fn take(self, f: Flags) -> bool {
+    fn take(self, r: &Registers) -> bool {
         match self {
             Self::Always => true,
-            Self::Eq => f.z,
-            Self::Ne => !f.z,
-            Self::Lt => f.n != f.v,
-            Self::Ge => f.n == f.v,
-            Self::Le => f.z || f.n != f.v,
-            Self::Gt => !f.z && f.n == f.v,
+            Self::X86(tag) => amd::condition(r.flags, tag),
+            Self::Arm(tag) => super::arm::condition(r.flags, tag.into()),
+            Self::Bits(id, mask, set) => (id != 31 && r.g[id as usize] & mask != 0) == set,
         }
     }
 }
@@ -58,6 +58,10 @@ impl Source {
 #[derive(Clone, Copy)]
 enum Op<S> {
     Pending,
+    X86(amd::Instruction),
+    Arm(a64::Instruction),
+    Call(u32),
+    Return,
     Set(u8, Source, u8),
     Field(u8, u64, u8, u8),
     Arithmetic {
@@ -91,10 +95,17 @@ struct Node<S> {
 
 pub struct Plan<S> {
     nodes: [Node<S>; LIMIT],
+    // Fast exact PC lookup for short loops. Collisions always fall back
+    // to the sorted table. A cache hit cannot create a new entry point.
+    lookup: [u16; SLOTS],
     len: usize,
     isa: Cpu,
     adaptable: bool,
 }
+fn bucket(isa: Cpu, pc: u32) -> usize {
+    (pc as usize >> if isa == Cpu::Arm64 { 2 } else { 0 }) & (SLOTS - 1)
+}
+
 impl<S: Site> Plan<S> {
     /// Validate every statically reachable successor, including the other
     /// arm of constant branches. A split call's trap is never an entry.
@@ -108,6 +119,7 @@ impl<S: Site> Plan<S> {
                 end: 0,
                 op: Op::Pending,
             }; LIMIT],
+            lookup: [0; SLOTS],
             len: 0,
             isa: image.architecture(),
             adaptable: true,
@@ -117,12 +129,14 @@ impl<S: Site> Plan<S> {
         while i < plan.len {
             let pc = plan.nodes[i].pc;
             let (op, end) = match plan.isa {
-                Cpu::X64 => x64(image, pc)?,
+                Cpu::X64 => amd::decode(image, pc)?,
                 Cpu::Arm64 => arm(image, pc)?,
             };
             plan.nodes[i] = Node { pc, end, op };
             let mut fall = true;
             match op {
+                Op::Call(dest) => plan.add(dest)?,
+                Op::Return => fall = false,
                 Op::Jump(cond, dest) => {
                     plan.add(dest)?;
                     fall = !matches!(cond, Cond::Always);
@@ -143,6 +157,9 @@ impl<S: Site> Plan<S> {
         if ordered.windows(2).any(|pair| pair[0].end > pair[1].pc) {
             return Err(Error::InvalidCode);
         }
+        for (i, node) in ordered.iter().enumerate() {
+            plan.lookup[bucket(plan.isa, node.pc)] = i as u16;
+        }
         Ok(plan)
     }
     fn add(&mut self, pc: u32) -> Result<()> {
@@ -162,22 +179,92 @@ impl<S: Site> Plan<S> {
     pub fn operations(&self) -> usize {
         self.len
     }
-    pub(crate) fn cost(&self, r: &Registers) -> Result<usize> {
-        Ok(if matches!(self.at(r)?.op, Op::Service { .. }) {
-            2
-        } else {
-            1
-        })
-    }
+    #[inline]
     fn at(&self, r: &Registers) -> Result<Node<S>> {
         if r.isa != self.isa {
             return Err(Error::Execute);
         }
         let pc = u32::try_from(r.pc).map_err(|_| Error::Execute)?;
+        let hit = self.lookup[bucket(self.isa, pc)] as usize;
+        if self.nodes[hit].pc == pc {
+            return Ok(self.nodes[hit]);
+        }
         let idx = self.nodes[..self.len]
             .binary_search_by_key(&pc, |n| n.pc)
             .map_err(|_| Error::Execute)?;
         Ok(self.nodes[idx])
+    }
+
+    /// Calls can target only admitted instruction boundaries. Remember
+    /// both sides of the stack contract outside all writable guest data.
+    fn enter(&self, r: &mut Registers, mem: &Space<'_>, end: u32) -> Result<()> {
+        use super::memory::{STACK_BYTES, STACK_TOP};
+        let sp = r.g[if self.isa == Cpu::X64 { 4 } else { 31 }];
+        if sp % 16 != 0 || !(STACK_TOP - STACK_BYTES as u64..=STACK_TOP).contains(&sp) {
+            return Err(Error::Address);
+        }
+        if self.isa == Cpu::X64 {
+            // Return word plus the caller-independent 128-byte red zone.
+            mem.writable(sp - 136, 136)?;
+        }
+        let next = r.returns.get_mut(r.depth as usize).ok_or(Error::Budget)?;
+        *next = (end, sp as u32);
+        r.depth += 1;
+        Ok(())
+    }
+    fn leave(&self, r: &mut Registers, mem: &Space<'_>) -> Result<u64> {
+        let at = r.depth.checked_sub(1).ok_or(Error::Execute)?;
+        let (pc, sp) = r.returns[at as usize];
+        let expected = u64::from(pc);
+        let valid = if self.isa == Cpu::X64 {
+            r.g[4] == u64::from(sp) - 8 && mem.get(r.g[4], 8)? == expected
+        } else {
+            r.g[31] == u64::from(sp) && r.g[30] == expected
+        };
+        if !valid {
+            return Err(Error::Execute);
+        }
+        r.depth = at;
+        r.returns[at as usize] = (0, 0);
+        Ok(expected)
+    }
+    /// Interpret the original executable, using only the verified site
+    /// boundaries and protected call stack from the plan. The selector,
+    /// argument registers and instruction effects come from the raw CPU.
+    pub(crate) fn original(
+        &self,
+        r: &mut Registers,
+        m: &mut Space<'_>,
+        fuel: &mut u64,
+    ) -> Result<Option<(S, [u64; 6])>> {
+        let node = self.at(r)?;
+        if let Op::Service { number, .. } = node.op {
+            if *fuel < 2 {
+                *fuel = 0;
+                return Err(Error::Budget);
+            }
+            if r.step(m, fuel)?.is_some() {
+                return Err(Error::InvalidCode);
+            }
+            let call = r.step(m, fuel)?.ok_or(Error::InvalidCode)?;
+            if call.number != number || r.pc != node.end.into() {
+                return Err(Error::InvalidCode);
+            }
+            return Ok(Some((S::resolve(self.isa, call.number), call.args)));
+        }
+        if *fuel == 0 {
+            return Err(Error::Budget);
+        }
+        let expected = match node.op {
+            Op::Call(dest) => self.enter(r, m, node.end).map(|()| Some(u64::from(dest))),
+            Op::Return => self.leave(r, m).map(Some),
+            _ => Ok(None),
+        }
+        .inspect_err(|_| *fuel -= 1)?;
+        if r.step(m, fuel)?.is_some() || expected.is_some_and(|pc| pc != r.pc) {
+            return Err(Error::InvalidCode);
+        }
+        Ok(None)
     }
 
     /// Charge original instruction counts. A service site is a literal
@@ -202,6 +289,24 @@ impl<S: Site> Plan<S> {
         let mut pc = u64::from(node.end);
         let g = &mut r.g;
         match node.op {
+            Op::X86(op) => op.run(r, m, pc)?,
+            Op::Arm(op) => op.run(r, m)?,
+            Op::Call(dest) => {
+                self.enter(r, m, node.end)?;
+                if self.isa == Cpu::X64 {
+                    r.g[4] -= 8;
+                    m.put(r.g[4], 8, pc)?;
+                } else {
+                    r.g[30] = pc;
+                }
+                pc = dest.into();
+            }
+            Op::Return => {
+                pc = self.leave(r, m)?;
+                if self.isa == Cpu::X64 {
+                    r.g[4] += 8;
+                }
+            }
             Op::Set(dst, value, n) => g[dst as usize] = value.get(g) & mask(n.into()),
             Op::Field(dst, v, shift, n) => {
                 let old = g[dst as usize] & !(65535 << shift);
@@ -243,7 +348,7 @@ impl<S: Site> Plan<S> {
                 }
             }
             Op::Jump(c, dest) => {
-                if c.take(r.flags) {
+                if c.take(r) {
                     pc = dest.into();
                 }
             }
@@ -289,132 +394,6 @@ impl Reader<'_, '_> {
     }
 }
 
-fn x64<S: Site>(image: &Image<'_>, pc: u32) -> Result<(Op<S>, u32)> {
-    let mut d = Reader { image, pc };
-    let mut op = d.byte()?;
-    let rex = if (64..80).contains(&op) {
-        let r = op;
-        op = d.byte()?;
-        r
-    } else {
-        0
-    };
-    let size = if rex & 8 == 0 { 4 } else { 8 };
-    let low = |b: u8| (b & 7) | ((rex & 1) << 3);
-    let high = |b: u8| ((b >> 3) & 7) | ((rex & 4) << 1);
-    let step = match op {
-        0xb8..=0xbf => {
-            let v = d.take(size as usize)?;
-            let dst = low(op);
-            if dst == 0 && d.raw(2) == Ok(&[0x0f, 0x05]) {
-                d.pc += 2;
-                Op::Service {
-                    site: S::resolve(Cpu::X64, v),
-                    number: v,
-                }
-            } else {
-                Op::Set(dst, Source::Value(v), size)
-            }
-        }
-        0x89 | 0x8b | 0x39 | 0x3b | 0x31 | 0x33 | 0x01 | 0x03 | 0x29 | 0x2b => {
-            let m = d.byte()?;
-            let (reg, rm) = (high(m), low(m));
-            if m >> 6 == 3 {
-                let (dst, src) = if op & 2 != 0 { (reg, rm) } else { (rm, reg) };
-                match op {
-                    0x89 | 0x8b => Op::Set(dst, Source::Reg(src), size),
-                    0x39 | 0x3b | 0x01 | 0x03 | 0x29 | 0x2b => Op::Arithmetic {
-                        left: dst,
-                        right: Source::Reg(src),
-                        sub: op & 0x20 != 0,
-                        compare: op & 0x10 != 0,
-                        flags: true,
-                        dst,
-                        size,
-                    },
-                    0x31 | 0x33 if dst == src => Op::Arithmetic {
-                        left: dst,
-                        right: Source::Reg(dst),
-                        sub: true,
-                        compare: false,
-                        flags: true,
-                        dst,
-                        size,
-                    },
-                    _ => return bad(),
-                }
-            } else {
-                if !matches!(op, 0x89 | 0x8b) || m >> 6 == 0 && m & 7 == 5 {
-                    return bad();
-                }
-                if m & 7 == 4 && (d.byte()? != 0x24 || rex & 2 != 0) {
-                    return bad();
-                }
-                let offset = match m >> 6 {
-                    0 => 0,
-                    1 => d.imm(1)?,
-                    _ => d.imm(4)?,
-                };
-                Op::Access {
-                    load: op == 0x8b,
-                    base: rm,
-                    offset,
-                    data: reg,
-                    size,
-                }
-            }
-        }
-        0x81 | 0x83 => {
-            let m = d.byte()?;
-            let kind = (m >> 3) & 7;
-            if m >> 6 != 3 || !matches!(kind, 0 | 5 | 7) {
-                return bad();
-            }
-            let val = d.imm(if op == 0x81 { 4 } else { 1 })?;
-            Op::Arithmetic {
-                left: low(m),
-                right: Source::Value(val),
-                sub: kind != 0,
-                compare: kind == 7,
-                flags: true,
-                dst: low(m),
-                size,
-            }
-        }
-        0x0f | 0xe9 | 0xeb | 0x70..=0x7f if rex == 0 => {
-            let cond = match op {
-                0xe9 | 0xeb => Cond::Always,
-                _ => {
-                    let tag = if op == 0x0f {
-                        let next = d.byte()?;
-                        if next & 0xf0 != 0x80 {
-                            return bad();
-                        }
-                        next
-                    } else {
-                        op
-                    };
-                    match tag & 15 {
-                        4 => Cond::Eq,
-                        5 => Cond::Ne,
-                        12 => Cond::Lt,
-                        13 => Cond::Ge,
-                        14 => Cond::Le,
-                        15 => Cond::Gt,
-                        _ => return bad(),
-                    }
-                }
-            };
-            let offset = d.imm(if matches!(op, 0x0f | 0xe9) { 4 } else { 1 })?;
-            Op::Jump(cond, branch(d.pc, offset)?)
-        }
-        _ => return bad(),
-    };
-    // An instruction cannot span segments in the direct memory backend.
-    image.file_range(pc.into(), (d.pc - pc) as usize, true)?;
-    Ok((step, d.pc))
-}
-
 fn arm<S: Site>(image: &Image<'_>, pc: u32) -> Result<(Op<S>, u32)> {
     if pc % 4 != 0 {
         return bad();
@@ -441,6 +420,9 @@ fn arm<S: Site>(image: &Image<'_>, pc: u32) -> Result<(Op<S>, u32)> {
                 _ => return bad(),
             } & mask(size.into());
             if dst == 8 && d.raw(4) == Ok(&0xd4000001u32.to_le_bytes()) {
+                if value > u64::from(u32::MAX) {
+                    return bad();
+                }
                 d.pc += 4;
                 Op::Service {
                     site: S::resolve(Cpu::Arm64, value),
@@ -490,21 +472,30 @@ fn arm<S: Site>(image: &Image<'_>, pc: u32) -> Result<(Op<S>, u32)> {
             data: dst,
             size: n,
         }
-    } else if w & 0xfc000000 == 0x14000000 {
-        Op::Jump(Cond::Always, branch(pc, signed(u64::from(w), 26) << 2)?)
+    } else if w & 0x7c000000 == 0x14000000 {
+        let target = branch(pc, signed(u64::from(w), 26) << 2)?;
+        if w >> 31 != 0 {
+            Op::Call(target)
+        } else {
+            Op::Jump(Cond::Always, target)
+        }
+    } else if w == 0xd65f03c0 {
+        Op::Return
     } else if w & 0xff000010 == 0x54000000 {
-        let cond = match w & 15 {
-            0 => Cond::Eq,
-            1 => Cond::Ne,
-            10 => Cond::Ge,
-            11 => Cond::Lt,
-            12 => Cond::Gt,
-            13 => Cond::Le,
-            _ => return bad(),
-        };
+        let cond = Cond::Arm((w & 15) as u8);
         Op::Jump(cond, branch(pc, signed(u64::from(w >> 5), 19) << 2)?)
+    } else if w & 0x7e000000 == 0x34000000 || w & 0x7e000000 == 0x36000000 {
+        let (bits, check) = if w & (1 << 25) == 0 {
+            (19, mask(size.into()))
+        } else {
+            (14, 1u64 << (((w >> 26) & 32) | ((w >> 19) & 31)))
+        };
+        Op::Jump(
+            Cond::Bits(dst, check, w & (1 << 24) != 0),
+            branch(pc, signed(u64::from(w >> 5), bits) << 2)?,
+        )
     } else {
-        return bad();
+        Op::Arm(a64::decode(w, pc)?)
     };
     Ok((step, d.pc))
 }

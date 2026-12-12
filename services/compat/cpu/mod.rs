@@ -64,6 +64,10 @@ pub struct Registers {
     pc: u64,
     g: [u64; 32],
     flags: Flags,
+    // Private to the interpreter. A guest store can affect a saved
+    // return address, never the matching continuation or expected SP.
+    returns: [(u32, u32); 16],
+    depth: u8,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Call {
@@ -83,6 +87,8 @@ impl Registers {
             pc,
             g,
             flags: Flags::default(),
+            returns: [(0, 0); 16],
+            depth: 0,
         }
     }
     pub fn cpu(&self) -> Cpu {
@@ -191,3 +197,6 @@ pub fn numeric_leaf(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod control;

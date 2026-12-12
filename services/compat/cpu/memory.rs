@@ -141,9 +141,13 @@ impl<'m> Space<'m> {
         if !matches!(n, 1 | 2 | 4 | 8) {
             return Err(Error::Bounds);
         }
-        let mut word = [0u8; 8];
-        word[..n].copy_from_slice(&self.data[self.bytes(addr, n, false, fetch)?]);
-        Ok(u64::from_le_bytes(word))
+        let data = &self.data[self.bytes(addr, n, false, fetch)?];
+        Ok(match n {
+            1 => data[0].into(),
+            2 => u16::from_le_bytes(data.try_into().unwrap()).into(),
+            4 => u32::from_le_bytes(data.try_into().unwrap()).into(),
+            _ => u64::from_le_bytes(data.try_into().unwrap()),
+        })
     }
     pub(super) fn constrain(&mut self, start: u64, end: u64) {
         self.code = Some((start, end));
@@ -158,6 +162,35 @@ impl<'m> Space<'m> {
     }
     pub fn get(&self, addr: u64, n: usize) -> Result<u64> {
         self.number(addr, n, false)
+    }
+    // Serve a decoder from at most one executable file-backed span.
+    // Preserve a JNI leaf's narrower symbol boundary, including when the
+    // last byte of the symbol is also the last byte of a load.
+    pub(super) fn instruction(&self, addr: u64, out: &mut [u8; 15]) -> Result<usize> {
+        let cap = if let Some((start, end)) = self.code {
+            if addr < start || addr >= end {
+                return Err(Error::Execute);
+            }
+            (end - addr).min(15) as usize
+        } else {
+            15
+        };
+        for span in &self.spans {
+            if let Some(offset) = addr.checked_sub(span.at)
+                && offset < span.exec as u64
+            {
+                let offset = offset as usize;
+                let n = cap.min(span.exec - offset);
+                let start = span.start + offset;
+                if n == 15 {
+                    out.copy_from_slice(&self.data[start..start + 15]);
+                } else {
+                    out[..n].copy_from_slice(&self.data[start..start + n]);
+                }
+                return Ok(n);
+            }
+        }
+        Err(Error::Address)
     }
     pub fn put(&mut self, addr: u64, n: usize, value: u64) -> Result<()> {
         if !matches!(n, 1 | 2 | 4 | 8) {
@@ -195,6 +228,10 @@ impl<'m> Space<'m> {
 
 #[cfg(test)]
 impl Space<'_> {
+    pub(crate) fn same_bytes(&self, other: &Space<'_>) -> bool {
+        self.data == other.data
+    }
+
     // In labelled decoder tests only, supply one arbitrary instruction.
     pub(super) fn test_prefix(&mut self, data: &[u8]) {
         self.data[..data.len()].copy_from_slice(data);

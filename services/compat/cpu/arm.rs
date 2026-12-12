@@ -6,7 +6,7 @@ use super::{Call, Error, Flags, Registers, Result, Space, mask, signed};
 fn valid(b: bool) -> Result<()> {
     if b { Ok(()) } else { Err(Error::Instruction) }
 }
-fn condition(f: Flags, tag: u32) -> bool {
+pub(super) fn condition(f: Flags, tag: u32) -> bool {
     if tag >= 14 {
         return true;
     }
@@ -21,7 +21,7 @@ fn condition(f: Flags, tag: u32) -> bool {
     };
     yes ^ (tag & 1 != 0)
 }
-fn shift(x: u64, mode: u32, count: usize, n: usize) -> Result<u64> {
+pub(super) fn shift(x: u64, mode: u32, count: usize, n: usize) -> Result<u64> {
     let bits = 8 * n;
     valid(count < bits)?;
     let x = x & mask(n);
@@ -39,10 +39,10 @@ fn shift(x: u64, mode: u32, count: usize, n: usize) -> Result<u64> {
         _ => return Err(Error::Instruction),
     }) & mask(n))
 }
-fn ones(n: usize) -> u64 {
+pub(super) fn ones(n: usize) -> u64 {
     if n == 64 { u64::MAX } else { (1u64 << n) - 1 }
 }
-fn bit_mask(w: u32, n: usize) -> Result<u64> {
+pub(super) fn bit_mask(w: u32, n: usize) -> Result<u64> {
     let s = (w >> 10) & 63;
     let raw = ((w >> 16) & 64) | (!s & 63);
     valid(raw >= 2)?;
@@ -214,23 +214,53 @@ pub(super) fn step(r: &mut Registers, mem: &mut Space<'_>) -> Result<Option<Call
             c.wrapping_sub(m)
         };
         set(r, rd, result, n);
-    } else if w & 0x7fe00c00 == 0x1a800000 {
+    } else if w & 0x3fe00800 == 0x1a800000 {
         let v = if condition(r.flags, (w >> 12) & 15) {
             a
         } else {
-            b
+            let other = if w & (1 << 30) != 0 { !b } else { b };
+            other.wrapping_add(u64::from(w >> 10 & 1))
         };
         set(r, rd, v, n);
+    } else if w & 0x3fe00410 == 0x3a400000 {
+        if condition(r.flags, (w >> 12) & 15) {
+            let value = if w & (1 << 11) != 0 { rm as u64 } else { b };
+            r.flags.arithmetic(a, value, n, w & (1 << 30) != 0, true);
+        } else {
+            r.flags = Flags {
+                n: w & 8 != 0,
+                z: w & 4 != 0,
+                c: w & 2 != 0,
+                v: w & 1 != 0,
+                ..Flags::default()
+            };
+        }
     } else if w & 0xbf000000 == 0x18000000 {
         let size = if w & (1 << 30) != 0 { 8 } else { 4 };
         let at = r.pc.wrapping_add(signed((w >> 5) as u64, 19) << 2);
         set(r, rd, mem.get(at, size)?, size);
-    } else if w & 0x3f000000 == 0x39000000 || w & 0x3f200000 == 0x38000000 {
+    } else if w & 0x3f000000 == 0x39000000
+        || w & 0x3f200000 == 0x38000000
+        || w & 0x3f200c00 == 0x38200800
+    {
         let size = 1usize << (w >> 30);
         let scaled = w & (1 << 24) != 0;
-        let index = if scaled { 0 } else { (w >> 10) & 3 };
+        let indexed = !scaled && w & (1 << 21) != 0;
+        let index = if scaled || indexed { 0 } else { (w >> 10) & 3 };
         valid(index != 2 && (index == 0 || rn == 31 || rn != rd))?;
-        let off = if scaled {
+        let off = if indexed {
+            let offset = match (w >> 13) & 7 {
+                2 => reg(r, rm, 4),
+                3 | 7 => reg(r, rm, 8),
+                6 => signed(reg(r, rm, 4), 32),
+                _ => return Err(Error::Instruction),
+            };
+            if w & 4096 == 0 {
+                offset
+            } else {
+                offset.wrapping_mul(size as u64)
+            }
+        } else if scaled {
             u64::from((w >> 10) & 4095) * size as u64
         } else {
             signed(u64::from(w >> 12), 9)

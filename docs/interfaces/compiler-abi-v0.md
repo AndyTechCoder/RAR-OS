@@ -88,3 +88,48 @@ input, EOF, negative errors, bad guest addresses, denial, ordinary status
 and exhaustion. Require exact output and error streams, exit or fault,
 effects and unmodified source in both execution paths and both boards.
 Compare instruction counts within one ISA.
+
+## Implemented integer profile
+
+The static graph follows reachable file-backed code only. There are
+at most 1024 operations. A direct-target call enqueues both its target
+and continuation. Each task has an independent stack of 16 expected
+continuations and entry stack pointers, outside its writable address
+space. Check the SP range and 16-byte alignment at each call. Before a
+return, require the recorded SP and exact destination in X30 or on the
+AMD64 software stack. Reject a return with no caller. The static profile
+has no register-indirect jumps, function pointers, callbacks into host
+code, exception unwinding, floating point or vector operations.
+
+* **AMD64.** One optional REX prefix. Byte, dword and qword register
+  and memory MOV, MOVZX from byte, MOVABS, LEA, ADD, OR, AND, SUB, XOR,
+  CMP and TEST, NEG, INC and DEC, immediate IMUL, SETcc, SHL, SHR and SAR
+  with immediate, one or CL counts on dword and qword operands. Address
+  forms include signed displacement, REX-extended base and scaled index,
+  and RIP-relative addressing. Legacy high byte registers are excluded.
+  Allow register PUSH and POP, direct relative CALL, RET, JMP and short
+  and near Jcc. A service gate is MOV EAX or RAX with an immediate
+  selector followed by SYSCALL. Preserve the low-width parts of the
+  destination as required and clear upper bits for dword register writes.
+* **A64.** W and X wide moves, ADD and SUB including flag-setting
+  comparisons with immediate or unshifted registers, logical register
+  operations with immediate shifts and optional inversion, logical
+  bitmask immediates, SBFM and UBFM extracts and shifts, integer MADD
+  and MSUB, conditional select, increment, inversion and negation,
+  conditional compare against a register or immediate, ADR, ADRP and
+  NOP. Load or store 1, 2, 4 or 8 bytes with scaled unsigned offset,
+  unscaled offset, pre-index, post-index or extended register offset.
+  LDP/STP use two 4- or 8-byte values. Validate SP alignment and
+  writeback overlaps. Branches are B, BL, B.cond, CBZ, CBNZ, TBZ,
+  TBNZ and RET X30. A service gate is a constant MOVZ or MOVN into W8
+  or X8 followed by SVC 0. SP and the zero register are distinct.
+* **Both.** Some mnemonic variants and operand combinations remain
+  outside this subset. Only complete decoded operations can be branch
+  targets. A service gate costs two original instructions. A stack
+  guard failure costs one. Check a small PC lookup against the complete
+  address and fall back to binary search for collisions. A hit is
+  never a grant. Direct execution decodes the original immutable
+  instructions and confirms the exact number at each service gate.
+  Adaptation evaluates the typed plan. Both use the same checked
+  address space and grant boundary. The simpler JNI leaf profile
+  remains separate and cannot issue a process service request.

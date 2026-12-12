@@ -548,3 +548,6 @@ fn creation_is_durable_even_after_a_read_only_handle_closes() {
 
 #[path = "checksums.rs"]
 mod checksums;
+
+#[path = "throughput.rs"]
+mod throughput;

@@ -21,19 +21,34 @@ impl Operand {
 struct Decoder<'a, 'm> {
     r: &'a mut Registers,
     mem: &'a mut Space<'m>,
-    start: u64,
+    bytes: [u8; 15],
+    valid: usize,
+    cursor: usize,
     next: u64,
     rex: u8,
     n: usize,
 }
 impl Decoder<'_, '_> {
     fn take(&mut self, n: usize) -> Result<u64> {
-        if self.next - self.start + n as u64 > 15 {
-            return Err(Error::Instruction);
+        let end = self.cursor + n;
+        if end > self.valid {
+            if end > 15 {
+                return Err(Error::Instruction);
+            }
+            // Recover the exact fault class of the unsatisfied fetch.
+            self.mem.fetch(self.next, n)?;
+            return Err(Error::Execute);
         }
-        let value = self.mem.fetch(self.next, n)?;
+        let data = &self.bytes[self.cursor..end];
         self.next += n as u64;
-        Ok(value)
+        self.cursor = end;
+        Ok(match n {
+            1 => data[0].into(),
+            2 => u16::from_le_bytes(data.try_into().unwrap()).into(),
+            4 => u32::from_le_bytes(data.try_into().unwrap()).into(),
+            8 => u64::from_le_bytes(data.try_into().unwrap()),
+            _ => return Err(Error::Instruction),
+        })
     }
     fn displacement(&mut self, n: usize) -> Result<u64> {
         Ok(signed(self.take(n)?, n * 8))
@@ -332,6 +347,40 @@ impl Decoder<'_, '_> {
                     self.alu(op >> 3, dst, self.load(src, size)?, size)?;
                 }
             }
+            0xc1 | 0xd1 | 0xd3 if n >= 4 => {
+                let byte = self.take(1)? as u8;
+                let group = (byte >> 3) & 7;
+                let dst = self.operand(byte, n)?;
+                if !matches!(group, 4 | 5 | 7) {
+                    return Err(Error::Instruction);
+                }
+                let bits = n * 8;
+                let count = match op {
+                    0xc1 => self.take(1)? as usize,
+                    0xd1 => 1,
+                    _ => self.r.g[1] as usize,
+                } & (bits - 1);
+                let x = self.load(dst, n)?;
+                let mut v = x;
+                if count != 0 {
+                    v = match group {
+                        4 => x << count,
+                        5 => x >> count,
+                        _ => ((signed(x, bits) as i64) >> count) as u64,
+                    };
+                    let f = &mut self.r.flags;
+                    f.logical(v, n);
+                    f.c = x & (1 << if group == 4 { bits - count } else { count - 1 }) != 0;
+                    if count == 1 {
+                        f.v = match group {
+                            4 => f.n != f.c,
+                            5 => x >> (bits - 1) != 0,
+                            _ => false,
+                        };
+                    }
+                }
+                self.put(dst, n, v)?;
+            }
             0x69 | 0x6b => {
                 let (src, dst) = self.pair(n)?;
                 let immediate = if op == 0x6b {
@@ -378,8 +427,12 @@ impl Decoder<'_, '_> {
 
 pub(super) fn step(r: &mut Registers, mem: &mut Space<'_>) -> Result<Option<Call>> {
     let start = r.pc;
+    let mut bytes = [0; 15];
+    let valid = mem.instruction(start, &mut bytes)?;
     let mut machine = Decoder {
-        start,
+        bytes,
+        valid,
+        cursor: 0,
         next: start,
         r,
         mem,
