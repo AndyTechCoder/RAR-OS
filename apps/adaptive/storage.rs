@@ -150,6 +150,10 @@ fn serve()->Result<(),Error>{
     let mut medium=Media::open()?;
     // This task owns its entire static scratch in its private address space.
     let scratch=unsafe{&mut *core::ptr::addr_of_mut!(STAGING)};
+    #[cfg(rar_compat)]
+    if matches!(command,DUAL|RESUME){
+        return serve_two(command,medium,key,scratch);
+    }
     let mut volume=match command {
         CREATE=>{
             let vol=Volume::provision_lab(&mut medium,key)?;
@@ -195,10 +199,11 @@ pub fn service()->! {
 
 static mut STAGING:[u8;MAX]=[0;MAX];
 
-pub fn save(t:&Tree<'_>)->Result<(),FileError>{
+pub fn save(t:&Tree<'_>)->Result<(),FileError>{save_as(t,SAVE)}
+fn save_as(t:&Tree<'_>,which:u32)->Result<(),FileError>{
     let snapshot=t.snapshot();
     outbox(snapshot);
-    if call(SEND,1,u64::from(SAVE)+snapshot.len()as u64)!=0{return Err(FileError::Uncertain);}
+    if call(SEND,1,u64::from(which)+snapshot.len()as u64)!=0{return Err(FileError::Uncertain);}
     let end=ticks().saturating_add(2000);
     loop{
         match call(RECV,1,0){
@@ -322,4 +327,74 @@ fn reopen_with(storage:&mut[u8],command:u32)->Tree<'_>{
     inbox(&mut storage[..len]);
     send(1,STOP);
     Tree::open(storage,len).unwrap()
+}
+
+#[cfg(rar_compat)] const DUAL:u32=5;
+#[cfg(rar_compat)] const RESUME:u32=6;
+#[cfg(rar_compat)] const PRIVATE:u32=0x20000000;
+
+#[cfg(rar_compat)]
+fn serve_two(command:u32,mut medium:Media,key:[u8;32],scratch:&mut[u8])->Result<(),Error>{
+    use crate::services::partition::Area;
+    let (mut docs,mut apps)=if command==DUAL{
+        let docs=Area::Documents.provision(&mut medium,key)?;
+        let apps=Area::Apps.provision(&mut medium,key)?;
+        send(0,1);
+        (docs,apps)
+    }else{
+        let (docs,n)=Area::Documents.mount(&mut medium,key,scratch)?;
+        outbox(&scratch[..n]); send(0,n as u32);
+        if request()!=RESUME{return Err(Error::Invalid);}
+        let (apps,n)=Area::Apps.mount(&mut medium,key,scratch)?;
+        outbox(&scratch[..n]); send(0,n as u32);
+        (docs,apps)
+    };
+    loop {
+        let word=request();
+        if word==STOP{return Ok(());}
+        let volume=match word&0xf0000000 {
+            SAVE=>&mut docs, PRIVATE=>&mut apps, _=>return Err(Error::Invalid),
+        };
+        let size=(word&0x0fffffff)as usize;
+        let bytes=scratch.get_mut(..size).ok_or(Error::Capacity)?;
+        inbox(bytes);
+        let tree=Tree::open(bytes,size).map_err(|_|Error::Corrupt)?;
+        volume.commit(&mut medium,&tree)?;
+        send(0,size as u32);
+    }
+}
+
+#[cfg(rar_compat)]
+pub fn private(t:&Tree<'_>)->crate::contract::types::Result<()>{
+    save_as(t,PRIVATE).map_err(|_|crate::contract::types::Error::Uncertain)
+}
+
+/// Slot 0 has a private staging array, distinct from slot 1's array.
+/// Lend it only within the selected entry case, once per boot.
+#[cfg(rar_compat)]
+pub fn volumes(resume:bool,run:impl FnOnce(&mut[u8],usize,&mut[u8],usize)){
+    use core::sync::atomic::{AtomicBool,Ordering};
+    static USED:AtomicBool=AtomicBool::new(false);
+    assert!(!USED.swap(true,Ordering::AcqRel));
+    exchange_fixture().unwrap();
+    // SAFETY: entry cases are exclusive, no references escape to another
+    // case, no threads and the slot never restarts. The two slices cannot
+    // alias. Neither is mapped into the optional service.
+    let storage=unsafe{&mut *core::ptr::addr_of_mut!(STAGING)};
+    let (docs,apps)=storage.split_at_mut(MAX/2);
+    let (size,n)=if resume{
+        let open=|slot:&mut[u8]|{
+            send(1,RESUME);
+            let len=receive(1)as usize;
+            assert!((16..=slot.len()).contains(&len));
+            inbox(&mut slot[..len]);
+            len
+        };
+        (open(docs),open(apps))
+    }else{
+        send(1,DUAL);assert_eq!(receive(1),1);
+        (0,0)
+    };
+    run(docs,size,apps,n);
+    finish_session();
 }

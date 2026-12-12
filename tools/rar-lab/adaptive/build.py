@@ -1,5 +1,6 @@
 """Fixed compiler recipe. No build scripts, host crates or candidate tools."""
 import io
+import struct
 import tarfile
 import time
 
@@ -58,7 +59,28 @@ def run(argv):
         print("RAR-LAB:resident-kib", high, "status", proc.returncode, file=sys.stderr)
 
 
-def build(arch, packer):
+def image_usage(data, arch):
+    """Check the fixed three-segment toolchain plan before embedding."""
+    check(len(data) in range(232, 2097153) and data[:7] == b"\x7fELF\x02\x01\x01", "user ELF")
+    check(arch in ("arm64", "x86_64") and struct.unpack_from("<HHI", data, 16) ==
+          (2, 183 if arch == "arm64" else 62, 1), "user machine")
+    entry, start = struct.unpack_from("<QQ", data, 24)
+    check(start == 64 and entry == 0x400000 and struct.unpack_from("<HHH", data, 52) ==
+          (64, 56, 3), "user headers")
+    allocated = {}
+    end = entry
+    for i, (name, flags) in enumerate((("code", 5), ("constant", 4), ("mutable", 6))):
+        kind, mode, at, addr, phys, size, mem, align = struct.unpack_from("<II6Q", data, start+56*i)
+        check(kind == 1 and flags == mode and addr == phys == end and align == 4096 and
+              at % 4096 == 0 and at+size <= len(data) and 0 <= size <= mem and mem and
+              (flags != 5 or 0 < size == mem), "user segment")
+        allocated[name] = (mem+4095)//4096*4096
+        end += allocated[name]
+    check(end <= 0x600000, "user image reservation")
+    return dict(file=len(data), mapped=end-entry, sha256=digest(data), **allocated)
+
+
+def build(arch, packer, optional=False):
     resource.setrlimit(resource.RLIMIT_AS, (256 * 1024**2, 2147483648))
     src = sys.stdin.buffer.read(16777217)
     check(0 < len(src) <= 16777216, "source cap")
@@ -78,11 +100,22 @@ def build(arch, packer):
               "-Ccodegen-units=1",
               "-Clinker=/usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld", "-Cdebuginfo=0", "-Cstrip=symbols", "-Cno-redzone=yes",
               "-Coverflow-checks=yes", "--remap-path-prefix=/tmp=rar"]
+    check(type(optional) is bool, "profile")
+    if optional:
+        common += ["--cfg", "rar_compat"]
     elf = common + ["--target", isa + "-unknown-none", "-Crelocation-model=static",
                     "-Ccode-model=small", "-Clink-arg=-zmax-page-size=4096",
                     "-Clink-arg=--threads=1", "-Clink-arg=-Tlayout.ld"]
     Path("layout.ld").write_text(SCRIPT.replace("BASE", "0x400000"))
-    run([*elf, "apps/adaptive/main.rs", "-o", "application.elf"])
+    users = [("apps/adaptive/main.rs", "application.elf")]
+    if optional:
+        users.append(("apps/compat/main.rs", "runtime.elf"))
+    for source, name in users:
+        run([*elf, source, "-o", name])
+        path = Path(name)
+        check(path.stat().st_size <= 2097152, "user file reservation")
+        usage = image_usage(path.read_bytes(), arch)
+        print("RAR-LAB:elf", name, json.dumps(usage, sort_keys=True), file=sys.stderr)
     if arch == "arm64":
         Path("layout.ld").write_text(SCRIPT.replace("BASE", "0x40080000"))
         run([*elf, "nucleus/adaptive/arm64.rs", "-o", "guest.bin"])

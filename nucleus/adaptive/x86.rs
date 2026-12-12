@@ -210,6 +210,8 @@ pub extern "sysv64" fn trap(frame:*mut arch::Trap,saved:u64)->u64 {
     let f=unsafe{&mut *frame};
     if f.cs!=0x1b || f.ss!=0x23 {fatal("RAR-PANIC:TRAP-ORIGIN");}
     let valid=r.images.x86_frame(id,f.rip,f.rsp,[f.ds,f.es,f.fs,f.gs]);
+    #[cfg(rar_compat)]
+    if valid {r.cpu.sample(f.rsp);}
     let mut reschedule=true;
     match f.vector {
         32 => { unsafe{out(0x20,0x20);} r.cpu.interrupt(); }

@@ -82,6 +82,8 @@ extern "C" fn dispatch(irq:u64,address:u64)->u64 {
     let frame=unsafe{&mut *(address as *mut Frame)};
     if frame.psr & 31 !=0 {fatal("TRAP-ORIGIN");}
     let valid=r.images.arm_frame(id,frame.pc,frame.sp);
+    #[cfg(rar_compat)]
+    if valid {r.cpu.sample(frame.sp);}
     let mut reschedule=true;
     if irq==1 {
         virt::acknowledge();

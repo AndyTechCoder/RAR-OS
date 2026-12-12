@@ -6,6 +6,8 @@ pub mod contract;
 pub use contract::{Error, Result, Rights, bridge, storage};
 #[path = "../../services/adaptive/appview.rs"]
 pub mod appview;
+#[path = "../../services/adaptive/drawer.rs"]
+pub mod drawer;
 #[path = "host.rs"]
 pub mod host;
 #[path = "../../apps/compat/installed.rs"]
@@ -147,6 +149,43 @@ fn main() {
                 let layout = Layout::new(w, a.view(), 0, true).unwrap();
                 paint(w, Content::Controls(&layout));
             }
+        }
+    }
+    for (width, height, theme) in [
+        (320, 480, Theme::Paper),
+        (640, 480, Theme::Ink),
+        (256, 384, Theme::Contrast),
+    ] {
+        let start = Start {
+            cpu: Cpu::Arm64,
+            item: Item::Trail,
+            preference: Preference::Automatic,
+        };
+        let request = Rights::VIEW
+            .with(Rights::DOCUMENT)
+            .with(Rights::COARSE)
+            .with(Rights::NOTIFY);
+        for review in [
+            None,
+            Some(drawer::Review::new(start, Route::Adapted, request, None).unwrap()),
+        ] {
+            let mut pixels = vec![0; usize::from(width) * usize::from(height)];
+            let prefs = Preferences {
+                theme,
+                large_text: width == 256,
+                ..Preferences::STANDARD
+            };
+            let ui = drawer::Drawer::new(width, height, prefs, review).unwrap();
+            let mut cache = Cache::new();
+            let mut c =
+                services::paint::Canvas::new(&mut pixels, width, height, &mut cache).unwrap();
+            ui.draw(&mut c, None);
+            let mut output = std::io::BufWriter::new(std::io::stdout().lock());
+            write!(output, "P6\n{width} {height}\n255\n").unwrap();
+            for p in pixels {
+                output.write_all(&p.to_be_bytes()[1..]).unwrap();
+            }
+            output.flush().unwrap();
         }
     }
 }

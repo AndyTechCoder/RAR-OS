@@ -1,0 +1,145 @@
+//! Lab-only observations of the trusted presentation. User content never
+//! becomes serial text. Reproduce the digest and pixels from the same
+//! signed release and input frames in an isolated host test.
+#![forbid(unsafe_code)]
+use super::{
+    catalog::Store,
+    contract::{
+        bridge::{Route, Unsupported},
+        protocol::{Channel, Item, State, Stats},
+        types::{Digest, Error, Result, Text},
+        view::Phase,
+    },
+    launch::{Front, Page},
+    services::sha256::Sha256,
+};
+
+pub struct Monitor {
+    hash: Sha256,
+    pages: Text<256>,
+    pub notifications: usize,
+}
+fn route(r: Route) -> u8 {
+    match r {
+        Route::Adapted => b'A',
+        Route::Direct => b'D',
+        Route::Fallback(Unsupported::ProgressIndicator) => b'P',
+        Route::Fallback(Unsupported::DeviceControl) => b'G',
+        Route::Native => b'N',
+    }
+}
+fn code(item: Item, r: Route) -> Result<u8> {
+    let v = match item {
+        Item::Trail => b'T',
+        Item::Update => b'U',
+        Item::Pages => b'P',
+        Item::Card => b'C',
+        Item::Journal => b'J',
+        Item::Coast => b'B',
+        Item::Family => b'F',
+        _ => return Err(Error::Policy),
+    };
+    Ok(match r {
+        Route::Direct => v.to_ascii_lowercase(),
+        Route::Fallback(Unsupported::ProgressIndicator) => b'R',
+        Route::Fallback(Unsupported::DeviceControl) => b'G',
+        _ => v,
+    })
+}
+impl Monitor {
+    pub fn new() -> Self {
+        Self {
+            hash: Sha256::new(),
+            pages: Text::EMPTY,
+            notifications: 0,
+        }
+    }
+    fn field(&mut self, bytes: &[u8]) {
+        self.hash
+            .update(&(bytes.len() as u32).to_le_bytes())
+            .unwrap();
+        self.hash.update(bytes).unwrap();
+    }
+    pub fn observe<S: Store, C: Channel>(
+        &mut self,
+        ui: &mut Front<'_, '_, S, C>,
+    ) -> Result<(char, Stats)> {
+        let display = ui.workspace.seat.active();
+        self.field(&ui.sequence().to_le_bytes());
+        for n in [
+            display.width,
+            display.height,
+            display.scale,
+            ui.access().bits(),
+        ] {
+            self.field(&n.to_le_bytes());
+        }
+        self.field(ui.draft().as_bytes());
+        if let Some((title, body)) = ui.notice() {
+            if (title, body) != ("Walking log", "Distance saved") {
+                return Err(Error::Integrity);
+            }
+            self.field(title.as_bytes());
+            self.field(body.as_bytes());
+            self.notifications += 1;
+        }
+        let mut stats = Stats::default();
+        let page = match ui.page() {
+            Page::Native => {
+                self.field(ui.workspace.note.text().as_bytes());
+                self.field(&ui.workspace.preferences.encode());
+                b'N'
+            }
+            Page::Library => b'.',
+            Page::Problem(e) => return Err(e),
+            Page::Sheet(r) => {
+                self.field(&[route(r.selected())]);
+                self.field(&r.rights.bits().to_le_bytes());
+                if r.update { b'^' } else { b'?' }
+            }
+            Page::Application if ui.portal.phase() != Phase::Foreground => b'-',
+            Page::Application => {
+                let item = ui.active().ok_or(Error::State)?.item;
+                let selection = ui.portal.selected()?;
+                self.field(&[route(selection.route)]);
+                self.field(&selection.release.source);
+                let picture = ui.portal.picture()?;
+                stats = picture.stats;
+                self.field(&stats.revision.to_le_bytes());
+                if let Some(state) = picture.state() {
+                    self.field(&match state {
+                        State::Input => [1, 0],
+                        State::Output => [2, 0],
+                        State::Exit(v) => [3, v],
+                        State::Signal(v) => [4, v],
+                    });
+                    self.field(picture.stdout());
+                    self.field(picture.stderr());
+                    if let Some(image) = picture.image() {
+                        self.field(&picture.frame().to_le_bytes());
+                        self.field(image);
+                    }
+                } else {
+                    self.field(picture.controls.title.as_bytes());
+                    self.field(&picture.controls.focus.to_le_bytes());
+                    for n in picture.controls.nodes() {
+                        self.field(&n.id.to_le_bytes());
+                        self.field(n.text.as_bytes());
+                        self.field(n.hint.as_bytes());
+                        self.field(&n.value.to_le_bytes());
+                        self.field(&n.maximum.to_le_bytes());
+                        self.field(&[n.clickable as u8, n.enabled as u8, n.visible as u8]);
+                    }
+                }
+                code(item, selection.route)?
+            }
+        };
+        let mark = char::from(page);
+        self.pages.push(mark.encode_utf8(&mut [0; 4]))?;
+        self.field(&[page]);
+        Ok((mark, stats))
+    }
+    pub fn result(&self) -> (&str, Digest) {
+        (self.pages.as_str(), self.hash.clone().finalize())
+    }
+}

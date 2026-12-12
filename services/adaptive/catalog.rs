@@ -340,6 +340,26 @@ impl<S: Store> Catalog<S> {
             .map_err(mobile_error)?;
         Ok(app)
     }
+    /// Only the trusted launcher may look up an installed version. Bind
+    /// the read to the current account and the verified publisher. A fresh
+    /// launch will verify the exact release again, including its digest.
+    pub fn installed(&mut self, selection: Choice) -> Result<Option<u32>> {
+        self.ready()?;
+        let package = selection.validate()?;
+        let key = self
+            .broker
+            .storage_key(self.now, package)
+            .map_err(mobile_error)?;
+        let version = self
+            .store
+            .record(&key)?
+            .map(|record| {
+                Stored::parse(record, &key, package, selection.release.origin).map(|s| s.version)
+            })
+            .transpose()?;
+        self.ready()?;
+        Ok(version)
+    }
     pub fn approve(&mut self, selection: Choice, consent: Consent) -> Result<()> {
         self.ready()?;
         if self.pending.is_some() {

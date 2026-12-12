@@ -21,6 +21,7 @@ pub enum Hit {
     Back,
     Close,
     Library,
+    Upgrade,
     Pause,
     Body,
     Control(Command),
@@ -139,7 +140,26 @@ impl Window {
             wide,
         })
     }
+    pub fn badge(&self) -> Rect {
+        Rect::new(
+            self.library.right(),
+            self.nav.y,
+            self.pause.x - self.library.right(),
+            self.nav.h,
+        )
+    }
+    pub fn send(&self) -> Rect {
+        Rect::new(
+            self.content.right() - 59,
+            self.content.bottom() - 57,
+            44,
+            44,
+        )
+    }
     pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
+        if self.item == Item::Trail && self.badge().contains(x, y) {
+            return Some(Hit::Upgrade);
+        }
         for (r, action) in [
             (self.close, Hit::Close),
             (self.back, Hit::Back),

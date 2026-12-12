@@ -26,7 +26,18 @@ static mut BUFFERS: agent::Buffers = agent::Buffers::EMPTY;
 static mut PACKET_DATA: [u8; LIMIT] = [0; LIMIT];
 
 fn probe() {
-    for op in [INPUT, OUTPUT, DISPLAY, MODE, LIVE, IDLE, DISK, LINK, WIRE] {
+    for op in [
+        INPUT,
+        OUTPUT,
+        DISPLAY,
+        MODE,
+        LIVE,
+        IDLE,
+        DISK,
+        LINK,
+        WIRE,
+        STACK_SAMPLE,
+    ] {
         assert_eq!(call(op, if op == OUTPUT { 65 } else { 0 }, 0), DENIED);
     }
     for target in [1, 2, 3, 4, 5, u64::MAX] {

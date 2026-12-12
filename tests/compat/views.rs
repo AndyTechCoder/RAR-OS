@@ -5,6 +5,8 @@
 pub mod appview;
 #[path = "../../sdk/compat/mod.rs"]
 pub mod contract;
+#[path = "../../services/adaptive/drawer.rs"]
+pub mod drawer;
 #[allow(unused_attributes)]
 #[path = "../../services/adaptive/lib.rs"]
 pub mod services;

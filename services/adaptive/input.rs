@@ -13,7 +13,7 @@ pub enum Key {
     Move(Movement,bool), Scroll(bool), Recall, Delete,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub enum Dispatch { Redraw(Rect), Edit([Rect;4]), Mode, Save, Finish, Ignored }
+pub enum Dispatch { Redraw(Rect), Edit([Rect;4]), Mode, Save, Finish, Applications, Ignored }
 
 /// Keep insertion visible without renumbering logical offsets on resize.
 /// For jumps across long paragraphs, scan the affected text once.
@@ -76,6 +76,7 @@ fn edit(w:&mut Workspace<'_>,epoch:u64,device:u8,text:&str,now:u64)->Result<Disp
 fn activate(w:&mut Workspace<'_>,action:Action,now:u64,point:Option<(i32,i32)>)->Result<Dispatch,Failure>{
     let change=w.perform(action,now)?;
     match change{
+        Resulting::Applications=>return Ok(Dispatch::Applications),
         Resulting::Save=>return Ok(Dispatch::Save),
         Resulting::Unchanged=>return Ok(Dispatch::Ignored),
         Resulting::PlaceCaret=>if let Some((x,y))=point{

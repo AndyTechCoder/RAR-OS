@@ -100,6 +100,8 @@ pub struct Scheduler {
     live: u8,
     queues: [[Mailbox; TASKS]; TASKS],
     preemptions: [u64; TASKS],
+    #[cfg(rar_compat)]
+    samples:[u64;TASKS],
     ticks: u64,
     idle:u64,
     wake:[u64;TASKS],
@@ -111,10 +113,19 @@ impl Scheduler {
     pub const fn new() -> Self {
         Self {
             current:0, live:(1 << TASKS) - 1, queues:[[Mailbox::EMPTY; TASKS]; TASKS],
+            #[cfg(rar_compat)]
+            samples:[0;TASKS],
             preemptions:[0;TASKS], ticks:0, idle:0, wake:[0;TASKS], remaining:4096,link:wire_gate::Gate::new(),
         }
     }
 
+    #[cfg(rar_compat)]
+    pub fn sample(&mut self,sp:u64){
+        if (STACK..=TOP).contains(&sp)&&matches!(self.current,0|APP_SLOT){
+            let high=&mut self.samples[self.current];
+            *high=(*high).max(TOP-sp);
+        }
+    }
     pub fn retire(&mut self) {
         let id=self.current;
         self.live &= !(1 << id);
@@ -160,6 +171,8 @@ impl Scheduler {
                 0
             }
             PREEMPTIONS => self.preemptions[from],
+            #[cfg(rar_compat)]
+            STACK_SAMPLE if from==0&&matches!(a,0|4)&&b==0=>self.samples[a as usize],
             LIVE if from == 0 => u64::from(self.live),
             EXIT => { self.retire(); 0 }
             SEND | RECV if matches!((from,a), (0,1|3)|(1|3,0)) || application_peer(from,a) => {
@@ -235,6 +248,26 @@ mod tests {
         other[96]=3;
         assert_eq!(elf::parse(&other,183),Err(elf::Error::Entry));
     }
+    #[test]
+    #[cfg(rar_compat)]
+    fn sample_is_a_read_only_shell_diagnostic(){
+        let mut s=Scheduler::new();let mut board=Probe(0);
+        s.sample(TOP-128);
+        s.sample(TOP+1);s.sample(STACK-1);
+        assert_eq!(s.call(STACK_SAMPLE,0,0,&mut board),128);
+        s.current=APP_SLOT;
+        s.sample(TOP-2048);s.sample(TOP-128);
+        for id in 1..TASKS{
+            s.current=id;
+            for target in [0,4]{assert_eq!(s.call(STACK_SAMPLE,target,0,&mut board),DENIED);}
+        }
+        s.retire();s.current=0;
+        assert_eq!(s.call(STACK_SAMPLE,4,0,&mut board),2048);
+        for other in [1,2,3,5,u64::MAX]{assert_eq!(s.call(STACK_SAMPLE,other,0,&mut board),DENIED);}
+        assert_eq!(s.call(STACK_SAMPLE,0,1,&mut board),DENIED);
+        assert_eq!(board.0,0);
+    }
+
     #[test]
     fn optional_channel_owner_wakeup_and_purge(){
         let mut io=Probe(0);

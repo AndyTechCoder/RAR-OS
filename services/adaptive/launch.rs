@@ -1,0 +1,722 @@
+//! Presentation controller for the optional lab workspace. Presentation
+//! sequence, device generation and service epoch are distinct counters.
+//! No handler receives the storage device, UART or framebuffer.
+#![forbid(unsafe_code)]
+use super::{
+    appview::{self, Content},
+    catalog::{self, Selection, Store},
+    contract::{
+        bridge::Preference,
+        protocol::{Action, Channel, Command, Item, Start, State},
+        types::{Cpu, Error, Result, Rights, Text},
+        view::{Input, Phase, Role, legible},
+    },
+    drawer::{Drawer, Review, Target},
+    library,
+    portal::{Delivery, Portal},
+    services::{
+        art,
+        connector::{Event, Frame},
+        display::{self, Contact, KEYBOARD, POINTER, Point, TOUCH},
+        editor::cluster_len,
+        font::{Cache, Face},
+        input::{self, Dispatch},
+        paint::Canvas,
+        render,
+        theme::Style,
+        ui::{Preferences, Rect},
+        workspace::Workspace,
+    },
+    surface::{Hit, Layout, Window},
+};
+
+pub const GRANT_TICKS: u64 = 60000;
+pub const USES: u32 = 64;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Page {
+    Library,
+    Native,
+    Sheet(Review),
+    Application,
+    Problem(Error),
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Change {
+    View,
+    Mode,
+    Save,
+    Finish,
+    Ignored,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Stamp {
+    display: u64,
+    application: Command,
+}
+
+pub struct Front<'a, 'b, S, C> {
+    pub workspace: &'a mut Workspace<'b>,
+    pub portal: &'a mut Portal<S, C>,
+    cpu: Cpu,
+    focus: Option<Target>,
+    active: Option<Start>,
+    grants: Rights,
+    page: Page,
+    painted: Option<Stamp>,
+    sequence: u16,
+    draft: Text<512>,
+    scroll: i32,
+    reveal: bool,
+    notice: Option<(Text<64>, Text<192>)>,
+}
+impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
+    pub fn new(workspace: &'a mut Workspace<'b>, portal: &'a mut Portal<S, C>, cpu: Cpu) -> Self {
+        workspace.app_library = true;
+        Self {
+            workspace,
+            portal,
+            cpu,
+            focus: None,
+            active: None,
+            grants: Rights::NONE,
+            page: Page::Library,
+            painted: None,
+            sequence: 1,
+            draft: Text::EMPTY,
+            scroll: 0,
+            reveal: true,
+            notice: None,
+        }
+    }
+    pub fn page(&self) -> Page {
+        self.page
+    }
+    pub fn sequence(&self) -> u16 {
+        self.sequence
+    }
+    pub fn active(&self) -> Option<Start> {
+        self.active
+    }
+    pub fn access(&self) -> Rights {
+        self.grants
+    }
+    pub fn notice(&self) -> Option<(&str, &str)> {
+        self.notice.as_ref().map(|(a, b)| (a.as_str(), b.as_str()))
+    }
+    pub fn draft(&self) -> &str {
+        self.draft.as_str()
+    }
+    pub fn screen(&self) -> Rect {
+        let d = self.workspace.seat.layout();
+        Rect::new(0, 0, d.width.into(), d.height.into())
+    }
+    pub fn window(&self) -> Result<Window> {
+        let start = self.active.ok_or(Error::Closed)?;
+        let d = self.workspace.seat.layout();
+        Window::new(
+            d.width,
+            d.height,
+            self.workspace.preferences,
+            start.item,
+            self.portal.selected()?.route,
+        )
+    }
+    pub fn drawer(&self) -> Result<Drawer> {
+        let review = match self.page {
+            Page::Library => None,
+            Page::Sheet(r) => Some(r),
+            _ => return Err(Error::State),
+        };
+        let d = self.workspace.seat.layout();
+        Drawer::new(d.width, d.height, self.workspace.preferences, review)
+    }
+    fn stamp(&self) -> Stamp {
+        Stamp {
+            display: self.workspace.seat.epoch(),
+            application: self.portal.command(Action::Finish),
+        }
+    }
+    fn show(&mut self, page: Page) {
+        self.page = page;
+        self.focus = None;
+        self.painted = None;
+        self.workspace.cursor = None;
+        self.scroll = 0;
+        self.reveal = true;
+        self.notice = None;
+    }
+    fn retire(&mut self) {
+        self.active = None;
+        self.grants = Rights::NONE;
+        self.draft.clear();
+        self.show(Page::Library);
+    }
+    /// Transport faults or uncertain effects revoke the presentation
+    /// without sending any application input a second time.
+    pub fn problem(&mut self, e: Error) {
+        if self.portal.discard().is_err() {
+            self.portal.catalog().lock();
+        }
+        self.retire();
+        self.show(Page::Problem(e));
+    }
+    /// Called while awaiting input, even when a confirmation is open.
+    pub fn tick(&mut self, now: u64) -> Result<bool> {
+        if self.active.is_none() {
+            return Ok(false);
+        }
+        let retired = match self.portal.tick(now) {
+            Ok(v) => v,
+            Err(e) => {
+                self.problem(e);
+                true
+            }
+        };
+        if !retired {
+            return Ok(false);
+        }
+        self.sequence = self.sequence.checked_add(1).ok_or(Error::Budget)?;
+        self.retire();
+        Ok(true)
+    }
+    fn review(&mut self, item: Item, update: bool) -> Result<()> {
+        if self.portal.failed() {
+            return Err(Error::Closed);
+        }
+        let mut start = Start {
+            item,
+            cpu: self.cpu,
+            preference: Preference::Automatic,
+        };
+        let mut choice = match catalog::select::<()>(None, true, || library::review(start))? {
+            Selection::Worker(choice) => choice,
+            Selection::Native(_) => return Err(Error::Policy),
+        };
+        if item == Item::Trail {
+            match self.portal.catalog().installed(choice)? {
+                Some(2) => {
+                    start.item = Item::Update;
+                    choice = library::review(start)?;
+                }
+                Some(1) | None => (),
+                _ => return Err(Error::Rollback),
+            }
+        }
+        let review = Review::new(
+            start,
+            choice.route,
+            choice.release.request,
+            update.then_some(self.grants),
+        )?;
+        self.show(Page::Sheet(review));
+        Ok(())
+    }
+    fn select(&mut self, target: Target, now: u64) -> Result<()> {
+        match (self.page, target) {
+            (Page::Library, Target::Native(app)) => {
+                let Selection::Native(resolved) =
+                    catalog::select(Some(app), !self.portal.failed(), || Err(Error::State))?
+                else {
+                    return Err(Error::Policy);
+                };
+                self.workspace.switch(resolved).map_err(|_| Error::State)?;
+                self.show(Page::Native);
+            }
+            (Page::Library, Target::Package(item)) => self.review(item, false)?,
+            (Page::Sheet(r), Target::Cancel) => self.show(if r.update {
+                Page::Application
+            } else {
+                Page::Library
+            }),
+            (Page::Sheet(mut r), Target::Toggle(right)) => {
+                r.toggle(right)?;
+                self.page = Page::Sheet(r);
+            }
+            (Page::Sheet(mut r), Target::Route) => {
+                r.route();
+                self.page = Page::Sheet(r);
+            }
+            (Page::Sheet(r), Target::Confirm) => {
+                let choice = library::review(r.start)?;
+                if choice.route != r.selected() {
+                    return Err(Error::Policy);
+                }
+                let result = if r.update {
+                    self.portal.update(r.start, r.rights)?
+                } else {
+                    self.portal.start(
+                        r.start,
+                        r.rights,
+                        now.checked_add(GRANT_TICKS).ok_or(Error::Budget)?,
+                        USES,
+                    )?
+                };
+                self.active = Some(r.start);
+                self.grants = r.rights;
+                self.draft.clear();
+                self.show(Page::Application);
+                self.complete(result)?;
+            }
+            _ => return Err(Error::Denied),
+        }
+        Ok(())
+    }
+    fn complete(&mut self, result: Delivery) -> Result<()> {
+        self.notice = None;
+        self.reveal = true;
+        match result {
+            Delivery::Visible => {
+                let id = self.portal.command(Action::Finish).invocation;
+                if self.grants.allows(Rights::NOTIFY)
+                    && let Some(n) = self.portal.catalog().notice(id)?
+                {
+                    self.notice = Some((Text::new(n.title())?, Text::new(n.body())?));
+                }
+            }
+            Delivery::Hidden(_) => (),
+            Delivery::Finished => self.retire(),
+            Delivery::Refused(e) => {
+                self.retire();
+                self.show(Page::Problem(e));
+            }
+        }
+        Ok(())
+    }
+    fn invoke(&mut self, action: Action) -> Result<()> {
+        let result = self.portal.act(action)?;
+        self.complete(result)
+    }
+    fn press(&mut self, target: Hit, x: i32, y: i32) -> Result<()> {
+        let foreground = self.portal.phase() == Phase::Foreground;
+        let w = self.window()?;
+        match target {
+            Hit::Close | Hit::Library => self.invoke(Action::Finish),
+            Hit::Back if !foreground || self.portal.picture()?.state().is_some() => {
+                self.invoke(Action::Finish)
+            }
+            Hit::Back => self.invoke(Action::Event(Input::Back)),
+            Hit::Pause if !foreground => self.invoke(Action::Resume),
+            Hit::Pause
+                if matches!(
+                    self.portal.picture()?.state(),
+                    Some(State::Exit(_) | State::Signal(_))
+                ) =>
+            {
+                Ok(())
+            }
+            Hit::Pause => self.invoke(Action::Pause),
+            _ if !foreground => Ok(()),
+            Hit::Upgrade => self.review(Item::Update, true),
+            Hit::Control(command) => {
+                let result = self.portal.deliver(command)?;
+                self.complete(result)
+            }
+            Hit::Body => {
+                let picture = self.portal.picture()?;
+                match picture.state() {
+                    Some(State::Input)
+                        if picture.image().is_some() && w.picture().contains(x, y) =>
+                    {
+                        self.invoke(Action::Keys(Text::new("n")?))
+                    }
+                    Some(State::Input) if picture.image().is_none() && w.send().contains(x, y) => {
+                        self.enter()
+                    }
+                    Some(State::Output) => self.invoke(Action::Drain),
+                    _ => Ok(()),
+                }
+            }
+        }
+    }
+    fn enter(&mut self) -> Result<()> {
+        if self.portal.phase() != Phase::Foreground {
+            return Ok(());
+        }
+        let picture = self.portal.picture()?;
+        match picture.state() {
+            Some(State::Input) if picture.image().is_some() => {
+                self.invoke(Action::Keys(Text::new("n")?))
+            }
+            Some(State::Input) => {
+                let mut text = self.draft;
+                text.push("\n")?;
+                self.invoke(Action::Keys(text))?;
+                self.draft.clear();
+                Ok(())
+            }
+            Some(State::Output) => self.invoke(Action::Drain),
+            None => {
+                let Some(node) = picture.controls.focused() else {
+                    return Ok(());
+                };
+                let action = if node.clickable {
+                    Input::Activate(node.id)
+                } else {
+                    Input::Next
+                };
+                self.invoke(Action::Event(action))
+            }
+            _ => self.invoke(Action::Finish),
+        }
+    }
+    fn text(&mut self, data: Option<&str>) -> Result<()> {
+        if self.portal.phase() != Phase::Foreground {
+            return Ok(());
+        }
+        let picture = self.portal.picture()?;
+        let mut edited = Text::EMPTY;
+        let focus = match picture.state() {
+            Some(State::Input) if picture.image().is_some() => {
+                if let Some(value) = data {
+                    return self.invoke(Action::Keys(Text::new(value)?));
+                }
+                return Ok(());
+            }
+            Some(State::Input) => {
+                edited = self.draft;
+                None
+            }
+            None => {
+                let Some(n) = picture.controls.focused().filter(|n| n.role == Role::Edit) else {
+                    return Ok(());
+                };
+                edited.push(n.text.as_str())?;
+                Some(n.id)
+            }
+            _ => return Ok(()),
+        };
+        if let Some(data) = data {
+            let max = if focus.is_some() { 384 } else { 511 };
+            if !legible(data) || data.len() > max - edited.len() {
+                return Ok(());
+            }
+            edited.push(data)?;
+        } else {
+            if edited.is_empty() {
+                return Ok(());
+            }
+            let s = edited.as_str();
+            let mut cut = 0;
+            loop {
+                let next = cut + cluster_len(&s[cut..]);
+                if next >= s.len() {
+                    break;
+                }
+                cut = next;
+            }
+            edited = Text::new(&s[..cut])?;
+        }
+        if let Some(id) = focus {
+            self.invoke(Action::Event(Input::Replace(
+                id,
+                Text::new(edited.as_str())?,
+            )))
+        } else {
+            self.draft = edited;
+            Ok(())
+        }
+    }
+
+    fn tap(&mut self, x: i32, y: i32, now: u64) -> Result<()> {
+        if self.notice.take().is_some() {
+            return Ok(());
+        }
+        match self.page {
+            Page::Library | Page::Sheet(_) => {
+                if let Some(target) = self.drawer()?.hit(x, y) {
+                    self.focus = None;
+                    self.select(target, now)?;
+                }
+            }
+            Page::Application => {
+                let w = self.window()?;
+                let mut target = w.hit(x, y);
+                if target == Some(Hit::Body) && self.portal.phase() == Phase::Foreground {
+                    let picture = self.portal.picture()?;
+                    if picture.state().is_none() {
+                        let layout = Layout::new(w, &picture.controls, self.scroll, false)?;
+                        target = layout.hit(x, y);
+                    }
+                }
+                if let Some(hit) = target {
+                    self.press(hit, x, y)?;
+                }
+            }
+            Page::Problem(_) => self.show(Page::Library),
+            Page::Native => return Err(Error::State),
+        }
+        Ok(())
+    }
+    fn key(&mut self, key: u8, now: u64) -> Result<()> {
+        if self.notice.take().is_some() {
+            return Ok(());
+        }
+        match self.page {
+            Page::Library | Page::Sheet(_) => match key {
+                1 => {
+                    if let Some(target) = self.focus {
+                        self.select(target, now)?;
+                    }
+                }
+                2 if matches!(self.page, Page::Sheet(_)) => self.select(Target::Cancel, now)?,
+                3 | 4 | 10..=13 => {
+                    self.focus = Some(self.drawer()?.focus(self.focus, matches!(key, 3 | 11 | 13)))
+                }
+                _ => (),
+            },
+            Page::Application => {
+                let visible = self.portal.phase() == Phase::Foreground;
+                match key {
+                    1 if !visible => self.invoke(Action::Resume)?,
+                    1 => self.enter()?,
+                    2 => self.press(Hit::Back, 0, 0)?,
+                    19 => self.press(Hit::Pause, 0, 0)?,
+                    _ if !visible => (),
+                    3 | 4 if self.portal.picture()?.state().is_none() => {
+                        self.invoke(Action::Event(if key == 3 {
+                            Input::Next
+                        } else {
+                            Input::Previous
+                        }))?
+                    }
+                    5 => self.text(None)?,
+                    8 if self.active.is_some_and(|v| v.item == Item::Trail) => {
+                        self.review(Item::Update, true)?
+                    }
+                    16 | 17 => {
+                        self.reveal = false;
+                        self.scroll = (self.scroll + if key == 16 { -48 } else { 48 }).max(0);
+                    }
+                    18 if self.portal.picture()?.state() == Some(State::Input) => {
+                        self.invoke(Action::Eof)?
+                    }
+                    _ => (),
+                }
+            }
+            Page::Problem(_) => self.show(Page::Library),
+            Page::Native => return Err(Error::State),
+        }
+        Ok(())
+    }
+    fn dispatch(&mut self, frame: Frame<'_>, now: u64) -> Result<Change> {
+        if frame.event == Event::Stop {
+            if self.active.is_some() {
+                self.invoke(Action::Finish)?;
+                if matches!(self.page, Page::Problem(_)) {
+                    return Ok(Change::View);
+                }
+            }
+            return Ok(Change::Finish);
+        }
+        let logical = Frame {
+            epoch: self.workspace.seat.epoch(),
+            event: frame.event,
+        };
+        if self.page == Page::Native || matches!(frame.event, Event::Change(_) | Event::Scale(_)) {
+            let result = input::frame(self.workspace, logical, now);
+            return Ok(match result {
+                Ok(Dispatch::Mode) => {
+                    self.reveal = true;
+                    if self.active.is_some() && self.portal.phase() == Phase::Foreground {
+                        self.invoke(Action::Resize)?;
+                    }
+                    Change::Mode
+                }
+                Ok(Dispatch::Applications) => {
+                    self.show(Page::Library);
+                    Change::View
+                }
+                Ok(Dispatch::Save) => Change::Save,
+                Ok(Dispatch::Ignored) => Change::Ignored,
+                _ => Change::View,
+            });
+        }
+        match frame.event {
+            Event::Touch(x, y) | Event::Pointer(x, y) | Event::Click(x, y) => {
+                let touch = matches!(frame.event, Event::Touch(..));
+                let click = !matches!(frame.event, Event::Pointer(..));
+                let seat = &mut self.workspace.seat;
+                let mut contact = Contact {
+                    display: seat.active().id,
+                    epoch: seat.epoch(),
+                    device: if touch { TOUCH } else { POINTER },
+                    phase: if click {
+                        display::Phase::Down
+                    } else {
+                        display::Phase::Move
+                    },
+                    position: Point { x, y },
+                    slot: 0,
+                };
+                let Ok(Some(point)) = seat.contact(contact) else {
+                    return Ok(Change::Ignored);
+                };
+                self.workspace.cursor = (!touch).then_some(point);
+                if click {
+                    contact.phase = display::Phase::Up;
+                    if seat.contact(contact) != Ok(Some(point)) {
+                        return Ok(Change::Ignored);
+                    }
+                    self.tap(point.x.into(), point.y.into(), now)?;
+                }
+            }
+            Event::Key(code) if self.workspace.seat.inputs() & KEYBOARD != 0 => {
+                self.key(code, now)?
+            }
+            Event::Text(device, value)
+                if self.workspace.seat.inputs() & device != 0
+                    && matches!(device, KEYBOARD | TOUCH)
+                    && self.page == Page::Application
+                    && self.notice.is_none() =>
+            {
+                self.text(Some(value))?
+            }
+            _ => return Ok(Change::Ignored),
+        }
+        Ok(Change::View)
+    }
+
+    /// Reject stale events before any handler. A successful dispatch
+    /// cannot be repeated between paints, even when it leaves the app epoch
+    /// alone (for example a pointer move or a permission toggle).
+    pub fn event(&mut self, frame: Frame<'_>, now: u64) -> Result<Change> {
+        if self.tick(now)?
+            || frame.epoch != u64::from(self.sequence)
+            || self.painted != Some(self.stamp())
+        {
+            return Err(Error::Stale);
+        }
+        if self.sequence > 255 || self.sequence == 255 && frame.event != Event::Stop {
+            return Err(Error::Budget);
+        }
+        self.sequence += 1;
+        self.painted = None;
+        match self.dispatch(frame, now) {
+            Ok(c) => Ok(c),
+            Err(e) => {
+                self.problem(e);
+                Ok(Change::View)
+            }
+        }
+    }
+    fn paint_app(&mut self, pixels: &mut [u32], cache: &mut Cache, damage: Rect) -> Result<()> {
+        let w = self.window()?;
+        let ok = if self.portal.phase() == Phase::Foreground {
+            let picture = self.portal.picture()?;
+            if let Some(image) = picture.image() {
+                appview::draw(w, Content::Bitmap(image), pixels, cache, damage)
+            } else if let Some(state) = picture.state() {
+                appview::draw(
+                    w,
+                    Content::Console {
+                        state,
+                        stdout: picture.stdout(),
+                        stderr: picture.stderr(),
+                        draft: self.draft.as_str(),
+                    },
+                    pixels,
+                    cache,
+                    damage,
+                )
+            } else {
+                let layout = Layout::new(w, &picture.controls, self.scroll, self.reveal)?;
+                self.scroll = layout.scroll;
+                self.reveal = false;
+                appview::draw(w, Content::Controls(&layout), pixels, cache, damage)
+            }
+        } else {
+            appview::draw(w, Content::Paused, pixels, cache, damage)
+        };
+        if !ok {
+            return Err(Error::Bounds);
+        }
+        Ok(())
+    }
+    /// Draw only from a live, checked view. The board checks authorization
+    /// again just before handing a finished frame to the physical presenter.
+    pub fn paint(&mut self, pixels: &mut [u32], cache: &mut Cache) -> Result<()> {
+        let s = self.screen();
+        let (width, height) = (s.w as u16, s.h as u16);
+        match self.page {
+            Page::Native => {
+                if !render::render(self.workspace, pixels, cache, s) {
+                    return Err(Error::Bounds);
+                }
+            }
+            Page::Library | Page::Sheet(_) => {
+                let mut c = Canvas::new(pixels, width, height, cache).ok_or(Error::Bounds)?;
+                self.drawer()?.draw(&mut c, self.focus);
+            }
+            Page::Application => self.paint_app(pixels, cache, s)?,
+            Page::Problem(e) => {
+                let mut c = Canvas::new(pixels, width, height, cache).ok_or(Error::Bounds)?;
+                problem(&mut c, s, self.workspace.preferences, e);
+            }
+        }
+        if self.page != Page::Native {
+            let mut c = Canvas::new(pixels, width, height, cache).ok_or(Error::Bounds)?;
+            if let Some((title, body)) = self.notice() {
+                message(&mut c, self.window()?, title, body);
+            }
+            if let Some(p) = self.workspace.cursor {
+                art::cursor(&mut c, p.x.into(), p.y.into());
+            }
+        }
+        self.painted = Some(self.stamp());
+        Ok(())
+    }
+}
+fn message(c: &mut Canvas<'_>, w: Window, title: &str, body: &str) {
+    let st = w.style;
+    let p = st.color;
+    let width = w.content.w.min(320);
+    let r = Rect::new(w.content.center().0 - width / 2, w.content.y, width, 80);
+    c.rounded(r, st.item_corner, p.accent);
+    c.rounded(r.inset(2, 2), st.item_corner - 2, p.paper);
+    let x = r.x + 16;
+    c.label(
+        Rect::new(x, r.y + 8, r.w - 60, 28),
+        title,
+        st.label,
+        p.accent,
+        false,
+    );
+    c.label(
+        Rect::new(x, r.y + 34, r.w - 26, 34),
+        body,
+        st.body,
+        p.ink,
+        false,
+    );
+    let pos = (r.right() - 23, r.y + 23);
+    c.path(pos, &[(-4, -4), (4, 4)], 2, p.muted);
+    c.path(pos, &[(-4, 4), (4, -4)], 2, p.muted);
+}
+fn problem(c: &mut Canvas<'_>, s: Rect, prefs: Preferences, error: Error) {
+    let st = Style::from(prefs);
+    let p = st.color;
+    art::backdrop(c, s, st.high_contrast);
+    let message = match error {
+        Error::Denied | Error::Policy => "Permission denied",
+        Error::Revoked | Error::Stale => "Access has expired",
+        Error::Signature | Error::Integrity | Error::Rollback => "Verification failed",
+        Error::Uncertain => "Save unconfirmed",
+        Error::Offline | Error::Closed | Error::Interrupted => "Service offline",
+        Error::Bounds | Error::Budget | Error::Memory => "App limit reached",
+        _ => "App unavailable",
+    };
+    let w = (s.w - 28).min(360);
+    let r = Rect::new((s.w - w) / 2, s.h / 2 - 80, w, 160);
+    c.rounded(r, st.corner, p.paper);
+    c.label(
+        Rect::new(r.x + 9, r.y + 14, r.w - 18, 58),
+        message,
+        Face::strong(16),
+        p.ink,
+        true,
+    );
+    let b = Rect::new(r.x + 20, r.bottom() - 68, r.w - 40, 48);
+    c.rounded(b, st.item_corner, p.accent);
+    c.label(b, "Back to Apps", st.label, p.on_accent, true);
+}

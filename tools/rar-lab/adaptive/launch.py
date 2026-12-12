@@ -127,10 +127,12 @@ def boot(arch, scenario, nonce, episode, volume):
     args = profile(arch)
     # A guest can only solicit the next fixed lab event, once and in order.
     # No host paths, filenames, guest commands or shell are accepted.
-    mode = {"boot": b"B", "workspace": b"W", "persistence": b"P" if episode == 1 else b"R",
+    optional = scenario in ("apps_arm64", "apps_x64")
+    mode = {"apps_arm64": b"G" if episode == 1 else b"g",
+            "apps_x64": b"X" if episode == 1 else b"x", "boot": b"B", "workspace": b"W", "persistence": b"P" if episode == 1 else b"R",
             "session": b"J" if episode == 1 else b"A", "paired_read": b"T"}[scenario]
     exchanges = [(b"RAR-LAB:READY", nonce + b"\n" + mode)]
-    if scenario in ("persistence", "workspace", "session", "paired_read"):
+    if optional or scenario in ("persistence", "workspace", "session", "paired_read"):
         for i in range(4):
             exchanges.append((f"RAR-LAB:VOLUME-{i}".encode(), volume[i*8:i*8+8] + b"\n"))
     if scenario == "workspace":
@@ -149,6 +151,10 @@ def boot(arch, scenario, nonce, episode, volume):
     if mode == b"J":
         frames, snapshots = session_frames(nonce)
         exchanges.extend((b"RAR-LAB:NEXT", payload) for payload in frames)
+    if optional:
+        frames, snapshots, _, _ = app_frames(nonce, episode)
+        exchanges.extend((b"RAR-LAB:NEXT", payload) for payload in frames)
+        exchanges.append((b"RAR-LAB:RETURN", b"Y"))
     exchanges.append((b"RAR-LAB:COMPLETE", None))
     result = dict(episode=episode, argv=args, frames=[], elapsed_ms=[], complete=False)
     deadline = time.monotonic() + 40
@@ -191,6 +197,12 @@ def boot(arch, scenario, nonce, episode, volume):
                         if step in snapshots:
                             result["frames"].append(capture(len(result["frames"])))
                         step += 1
+                    if optional and trigger == b"RAR-LAB:NEXT":
+                        if step in snapshots:
+                            result["frames"].append(capture(episode*20 + len(result["frames"])))
+                        step += 1
+                    if optional and trigger == b"RAR-LAB:RETURN":
+                        result["frames"].append(capture(episode*20 + len(result["frames"])))
                     proc.stdin.write(reply)
                     proc.stdin.flush()
             return result
@@ -222,7 +234,7 @@ def launch(arch, scenario, expected, nonce, second, volume):
     check(re.fullmatch("[0-9a-f]{32}", volume), "volume fixture")
     resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024**2,) * 2)
     check(re.fullmatch("[0-9a-f]{8}", second) and second != nonce, "second challenge")
-    check(scenario in ("boot", "workspace", "persistence", "session"), "fixed scenario")
+    check(scenario in ("boot", "workspace", "persistence", "session", "apps_arm64", "apps_x64"), "fixed scenario")
     check(re.fullmatch("[0-9a-f]{8}", nonce), "nonce")
     blob = sys.stdin.buffer.read(16777217)
     artifact(arch, blob, expected)
@@ -231,6 +243,6 @@ def launch(arch, scenario, expected, nonce, second, volume):
     with open("/tmp/data.bin", "xb") as f:
         f.truncate(8388608)
     results = [boot(arch, scenario, nonce.encode(), 1, volume.encode())]
-    if scenario in ("persistence","session") and results[0]["complete"]:
+    if scenario in ("persistence","session","apps_arm64","apps_x64") and results[0]["complete"]:
         results.append(boot(arch, scenario, second.encode(), 2, volume.encode()))
     print(json.dumps(results))

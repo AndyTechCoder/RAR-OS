@@ -31,7 +31,7 @@ pub struct Continuity{
     pub note:u32, pub revision:u32, pub pos:Position, pub unsaved:bool,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub enum Resulting{Changed,Unchanged,Save,PlaceCaret}
+pub enum Resulting{Changed,Unchanged,Save,PlaceCaret,Applications}
 
 pub struct Workspace<'a>{
     docs:Tree<'a>,
@@ -53,6 +53,7 @@ pub struct Workspace<'a>{
     pub error:Option<Failure>,
     pub save_error:Option<Failure>,
     pub gallery:u32,
+    pub app_library:bool,
     session:u64,
     app:App,
     instances:[Instance;4],
@@ -76,7 +77,7 @@ impl<'a> Workspace<'a>{
         Ok(Self{session,docs,note,seat:Seat::new(PANEL,TOUCH)?,terminal:Terminal::new(),
                 preferences,folder,selected:id,first_visible:0,trash:false,dialog:None,
                 field:Text::new(),keyboard:false,shift:false,cursor:None,captured:[None;11],focus:Focus::Editor,
-                error:None,save_error:None,gallery:0,app:App::Notes,instances,next_instance:2,readonly,
+                error:None,save_error:None,gallery:0,app_library:false,app:App::Notes,instances,next_instance:2,readonly,
                 changes:None,last_theme:Theme::Paper,note_folder:folder})
     }
 
@@ -324,6 +325,7 @@ impl<'a> Workspace<'a>{
             return Err(Failure::Busy);
         }
         match action{
+            Applications if self.app_library=>return Ok(Resulting::Applications),
             Switch(app)=>self.switch(app)?,
             Open(id)=>self.open(id)?,
             Select(id) if self.app==App::Files=>{self.docs.get(id)?;self.selected=id;}

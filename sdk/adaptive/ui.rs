@@ -62,7 +62,7 @@ impl App {
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Action {
-    Switch(App), Open(u32), Select(u32), Back, New, NewFolder, Save, Copy, Rename, Trash, Restore(u32),
+    Applications, Switch(App), Open(u32), Select(u32), Back, New, NewFolder, Save, Copy, Rename, Trash, Restore(u32),
     ToggleTrash, Up, Down, ToggleTheme, ToggleContrast, ToggleSize, ToggleMotion, ToggleArt,
     Undo, Redo, Edit, FocusCommand, FocusField, Submit, Dismiss, Key(char), Erase, Keyboard, More, None,
 }

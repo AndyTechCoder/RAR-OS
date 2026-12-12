@@ -230,3 +230,32 @@ sampling for the 128 by 80 framebuffer. Preserve the original picture,
 discard the high X byte and clip all writes to the window. The shell
 can revoke focus or close the app independently of its content. Exiting
 the optional profile leaves no framebuffer or service access in the worker.
+
+## Native launch and input
+
+The optional workspace offers a fifth dock target, Apps. Its launcher lists
+the four native applications first. Native selection never needs a worker
+request or a private-record read. Every other selection opens a trusted
+access sheet with the catalog title, source family, route and individual
+permissions. Private storage starts selected when requested. Other optional
+permissions start off. A direct launch is a separate choice. Scope limits
+are ten minutes and at most 64 operations per mobile capability. A running
+Trail log may offer a signed update through the route control. Show only
+retained capabilities for confirmation. Cancel or expiry never installs it.
+A relaunch resolves the current version from the authenticated record
+before presenting the proposal. Denial or an unreadable record cannot
+trigger a different handler.
+
+Use native connector frames with a nonzero one-byte **presentation
+sequence** in the epoch field in the optional lab session. Each accepted
+frame consumes it, including a pointer move or a sheet change. Never wrap.
+A rejected replay has no effect. Bind the latest sequence to the real
+display epoch and, when visible, the invocation and app epoch checked by
+the portal. The shell also invalidates the sequence on an asynchronous
+retirement. On resize, use the new display metrics and request a new
+picture before honoring input. Pressed controls, pointer, text, scroll,
+pause, resume, back, close, keyboard focus and authorization belong to the
+native input path. Terminal input is a bounded unsubmitted line until the
+send action. Pause removes app content. An expired presentation is erased
+and returns to the library. Losing the optional service cannot revoke
+native application access.

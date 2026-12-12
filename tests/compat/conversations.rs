@@ -579,3 +579,9 @@ fn trusted_side_also_bounds_lifetime_writes() {
     );
     assert_eq!(gate.invocation(), None);
 }
+
+#[path = "interaction.rs"]
+mod interaction;
+
+#[path = "replay.rs"]
+mod replay;

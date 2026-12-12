@@ -342,13 +342,15 @@ fn chrome(c: &mut Canvas<'_>, w: Window, paused: bool) {
         Route::Direct => "Direct",
         _ => "Original",
     };
-    let body = Rect::new(
-        w.library.right(),
-        w.nav.y,
-        w.pause.x - w.library.right(),
-        w.nav.h,
-    );
-    let x = body.x + (body.w - st.meta.measure(label) - 24) / 2;
+    let body = w.badge();
+    let update = w.item == Item::Trail && !paused;
+    let shift = if update { 20 } else { 0 };
+    let face = if st.meta.measure(label) + shift + 24 <= body.w {
+        st.meta
+    } else {
+        Face::regular(11)
+    };
+    let x = body.x + (body.w - face.measure(label) - 24 - shift) / 2;
     c.path(
         (x + 8, y),
         &[
@@ -368,10 +370,16 @@ fn chrome(c: &mut Canvas<'_>, w: Window, paused: bool) {
     c.label(
         Rect::new(x + 23, body.y, body.right() - x - 23, body.h),
         label,
-        st.meta,
+        face,
         p.muted,
         false,
     );
+    if update {
+        let a = (x + face.measure(label) + 34).min(body.right() - 8);
+        c.disc(a, y, 8, p.accent);
+        c.path((a, y), &[(-3, -1), (0, -4), (3, -1)], 1, p.on_accent);
+        c.line((a, y - 4), (a, y + 4), 1, p.on_accent);
+    }
     let origin = w.pause.center();
     if paused {
         c.path(origin, &[(-4, -8), (7, 0), (-4, 8), (-4, -8)], 2, p.accent);

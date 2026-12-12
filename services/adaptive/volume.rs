@@ -98,6 +98,8 @@ pub struct Volume {
 impl Volume {
     pub fn read_only(&self)->bool { self.read_only }
     pub fn generation(&self)->u64 { self.current.map_or(0,|h|h.generation) }
+    #[cfg(any(test,rar_compat))]
+    pub fn last_transaction(&self)->u64 { self.last_transaction }
 
     fn headers(disk:&mut impl Block)->Result<[Sector;2],Error>{
         let mut raw=[ZERO;2];

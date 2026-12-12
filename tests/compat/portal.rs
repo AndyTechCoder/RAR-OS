@@ -676,3 +676,17 @@ pub mod library;
 mod conversations;
 #[path = "../../services/adaptive/portal.rs"]
 pub mod portal;
+
+#[path = "../../services/adaptive/appview.rs"]
+pub mod appview;
+#[path = "../../services/adaptive/drawer.rs"]
+pub mod drawer;
+#[path = "../../services/adaptive/launch.rs"]
+pub mod launch;
+#[allow(unused_attributes)]
+#[path = "../../services/adaptive/lib.rs"]
+pub mod services;
+#[path = "../../services/adaptive/surface.rs"]
+pub mod surface;
+
+pub mod monitor;

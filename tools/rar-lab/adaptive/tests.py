@@ -5,12 +5,52 @@ import unittest
 
 HERE = Path(__file__).parent
 scope = {"__name__": "data_only"}
-for name in ("guard", "build", "launch", "pair", "controller", "verify"):
+for name in ("guard", "build", "launch", "app_frames", "pair", "controller", "verify"):
     path = HERE / (name + ".py")
     exec(compile(path.read_text(), str(path), "exec"), scope)
 
 
 class Lab(unittest.TestCase):
+    def test_application_frames(self):
+        path = HERE.parents[2] / "tests/compat/session.hex"
+        self.assertEqual(scope["frame_fixture"](), path.read_text())
+        for n, expected in enumerate(((48, 10), (40, 5)), 1):
+            events, names, pages, opens = scope["app_frames"](b"deadbeef", n)
+            self.assertEqual((len(events),len(names)),expected)
+            self.assertEqual(pages[0],".")
+            self.assertEqual(pages[-1],".")
+            self.assertEqual(events[-1],b"S"+bytes([len(pages)]))
+            self.assertEqual(len(opens),7)
+            self.assertTrue(all(pages[i]==v[0] and v[1]&1 for i,v in opens.items()))
+            self.assertTrue(all(2<=len(packet)<=11 for packet in events))
+            self.assertEqual(sum(e.endswith(b"deadbeef") for e in events),3 if n==1 else 1)
+            self.assertTrue(all(name.isalpha() for name in names.values()))
+        for nonce, n in [(b"abc",1),(b"ABCD0000",2),(b"deadbeef",3),(b"dead\xffeef",1),("deadbeef",1)]:
+            with self.assertRaises(ValueError):
+                scope["app_frames"](nonce,n)
+
+    def test_elf_reservations(self):
+        import struct
+        raw = bytearray(3*4096+120)
+        raw[:7] = b"\x7fELF\x02\x01\x01"
+        struct.pack_into("<HHIQQ",raw,16,2,183,1,0x400000,64)
+        struct.pack_into("<HHH",raw,52,64,56,3)
+        for i,flags in enumerate([5,4,6]):
+            base = 0x400000 + i*4096
+            struct.pack_into("<II6Q", raw, 64+56*i, 1,flags,(i+1)*4096,base,base,120,120,4096)
+        usage = scope["image_usage"]
+        self.assertEqual(usage(raw,"arm64")["mapped"],3*4096)
+        for at, value in [(18,62),(24,1),(32,128),(56,4),(68,7),(73,0xab),
+                          (83,0x50),(96,0),(104,126),(113,8),(218,0x21)]:
+            bad=bytearray(raw)
+            bad[at]=value
+            with self.assertRaises(ValueError,msg=(at,value)):
+                usage(bad,"arm64")
+        with self.assertRaises(ValueError):
+            usage(raw[:200],"arm64")
+        with self.assertRaises(ValueError):
+            usage(raw,"x86_64")
+
     def test_session(self):
         frames, capture = scope["session_frames"](b"feedc0de")
         self.assertEqual(len(frames),39)

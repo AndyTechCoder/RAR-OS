@@ -20,6 +20,32 @@ pub use connected::wire as network;
 #[cfg(target_arch="x86_64")]
 #[allow(dead_code)]
 #[path="../../services/expansion/ne2k.rs"] mod ne2k;
+#[cfg(rar_compat)]
+pub use services::tree;
+#[cfg(rar_compat)]
+#[path="../../sdk/compat/mod.rs"] pub mod contract;
+#[cfg(rar_compat)]
+#[path="../../sdk/adaptive/mailport.rs"] pub mod mailport;
+#[cfg(rar_compat)]
+#[path="../../tests/compat/monitor.rs"] pub mod monitor;
+#[cfg(rar_compat)]
+#[path="../../services/adaptive/appdata.rs"] pub mod appdata;
+#[cfg(rar_compat)]
+#[path="../../services/adaptive/catalog.rs"] pub mod catalog;
+#[cfg(rar_compat)]
+#[path="../../services/adaptive/library.rs"] pub mod library;
+#[cfg(rar_compat)]
+#[path="../../services/adaptive/portal.rs"] pub mod portal;
+#[cfg(rar_compat)]
+#[path="../../services/adaptive/surface.rs"] pub mod surface;
+#[cfg(rar_compat)]
+#[path="../../services/adaptive/appview.rs"] pub mod appview;
+#[cfg(rar_compat)]
+#[path="../../services/adaptive/drawer.rs"] pub mod drawer;
+#[cfg(rar_compat)]
+#[path="../../services/adaptive/launch.rs"] pub mod launch;
+#[cfg(rar_compat)]
+mod optional;
 mod nic;
 mod peer;
 mod storage;
@@ -95,11 +121,15 @@ pub extern "C" fn _start(id:u64)->! {
     let value=u32::from_str_radix(core::str::from_utf8(&text[14..]).unwrap(),16).unwrap();
     probe(1,value);
     probe(3,!value);
-    assert_eq!(call(LIVE,0,0),0b1011);
+    #[cfg(rar_compat)]
+    probe(4,value^0xcafe4711);
+    assert_eq!(call(LIVE,0,0),if cfg!(rar_compat){0b11011}else{0b1011});
     assert_eq!(call(SEND,2,0),DENIED);
     line(&text);
     line(b"RAR-APP:IPC-OK");
     match mode {
+        #[cfg(rar_compat)]
+        b'G'|b'X'|b'g'|b'x'=>optional::session(mode,value),
         b'B'=>(),
         b'L'|b'H'|b'T'=>peer::journey(mode,value),
         b'W'=>video::journey(value),

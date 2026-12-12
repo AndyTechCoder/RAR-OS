@@ -120,3 +120,32 @@ The two-guest phase shares a single bounded launch container. Keep the
 same affinity, scratch and CPU limits and a 40 second deadline for the
 pair. The launcher additionally checks the aggregate resident sizes and
 maintains the 130 second overall wall limit, including the fresh reader.
+
+## Optional application sessions
+
+The reviewed branch controller accepts two additional fixed profiles.
+The arch argument still selects an ARM64 or x86-64 RAR board. The
+apps_arm64 and apps_x64 scenarios independently select the installed app
+CPU. Both use the existing offline peripherals and disk. Each builds the
+native application, optional runtime and kernel twice with rar_compat
+and measures the three page-aligned sections of each user image. The
+native profiles exclude this configuration and never build the runtime.
+
+The launcher reads the synthetic inputs from its own pinned app_frames.py.
+The source revision cannot supply a host command, a new script or a new
+boot profile. The 48-frame first episode and 40-frame second episode include
+one stale replay. Inputs use the same virtual connector as the native
+workspace. Boot a new guest on the same synthetic disk with a different
+challenge and no carried client state. At the end of each episode deliberately
+retire the optional service, present a real native Notes frame and acknowledge
+one further native disk commit. Keep the same per-boot and per-container
+budgets. The launcher accepts exactly 11 and 6 captures respectively.
+All pixels come from private QMP screendumps.
+
+Pure boundary tests compare the pinned gesture stream to the checked-in
+test trace in tests/compat/session.hex. The host replay executes the same
+signed packages over two bounded queues, checks trusted semantic state
+and re-renders every captured view. The lab verifier compares each frame
+and both semantic digests with a replay using the same two challenge
+values. The replay contains no guest I/O, firmware, block device or
+hardware instructions. It complements the independent boot and disk checks.

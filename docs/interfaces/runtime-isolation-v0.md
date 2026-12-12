@@ -135,3 +135,23 @@ address space with at most two spaces. Reject before copying an oversize
 container and before opening a lease on oversize contents. The larger
 independent format ceilings are applicable to host tests. Executable,
 static and stack usage must fit the existing private mappings.
+
+## Development measurements
+
+Only in the optional profile the shell can request the largest observed
+user stack depth for itself or the worker, with register call 16, slot 0
+or 4 and a zero second argument. Sample only a valid saved user SP on
+entry to the supervisor. Return a byte count relative to the fixed stack
+top, never the contents, a program counter, or a pointer. Retain the peak
+through retirement within this boot. No application, storage or link
+task can read these counters. The samples are lower bounds, not a proof
+of the maximum stack depth between traps. The page guards still enforce
+the full limit.
+
+The lab also records actual ELF segment sizes and fixed reservations.
+An allocation-free task has no general heap. Report its image and stack
+limits separately from high-water software counters and from physical
+memory allocated by the virtual machine. Measure user actions including
+synchronous IPC, commit when applicable, layout and scanout in 100 Hz
+guest ticks. Use controller wall time separately. Do not treat simulation
+rates as device results.

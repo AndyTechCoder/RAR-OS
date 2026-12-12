@@ -84,3 +84,29 @@ operations, reset, invalid completions and timeouts retire the queue without
 reclaiming the DMA pages. A timed-out save has an unknown outcome. Keep
 the draft, block implicit retry, and do not acknowledge a successful close.
 Report only a fixed failure class. No sector contents or key material.
+
+## Optional application profile
+
+The private application image may coexist with a document workspace on
+the same disposable virtual disk. Keep sector 0 and 8192 as the document
+headers. Limit each document bank to its first 4096 sectors, including
+the header. The maximum tree needs 2115 sectors of ciphertext and one
+header. The application volume uses the same limit, with an additional
+4096-sector offset for each bank. Reject out-of-bank operations before
+computing physical addresses. The two volumes use separate keys. Continue
+using the document test key, SHA-256 of the 32 public fixture bytes.
+Derive the application test key as SHA-256 of the ASCII domain RARAPPS0
+and the document key in that order. The synthetic data is not confidential
+from the lab operator.
+
+The single disk service admits just the trusted shell. Provision both
+blank pairs explicitly, commit two valid initial snapshots per volume,
+then accept separate requests. Mount both volumes before continuing a
+session. Require two healthy generations in each and increasing transaction
+IDs. The next write uses the highest authenticated transaction ID plus
+one in its own volume. Check for exhaustion. A failure stops writes to
+both until a fresh checked mount. Never format a failed mount, copy a
+record between stores, expose the app volume in Files, or expose a disk
+sector or exchange page to an optional worker. A native-only reader still
+sees only the document headers. The two volumes commit independently.
+There is no cross-volume operation with an atomicity promise.

@@ -24,8 +24,9 @@ impl Geometry {
         let key_h=if w.keyboard && w.seat.inputs()&TOUCH!=0{(height*4/10).clamp(112,234)}else{0};
         let keyboard=Rect::new(0,height-key_h,width,key_h);
         let usable=height-key_h;
+        let dock_width=if w.app_library{264}else{214};
         let nav=if key_h>0{Rect::default()}
-            else if wide {Rect::new((width-214)/2,height-72,214,58)}
+            else if wide {Rect::new((width-dock_width)/2,height-72,dock_width,58)}
             else {Rect::new(0,height-64,width,64)};
         let end=if key_h>0{usable}else{nav.y};
         let window=if wide{
@@ -58,7 +59,7 @@ impl Geometry {
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Look{
-    Title,Label,Status,Tab(App),Paper,Picture,Editor,Icon,Side,SideItem,Command,Output,Item,
+    Title,Label,Status,Tab(App),Library,Paper,Picture,Editor,Icon,Side,SideItem,Command,Output,Item,
     Switch,Button,Key,Dialog,TextField,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -92,9 +93,11 @@ impl<'a,'b> Scene<'a,'b>{
         };
         if !g.nav.empty(){
             let l=if g.wide{g.nav.inset(7,4)}else{g.nav};
+            let n=if w.app_library{5}else{4};
+            let tab=|i:i32|Rect::new(l.x+l.w*i/n,l.y,l.w*(i+1)/n-l.w*i/n,l.h);
+            if w.app_library{push(cell("Apps",Role::Button,tab(4),Action::Applications,Look::Library));}
             for app in App::ALL{
-                let i=app.index()as i32;
-                let b=Rect::new(l.x+l.w*i/4,l.y,l.w*(i+1)/4-l.w*i/4,l.h);
+                let b=tab(app.index()as i32);
                 push(cell(app.name(),Role::Button,b,Action::Switch(app),Look::Tab(app)).selected(w.app()==app));
             }
         }

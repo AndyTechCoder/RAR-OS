@@ -172,6 +172,13 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
             if node.selected{c.rounded(r.inset(3,3),st.item_corner,p.selected);}
             symbol(c,r,node.action,if matches!(node.action,Action::Save|Action::Submit){accent}else{muted});
         }
+        Look::Library=>{
+            let v=if s.g.wide{y}else{y-6};
+            for dx in [-1,1]{for dy in [-1,1]{c.rounded(
+                Rect::new(x+dx*7-6,v+dy*7-6,12,12),3,p.accent);}}
+            if !s.g.wide{c.label(Rect::new(r.x,r.bottom()-21,r.w,18),name,
+                if st.large{Face::strong(12)}else{Face::regular(11)},p.ink,true);}
+        }
         Look::Tab(app)=>{
             let wide=s.g.wide;
             let icon_y=if wide{y}else{y-6};

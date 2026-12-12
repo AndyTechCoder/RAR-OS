@@ -1,0 +1,634 @@
+//! Trusted application picker and per-launch access sheet. The optional
+//! worker cannot draw, populate or change a review.
+#![forbid(unsafe_code)]
+use super::{
+    appview::icon,
+    contract::{
+        bridge::{Preference, Route},
+        protocol::{Item, Start},
+        types::{Error, Result, Rights},
+    },
+    services::{
+        art,
+        font::Face,
+        paint::Canvas,
+        theme::Style,
+        ui::{App, Ink, Preferences, Rect},
+    },
+    surface::name,
+};
+
+const EXTRA: [Item; 6] = [
+    Item::Trail,
+    Item::Pages,
+    Item::Card,
+    Item::Journal,
+    Item::Coast,
+    Item::Family,
+];
+const GRANTS: [(Rights, &str); 4] = [
+    (Rights::DOCUMENT, "Private storage"),
+    (Rights::NOTIFY, "Notifications"),
+    (Rights::COARSE, "Approx. location"),
+    (Rights::PROCESS, "Child processes"),
+];
+
+fn family(item: Item) -> &'static str {
+    match item {
+        Item::Card | Item::Trail | Item::Update | Item::Pages => "Android",
+        _ => "Linux",
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Target {
+    Native(App),
+    Package(Item),
+    Toggle(Rights),
+    Route,
+    Cancel,
+    Confirm,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Review {
+    pub start: Start,
+    pub initial: Route,
+    pub update: bool,
+    pub rights: Rights,
+    limit: Rights,
+}
+impl Review {
+    pub fn new(
+        start: Start,
+        initial: Route,
+        request: Rights,
+        retain: Option<Rights>,
+    ) -> Result<Self> {
+        if !request.allows(Rights::VIEW)
+            || start.preference != Preference::Automatic
+            || !matches!(initial, Route::Adapted | Route::Fallback(_))
+            || !GRANTS
+                .into_iter()
+                .fold(Rights::VIEW, |a, (b, _)| a.with(b))
+                .allows(request)
+        {
+            return Err(Error::Policy);
+        }
+        let limit = retain.map_or(request, |old| request.intersect(old));
+        if !limit.allows(Rights::VIEW) {
+            return Err(Error::Denied);
+        }
+        let rights = if retain.is_some() {
+            limit
+        } else {
+            limit.intersect(Rights::VIEW.with(Rights::DOCUMENT))
+        };
+        Ok(Self {
+            start,
+            initial,
+            update: retain.is_some(),
+            rights,
+            limit,
+        })
+    }
+    pub fn toggle(&mut self, right: Rights) -> Result<()> {
+        if !self.limit.allows(right) || !GRANTS.iter().any(|g| g.0 == right) {
+            return Err(Error::Denied);
+        }
+        self.rights = if self.rights.allows(right) {
+            self.rights.without(right)
+        } else {
+            self.rights.with(right)
+        };
+        Ok(())
+    }
+    pub fn route(&mut self) {
+        self.start.preference = if self.start.preference == Preference::Automatic {
+            Preference::Direct
+        } else {
+            Preference::Automatic
+        };
+    }
+    pub fn selected(&self) -> Route {
+        if self.start.preference == Preference::Direct {
+            Route::Direct
+        } else {
+            self.initial
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Control {
+    pub area: Rect,
+    pub target: Target,
+}
+#[derive(Clone, Copy)]
+pub struct Drawer {
+    pub screen: Rect,
+    pub list: Rect,
+    pub native: Rect,
+    pub sheet: Rect,
+    pub review: Option<Review>,
+    pub style: Style,
+    controls: [Control; 10],
+    count: usize,
+}
+impl Drawer {
+    pub fn new(
+        width: u16,
+        height: u16,
+        prefs: Preferences,
+        review: Option<Review>,
+    ) -> Result<Self> {
+        if !(256..=640).contains(&width) || !(384..=480).contains(&height) {
+            return Err(Error::Bounds);
+        }
+        let w = i32::from(width);
+        let h = i32::from(height);
+        let style = Style::from(prefs);
+        let wide = w >= 500;
+        let row = if wide {
+            ((h - 116) / 6).clamp(44, 56)
+        } else {
+            ((h - 176) / 6).clamp(44, 50)
+        };
+        let list = if wide {
+            let right = w * 53 / 100;
+            Rect::new(w - right - 24, (h - 6 * row - 56) / 2, right, 6 * row + 56)
+        } else {
+            let top = h - 6 * row - if h < 420 { 16 } else { 46 };
+            Rect::new(0, top, w, h - top)
+        };
+        let native = if wide {
+            Rect::new(14, list.bottom() - 184, list.x - 28, 174)
+        } else {
+            Rect::new(2, list.y - 72, w - 4, 64)
+        };
+        let mut ui = Self {
+            screen: Rect::new(0, 0, w, h),
+            list,
+            native,
+            style,
+            review,
+            sheet: Rect::default(),
+            controls: [Control {
+                area: Rect::default(),
+                target: Target::Cancel,
+            }; 10],
+            count: 0,
+        };
+        if let Some(r) = review {
+            let count = GRANTS.iter().filter(|g| r.limit.allows(g.0)).count() as i32;
+            let spacing = if h < 430 { 44 } else { 50 };
+            let height = 158 + spacing * (1 + count);
+            let width = (w - 20).min(370);
+            let sheet = Rect::new((w - width) / 2, (h - height) / 2, width, height);
+            ui.sheet = sheet;
+            let pad = if width < 260 { 10 } else { 16 };
+            let mut line = Rect::new(sheet.x + pad, sheet.y + 86, width - 2 * pad, spacing);
+            ui.add(line, Target::Route);
+            for (grant, _) in GRANTS {
+                if r.limit.allows(grant) {
+                    line.y += spacing;
+                    ui.add(line, Target::Toggle(grant));
+                }
+            }
+            let button = Rect::new(line.x, sheet.bottom() - 58, (line.w - 8) / 2, 46);
+            ui.add(button, Target::Cancel);
+            ui.add(
+                Rect {
+                    x: button.right() + 8,
+                    ..button
+                },
+                Target::Confirm,
+            );
+        } else {
+            let cols = if wide { 2 } else { 4 };
+            for app in App::ALL {
+                let index = app.index() as i32;
+                let (x, y) = (index % cols, index / cols);
+                let step = native.h / (4 / cols);
+                let area = Rect::new(
+                    native.x + x * native.w / cols,
+                    native.y + y * step,
+                    (x + 1) * native.w / cols - x * native.w / cols,
+                    step,
+                );
+                ui.add(area, Target::Native(app));
+            }
+            for (index, item) in EXTRA.into_iter().enumerate() {
+                let area = Rect::new(
+                    list.x + 9,
+                    list.bottom() - 6 * row - (if wide { 12 } else { 8 }) + index as i32 * row,
+                    list.w - 18,
+                    row,
+                );
+                ui.add(area, Target::Package(item));
+            }
+        }
+        Ok(ui)
+    }
+    fn add(&mut self, area: Rect, target: Target) {
+        self.controls[self.count] = Control { area, target };
+        self.count += 1;
+    }
+    pub fn controls(&self) -> &[Control] {
+        &self.controls[..self.count]
+    }
+    pub fn hit(&self, x: i32, y: i32) -> Option<Target> {
+        self.controls()
+            .iter()
+            .find(|t| t.area.contains(x, y))
+            .map(|t| t.target)
+    }
+    pub fn focus(&self, old: Option<Target>, next: bool) -> Target {
+        let pos = old.and_then(|t| self.controls().iter().position(|c| c.target == t));
+        let i = if next {
+            pos.map_or(0, |i| (i + 1) % self.count)
+        } else {
+            pos.map_or(self.count - 1, |i| (i + self.count - 1) % self.count)
+        };
+        self.controls[i].target
+    }
+    pub fn draw(&self, c: &mut Canvas<'_>, focus: Option<Target>) {
+        let st = self.style;
+        let p = st.color;
+        let wide = self.screen.w >= 500;
+        let (ink, sub) = if st.high_contrast {
+            (p.ink, p.ink)
+        } else {
+            (0xf8fffc, 0xdff6f4)
+        };
+        art::backdrop(c, self.screen, st.high_contrast);
+        if let Some(r) = self.review {
+            self.review_sheet(c, r, focus);
+            return;
+        }
+        let list = self.list;
+        let (x, y) = if wide {
+            (30, list.y + 8)
+        } else {
+            (16, (self.native.y - 14) / 2)
+        };
+        art::monogram(c, x, y, ink);
+        c.text(x + 26, y, "RAR OS", Face::strong(13), ink);
+        if wide {
+            c.text(x, y + 34, "Apps", st.title, ink);
+            let r = Rect::new(x, y + 80, list.x - x * 2, self.native.y - y - 94);
+            if st.cover && r.h >= 42 {
+                art::coast(c, r, st.item_corner);
+            }
+        } else {
+            c.text(
+                self.screen.w - 16 - st.label.measure("Apps"),
+                y,
+                "Apps",
+                st.label,
+                ink,
+            );
+        }
+        let radius = st.corner + 4;
+        let bg = if wide {
+            list
+        } else {
+            Rect {
+                h: list.h + radius,
+                ..list
+            }
+        };
+        c.rounded(bg, radius, p.paper);
+        let first = self.controls[4].area;
+        if first.y - list.y >= 34 {
+            c.label(
+                Rect::new(list.x + 22, list.y + 5, list.w - 44, first.y - list.y - 5),
+                "More apps",
+                st.label,
+                p.accent,
+                false,
+            );
+        }
+        for &Control { area: r, target } in self.controls() {
+            let selected = Some(target) == focus;
+            match target {
+                Target::Native(app) => {
+                    if selected {
+                        c.rounded(r.inset(2, 0), 12, ink);
+                        c.rounded(r.inset(4, 2), 10, 0x173e49);
+                    }
+                    art::icon(c, app, Rect::new(r.x, r.y + 4, r.w, r.h - 31));
+                    let label = Rect::new(r.x, r.bottom() - 26, r.w, 23);
+                    let face = if r.w < 79 { Face::regular(10) } else { st.meta };
+                    c.label(
+                        label,
+                        app.name(),
+                        face,
+                        if selected { ink } else { sub },
+                        true,
+                    );
+                }
+                Target::Package(item) => {
+                    if selected {
+                        c.rounded(r, st.item_corner, p.selected);
+                    }
+                    icon(c, item, Rect::new(r.x + 7, r.y, 36, r.h));
+                    let (x, y) = (r.right() - 15, r.center().1);
+                    c.path((x, y), &[(-3, -5), (2, 0), (-3, 5)], 2, p.muted);
+                    let mut body = Rect::new(r.x + 53, r.y, r.w - 82, r.h);
+                    let platform = family(item);
+                    let width = st.meta.measure(platform);
+                    if self.list.w
+                        >= st.body.measure("Reading list") + st.meta.measure("Android") + 114
+                        && body.w >= st.body.measure(name(item)) + width + 14
+                    {
+                        c.label(
+                            Rect {
+                                x: body.right() - width,
+                                w: width,
+                                ..body
+                            },
+                            platform,
+                            st.meta,
+                            p.muted,
+                            true,
+                        );
+                        body.w -= width + 14;
+                    }
+                    c.label(body, name(item), st.body, p.ink, false);
+                    if r.y != first.y && !selected {
+                        c.fill(Rect::new(body.x, r.y, r.right() - body.x - 10, 1), p.rule);
+                    }
+                }
+                _ => (),
+            }
+        }
+    }
+
+    fn review_sheet(&self, c: &mut Canvas<'_>, review: Review, focus: Option<Target>) {
+        let st = self.style;
+        let p = st.color;
+        let sheet = self.sheet;
+        let r = self.controls[0].area;
+        let item = review.start.item;
+        if st.high_contrast {
+            c.rounded(sheet.inset(-2, -2), st.corner + 2, p.accent);
+        } else {
+            for (extra, dy, a) in [(10, 7, 15), (5, 4, 30), (2, 3, 39)] {
+                c.shade(
+                    Rect {
+                        y: sheet.y + dy,
+                        ..sheet
+                    }
+                    .inset(-extra, -extra),
+                    st.corner + extra,
+                    a,
+                    |_, _| 0x081828,
+                );
+            }
+        }
+        c.rounded(sheet, st.corner, p.paper);
+        icon(c, item, Rect::new(r.x, sheet.y + 14, 40, 42));
+        let title = Rect::new(r.x + 50, sheet.y + 12, r.w - 50, 27);
+        c.label(title, name(item), st.heading, p.ink, false);
+        let version = match item {
+            Item::Update if review.update => "Android · Update to v2",
+            Item::Update => "Android · Version 2",
+            Item::Trail | Item::Pages | Item::Card => "Android · Version 1",
+            _ => "Linux · Version 1",
+        };
+        c.label(
+            Rect {
+                y: title.bottom(),
+                h: 22,
+                ..title
+            },
+            version,
+            Face::regular(12),
+            p.muted,
+            false,
+        );
+        let label = if review.update {
+            "Keep existing access"
+        } else {
+            "Access for 10 minutes"
+        };
+        c.label(
+            Rect::new(r.x, sheet.y + 62, r.w, 22),
+            label,
+            st.meta,
+            p.accent,
+            false,
+        );
+        for &Control { area, target } in self.controls() {
+            let active = focus == Some(target);
+            let round = st.item_corner;
+            if active {
+                c.rounded(area, round, p.accent);
+                c.rounded(area.inset(2, 2), round - 2, p.paper);
+            }
+            let left = area.inset(6, 0);
+            match target {
+                Target::Cancel | Target::Confirm => {
+                    let (label, bg, fg) = if target == Target::Cancel {
+                        ("Cancel", p.pane, p.ink)
+                    } else {
+                        (
+                            if review.update { "Update" } else { "Open" },
+                            p.accent,
+                            p.on_accent,
+                        )
+                    };
+                    c.rounded(if active { area.inset(4, 4) } else { area }, round, bg);
+                    c.label(area, label, st.label, fg, true);
+                }
+                Target::Route => {
+                    let label = match review.selected() {
+                        Route::Adapted => "RAR view",
+                        Route::Direct => "Direct",
+                        _ => "Original",
+                    };
+                    let w = st.label.measure(label) + 27;
+                    let split = left.right() - w;
+                    let label_width = split - left.x - 3;
+                    c.label(
+                        Rect {
+                            w: label_width,
+                            ..left
+                        },
+                        "Display",
+                        if st.body.measure("Display") <= label_width {
+                            st.body
+                        } else {
+                            st.meta
+                        },
+                        p.ink,
+                        false,
+                    );
+                    c.label(
+                        Rect {
+                            x: split,
+                            w: w - 24,
+                            ..left
+                        },
+                        label,
+                        st.label,
+                        p.accent,
+                        true,
+                    );
+                    c.path(
+                        (left.right() - 9, left.center().1),
+                        &[(-5, -3), (0, 2), (5, -3)],
+                        2,
+                        p.accent,
+                    );
+                }
+                Target::Toggle(right) => {
+                    let label = GRANTS.iter().find(|g| g.0 == right).unwrap().1;
+                    if !active {
+                        c.fill(Rect::new(left.x, left.y, left.w, 1), p.rule);
+                    }
+                    let text = Rect {
+                        w: left.w - 55,
+                        ..left
+                    };
+                    let face = if st.body.measure(label) <= text.w {
+                        st.body
+                    } else {
+                        st.meta
+                    };
+                    c.label(text, label, face, p.ink, false);
+                    toggle(
+                        c,
+                        left,
+                        review.rights.allows(right),
+                        p.accent,
+                        p.on_accent,
+                        p.muted,
+                        p.paper,
+                    );
+                }
+                _ => (),
+            }
+        }
+    }
+}
+fn toggle(
+    c: &mut Canvas<'_>,
+    r: Rect,
+    on: bool,
+    accent: Ink,
+    selected: Ink,
+    stroke: Ink,
+    paper: Ink,
+) {
+    let x = r.right() - 43;
+    let y = r.center().1;
+    let t = Rect::new(x, y - 12, 43, 24);
+    if on {
+        c.rounded(t, 12, accent);
+        c.disc(x + 31, y, 9, selected);
+        c.path((x + 11, y), &[(-4, 0), (-1, 3), (4, -3)], 2, selected);
+    } else {
+        c.rounded(t, 12, stroke);
+        c.rounded(t.inset(2, 2), 10, paper);
+        c.disc(x + 12, y, 8, stroke);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{contract::types::Cpu, services::ui::Theme};
+    fn trail() -> Start {
+        Start {
+            item: Item::Trail,
+            cpu: Cpu::Arm64,
+            preference: Preference::Automatic,
+        }
+    }
+    fn all() -> Rights {
+        Rights::VIEW
+            .with(Rights::DOCUMENT)
+            .with(Rights::COARSE)
+            .with(Rights::NOTIFY)
+    }
+    #[test]
+    fn sheet_never_adds_rights_on_update() {
+        let mut sheet = Review::new(trail(), Route::Adapted, all(), None).unwrap();
+        let allowed = Rights::VIEW.with(Rights::DOCUMENT);
+        assert_eq!(sheet.rights, allowed);
+        for r in [
+            Rights::VIEW,
+            Rights::PROCESS,
+            Rights::NOTIFY.with(Rights::PRECISE),
+            Rights::NONE,
+        ] {
+            assert_eq!(sheet.toggle(r), Err(Error::Denied));
+        }
+        sheet.route();
+        assert_eq!(sheet.selected(), Route::Direct);
+        sheet.route();
+        assert_eq!(sheet.selected(), Route::Adapted);
+        assert_eq!(sheet.rights, allowed);
+        let mut update = Review::new(
+            Start {
+                item: Item::Update,
+                ..trail()
+            },
+            Route::Adapted,
+            all(),
+            Some(allowed),
+        )
+        .unwrap();
+        assert_eq!(update.toggle(Rights::COARSE), Err(Error::Denied));
+        update.toggle(Rights::DOCUMENT).unwrap();
+        assert_eq!(update.rights, Rights::VIEW);
+        assert!(Review::new(trail(), Route::Native, all(), None).is_err());
+        assert!(Review::new(trail(), Route::Adapted, Rights::ALL, None).is_err());
+    }
+    #[test]
+    fn drawer_geometry_click_and_tab_order_match() {
+        for (w, h) in [
+            (256, 384),
+            (290, 436),
+            (320, 480),
+            (512, 384),
+            (581, 436),
+            (640, 480),
+        ] {
+            for review in [
+                None,
+                Some(Review::new(trail(), Route::Adapted, all(), None).unwrap()),
+            ] {
+                for theme in [Theme::Ink, Theme::Contrast, Theme::Paper] {
+                    let d = Drawer::new(
+                        w,
+                        h,
+                        Preferences {
+                            large_text: true,
+                            theme,
+                            ..Preferences::STANDARD
+                        },
+                        review,
+                    )
+                    .unwrap();
+                    let mut focus = None;
+                    for (i, c) in d.controls().iter().enumerate() {
+                        focus = Some(d.focus(focus, true));
+                        assert_eq!(focus, Some(c.target));
+                        assert_eq!(c.area.clip(d.screen), c.area);
+                        assert!(c.area.w >= 44 && c.area.h >= 44);
+                        let (x, y) = c.area.center();
+                        assert_eq!(d.hit(x, y), focus);
+                        for prior in &d.controls()[..i] {
+                            assert!(prior.area.clip(c.area).empty());
+                        }
+                    }
+                    assert_eq!(d.focus(None, false), focus.unwrap());
+                    assert_eq!(d.focus(focus, true), d.controls()[0].target);
+                    assert_eq!(d.hit(0, 0), None);
+                }
+            }
+        }
+    }
+}

@@ -40,6 +40,10 @@ fn paint(w:&Workspace<'_>,buffer:&mut [u32],cache:&mut Cache,dirty:Rect)->u64 {
     assert_eq!(d.height,480);
     assert!(matches!(d.width,320|640));
     assert!(render::render(w,buffer,cache,dirty));
+    scan(d,buffer,dirty);
+    ticks()-start
+}
+pub fn scan(d:crate::services::display::Display,buffer:&[u32],dirty:Rect){
     if d.scale==100{present(buffer,d.width,dirty);}
     else{
         assert!(crate::services::scanout::scaled(d,buffer,dirty,|index,pixel|{
@@ -53,7 +57,6 @@ fn paint(w:&Workspace<'_>,buffer:&mut [u32],cache:&mut Cache,dirty:Rect)->u64 {
         #[cfg(target_arch="x86_64")]
         unsafe{core::arch::asm!("sfence",options(nostack));}
     }
-    ticks()-start
 }
 
 fn next(packet:&mut [u8;11])->Frame<'_>{
@@ -206,6 +209,7 @@ fn run(w:&mut Workspace<'_>,mut commits:u64){
                     break;
                 }
             }
+            Dispatch::Applications=>unreachable!(),
             Dispatch::Ignored=>(),
         }
         max_ticks=max_ticks.max(ticks()-start);
