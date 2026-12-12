@@ -72,6 +72,10 @@ fn line_end(text:&str,at:usize)->usize {
         None=>text.len(),
     }
 }
+/// Remove one supported text cluster without re-encoding the prefix.
+pub fn without_last(text:&str)->&str{
+    &text[..previous(text,text.len())]
+}
 fn previous(text:&str,at:usize)->usize {
     if at==0 {return 0;}
     let c=text[..at].chars().next_back().unwrap();

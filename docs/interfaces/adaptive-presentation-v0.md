@@ -127,3 +127,21 @@ the current directory. Dismissed keyboards can be reopened from a name
 field or the native terminal prompt. Back with a keyboard dismisses
 entry first. Normal letter and symbol taps may reuse note edit damage.
 Changing a key label requires repainting the keyboard too.
+
+In the separately compiled interruption check, D and V select the
+writer and fresh reader at the initial private profile selection. They
+are distinct from a connector frame's first byte. Each guest waits
+for one fixed acknowledgement after presenting its status for inspection.
+
+The optional app lab journey can type every hexadecimal challenge byte
+using real touch-key coordinates. It also covers the accents page, a
+switch to a physical keyboard during entry, scaled touch targets and
+direct-path line submission. The trace identifies parameterized taps
+by challenge byte offset. A host replay resolves the placeholders through
+the semantic keys. A separate controller supplies physical coordinates.
+Scaled screendumps must match the physical scanout, including edge pixels.
+
+All input fields use the editor's documented cluster boundaries when
+erasing text. The filename dialog and keyboard both disable Done and
+present a shared reason for an empty, invalid or occupied destination.
+Creation and rename still verify the destination at mutation time.

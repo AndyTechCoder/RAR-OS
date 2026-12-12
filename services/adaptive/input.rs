@@ -337,6 +337,34 @@ mod tests{
         assert_eq!(w.docs().get(2).unwrap().version,4);
     }
     #[test]
+    fn invalid_or_duplicate_names_disable_both_submit_buttons(){
+        let (mut docs,mut buf)=([0;8192],[0;8192]);
+        let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+        w.perform(Action::New,1).unwrap();
+        for (name,hint) in [("",Some("Enter a name")),("Coast path",Some("Name already in use")),
+                            (" / ",Some("Choose a different name")),("Another",None)]{
+            w.field.clear();
+            if !name.is_empty(){order(&mut w,Event::Text(TOUCH,name),2).unwrap();}
+            let scene=Scene::new(&w);
+            let mut buttons=vec![];
+            let mut observed=None;
+            scene.visit(|c|{
+                if c.node.action==Action::Submit{buttons.push(c.node);}
+                if c.look==super::super::layout::Look::Hint{observed=Some(c.node.name);}
+            });
+            assert_eq!(observed,hint);
+            assert_eq!(buttons.len(),2);
+            for n in buttons{
+                assert_eq!(n.enabled,hint.is_none());
+                let (x,y)=n.bounds.center();
+                assert_eq!(scene.hit(x,y),hint.is_none().then_some(Action::Submit));
+            }
+        }
+        w.perform(Action::Submit,3).unwrap();
+        assert_eq!(w.title(),"Another");
+    }
+
+    #[test]
     fn ordinary_key_taps_skip_the_keyboard_pixels(){
         let (mut docs,mut buf)=([0;8192],[0;8192]);
         let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();

@@ -207,8 +207,13 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
         }
         Look::Button=>{
             if node.action==Action::Submit{
-                c.rounded(r.inset(2,3),st.item_corner,accent);
-                c.label(r,name,st.label,p.on_accent,true);
+                if node.enabled{
+                    c.rounded(r.inset(2,3),st.item_corner,accent);
+                    c.label(r,name,st.label,p.on_accent,true);
+                }else{
+                    outline(c,r.inset(2,3),st.item_corner,p.rule,p.pane);
+                    c.label(r,name,st.label,p.muted,true);
+                }
             }else if node.action==Action::New{
                 symbol(c,Rect::new(r.x+2,r.y,24,r.h),Action::New,accent);
                 c.label(Rect::new(r.x+29,r.y,r.w-29,r.h),name,st.label,accent,false);
@@ -258,6 +263,7 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
                 c.fill(Rect::new(end+1,y-st.body.height()/2,2,st.body.height()+1),accent);
             });
         }
+        Look::Hint=>c.label(r,name,st.meta,if s.w.field.as_str().is_empty(){p.muted}else{p.warning},false),
         Look::Key=>s.w.keys.draw_key(c,node,st),
         Look::Dialog=>{
             c.shade(s.g.screen,0,108,|_,_|0x0b1626);

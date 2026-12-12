@@ -125,3 +125,30 @@ attribute an old reply to a second snapshot of the same length. A failed
 native save keeps the draft open. A background failure retires optional
 content and invalidates its presentation sequence before exposing the
 native storage error. Closing a session with a failed save is refused.
+
+## Isolated interruption check
+
+The experimental recovery build alone adds a fixed fault around the
+user-mode block service. There is no fault-control syscall, external
+sector selection, extra disk or diagnostic write command. The trust
+boundary and firmware profiles stay unchanged. The lab uses two distinct
+boot challenges. Its assigned empty synthetic disk and volume seed alone
+survive the transition. This check is separate from ordinary provisioning
+and from reopening a healthy volume.
+
+- Publish generations 1 and 2 on the real virtual controller. Include the
+  first challenge in the second saved note.
+- On the third commit, flush the cleared header for bank zero, write
+  the first encrypted data sector and flush the prefix. Return a
+  synthetic error on the next data sector. Verify this exact path and
+  an uncertain receipt. Freeze writes and leave an editable, visibly
+  unsaved draft. No repeat write can reach the medium.
+- In a new guest require read-only recovery of generation 2. Verify the
+  challenge and document version, reject another edit and an attempted
+  commit, and present the saved state with its read-only status. Verify
+  equal whole-disk digests before and after that boot. Never continue a
+  transaction counter from the recovered generation.
+
+Read-only is enforced at the volume and workspace. The underlying virtual
+device remains the same. This is a deterministic interruption experiment.
+It cannot establish real power-loss or hardware flush guarantees.

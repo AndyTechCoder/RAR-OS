@@ -122,14 +122,14 @@ fn shape(c:char)->(i32,&'static [u8]){
         '9'=>(13,b"3e:5f6f:bfba:b161:2125:2969:a9b5"),
         '.'=>(5,b"2e2f"),','=>(5,b"3e1h"),':'=>(6,b"3637.3d3e"),';'=>(6,b"3637.3d1h"),
         '!'=>(6,b"313a.3e3f"),'?'=>(12,b"23:4161:a1a4:a678:6a6b.6e6f"),
-        '·'|'•'=>(7,b"383a.2949"),'…'=>(15,b"2e2f.7e7f.cecf"),
+        '·'=>(7,b"383a.2949"),'•'=>(10,b"2847:675a:4c2b:1a28.2948:594a:3929.374b.574b"),'…'=>(15,b"2e2f.7e7f.cecf"),
         '-'|'−'=>(9,b"2979"),'–'|'—'=>(15,b"19d9"),'_'=>(12,b"1hbh"),
         '+'=>(13,b"19b9.646e"),'='=>(13,b"27b7.2bbb"),'~'=>(12,b"19:35a9:abb7"),
         '|'=>(6,b"303i"),'/'=>(10,b"911g"),'\\'=>(10,b"119g"),
         '('=>(8,b"60:2829:2d6i"),')'=>(8,b"20:687b:6e2i"),
         '['=>(8,b"60202h6h"),']'=>(8,b"20606h2h"),
         '<'=>(12,b"a329af"),'>'=>(12,b"23b92f"),
-        '\''|'’'|'‘'=>(5,b"3125"),'"'|'“'|'”'=>(9,b"3125.7165"),
+        '\''=>(5,b"3135"),'’'=>(7,b"4133:3526"),'‘'=>(7,b"2534:3241"),'"'|'“'|'”'=>(9,b"3125.7165"),
         '*'=>(10,b"255589.855529.5159"),'#'=>(14,b"611f.c17f.26c6.1bbb"),
         '@'=>(19,b"ba:85a7:666a:6fbe.c6bb:ccfc:gag8:g191:1119:1i9i:cieh"),
         '$'=>(13,b"b4:9363:2336:2768a9:cbba:befd:4f1d.606i"),
@@ -310,6 +310,17 @@ impl Cache {
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn punctuation_keys_are_visually_distinct(){
+        let mut cache=Cache::new();
+        for face in [Face::regular(10),Face::regular(14),Face::regular(18)]{
+            for (a,b) in [('.','·'),('·','•'),('\'','’'),('’','‘'),('-','—')]{
+                let first=*cache.glyph(face,a,' ');
+                let second=cache.glyph(face,b,' ');
+                assert!(first.mask!=second.mask,"{a} {b} at {face:?}");
+            }
+        }
+    }
     #[test]
     fn outlines_are_bounded_and_usable(){
         let mut cache=Cache::new();

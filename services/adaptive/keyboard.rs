@@ -142,14 +142,16 @@ impl Keys {
         let (x, y) = r.center();
         let radius = (st.item_corner - 4).clamp(3, 9);
         let accent = n.action == Action::Submit || n.selected;
-        let (ink, bg) = if accent {
+        let (ink, bg) = if !n.enabled {
+            (p.muted, p.pane)
+        } else if accent {
             (p.on_accent, p.accent)
         } else if matches!(n.action, Action::Key(_)) {
             (p.ink, p.paper)
         } else {
             (p.accent, p.selected)
         };
-        if st.high_contrast && !accent {
+        if st.high_contrast && (!accent || !n.enabled) {
             c.rounded(r, radius, p.rule);
             c.rounded(r.inset(1, 1), radius - 1, bg);
         } else {

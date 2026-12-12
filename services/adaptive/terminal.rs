@@ -17,10 +17,9 @@ impl<const N:usize> Text<N>{
     }
     pub fn clear(&mut self){self.data[..self.len].fill(0); self.len=0;}
     pub fn pop(&mut self){
-        if let Some((i,_))=self.as_str().char_indices().next_back() {
-            self.data[i..self.len].fill(0);
-            self.len=i;
-        }
+        let i=super::editor::without_last(self.as_str()).len();
+        self.data[i..self.len].fill(0);
+        self.len=i;
     }
 }
 impl<const N:usize> Write for Text<N>{
@@ -191,6 +190,20 @@ fn split<'a>(mut text:&'a str,words:&mut[&'a str])->Result<usize,Error>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn one_backspace_erases_one_supported_cluster_and_wipes_its_bytes(){
+        let mut input=Text::<62>::new();
+        for cluster in ["a\u{301}","🇵🇹","👩🏾\u{200d}🚀","ñ","x"]{
+            input.push("hi ").unwrap();
+            input.push(cluster).unwrap();
+            input.pop();
+            assert_eq!(input.as_str(),"hi ");
+            assert!(input.data[3..].iter().all(|&v|v==0));
+            input.clear();
+            input.pop();
+            assert_eq!(input.len,0);
+        }
+    }
     #[test]
     fn commands_share_one_tree(){
         let mut storage=[0;4096];

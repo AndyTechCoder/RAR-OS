@@ -123,7 +123,7 @@ impl<'a> Tree<'a> {
         })
     }
 
-    fn destination(&self,parent:u32,name:&str,except:u32)->Result<(),Error>{
+    pub(super) fn destination(&self,parent:u32,name:&str,except:u32)->Result<(),Error>{
         if !valid(name) || parent==ROOT && name==PREFERENCES {return Err(Error::Invalid);}
         self.ancestry(parent,except,true)?;
         if self.taken(parent,name,except) {return Err(Error::Conflict);}

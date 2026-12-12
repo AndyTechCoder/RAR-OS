@@ -60,7 +60,7 @@ impl Geometry {
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Look{
     Title,Label,Status,Tab(App),Library,Paper,Picture,Editor,Icon,Side,SideItem,Command,Output,Item,
-    Switch,Button,Key,Dialog,TextField,
+    Switch,Button,Key,Dialog,TextField,Hint,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub struct Cell<'a>{pub node:Node<'a>,pub look:Look}
@@ -218,21 +218,33 @@ impl<'a,'b> Scene<'a,'b>{
                 }
             }
         }
+        let problem=w.name_problem();
         if let Some(dialog)=w.dialog{
             let b=g.modal;
             visit(cell(match dialog{Dialog::NewNote=>"New note",Dialog::Folder=>"New folder",Dialog::Rename=>"Rename"},
                  Role::Heading,b,Action::None,Look::Dialog));
-            visit(cell(w.field.as_str(),Role::TextField,Rect::new(b.x+14,b.y+38,b.w-28,b.h-94),Action::FocusField,Look::TextField));
+            let field=Rect::new(b.x+14,b.y+34,b.w-28,(b.h-110).max(32));
+            visit(cell(w.field.as_str(),Role::TextField,field,Action::FocusField,Look::TextField));
+            let hint=if let Some(message)=problem{Some(message)}
+                else if w.error==Some(super::workspace::Failure::File(super::tree::Error::Full)){Some("No more room")}
+                else{None};
+            if let Some(message)=hint{
+                visit(cell(message,Role::Status,Rect::new(field.x+4,field.bottom(),field.w-8,22),
+                    Action::None,Look::Hint));
+            }
             for (i,(name,action)) in [("Cancel",Action::Dismiss),("Done",Action::Submit)].into_iter().enumerate(){
                 visit(cell(name,Role::Button,Rect::new(b.x+8+(b.w/2-4)*i as i32,b.bottom()-50,b.w/2-12,44),
-                    action,Look::Button).enabled(i==0||!w.field.as_str().is_empty()));
+                    action,Look::Button).enabled(i==0||problem.is_none()));
             }
         }
         if !g.keyboard.empty(){
             use super::keyboard::Return;
             let primary=if w.dialog.is_some(){Return::Done}
                 else if w.app()==App::Terminal{Return::Send}else{Return::Enter};
-            w.keys.visit(g.keyboard,primary,|node|visit(Cell{node,look:Look::Key}));
+            w.keys.visit(g.keyboard,primary,|node|{
+                let enabled=node.action!=Action::Submit||problem.is_none();
+                visit(Cell{node:node.enabled(enabled),look:Look::Key});
+            });
         }
     }
     pub fn hit(&self,x:i32,y:i32)->Option<Action>{

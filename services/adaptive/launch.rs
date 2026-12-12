@@ -18,7 +18,7 @@ use super::{
         art,
         connector::{Event, Frame},
         display::{self, Contact, KEYBOARD, POINTER, Point, TOUCH},
-        editor::cluster_len,
+        editor::without_last,
         font::{Cache, Face},
         input::{self, Dispatch},
         keyboard::{self, Keys, Return},
@@ -497,16 +497,7 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             if edited.is_empty() {
                 return Ok(());
             }
-            let s = edited.as_str();
-            let mut cut = 0;
-            loop {
-                let next = cut + cluster_len(&s[cut..]);
-                if next >= s.len() {
-                    break;
-                }
-                cut = next;
-            }
-            edited = Text::new(&s[..cut])?;
+            edited = Text::new(without_last(edited.as_str()))?;
         }
         if let Some(id) = focus {
             self.invoke(Action::Event(Input::Replace(

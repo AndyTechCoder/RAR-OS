@@ -285,6 +285,25 @@ impl<'a> Workspace<'a>{
         self.focus=self.normal_focus();
         self.keyboard=false;self.keys=Keys::Letters;
     }
+    /// Use the same tree check as the eventual create/rename. Authorization
+    /// and availability are still checked again by the mutating operation.
+    pub fn name_problem(&self)->Option<&'static str>{
+        let dialog=self.dialog?;
+        let name=self.field.as_str();
+        if name.is_empty(){return Some("Enter a name");}
+        let (parent,except)=if dialog==Dialog::Rename{
+            let Ok(item)=self.docs.get(self.selected)else{return Some("Item unavailable");};
+            (item.parent,item.id)
+        }else{
+            (if self.app==App::Notes{self.note_folder}else{self.folder},ROOT)
+        };
+        match self.docs.destination(parent,name,except){
+            Ok(())=>None,
+            Err(FileError::Conflict)=>Some("Name already in use"),
+            Err(FileError::Invalid)=>Some("Choose a different name"),
+            Err(_)=>Some("Folder unavailable"),
+        }
+    }
     fn confirm(&mut self,dialog:Dialog,now:u64)->Result<(),Failure>{
         self.may_write()?;
         let name=self.field.as_str();
