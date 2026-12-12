@@ -149,3 +149,44 @@ and re-renders every captured view. The lab verifier compares each frame
 and both semantic digests with a replay using the same two challenge
 values. The replay contains no guest I/O, firmware, block device or
 hardware instructions. It complements the independent boot and disk checks.
+
+## Post-run audit
+
+Use the separately reviewed controller ID, its bootstrap SHA-256 and
+the exact source ID as **external** arguments. Keep raw run directories
+in restricted cloud scratch. This postprocessor does not start a VM.
+
+```sh
+python3 -I -B tools/rar-lab/adaptive/audit.py \
+    "$controller" "$controller_sha256" "$source" "$run1" "$run2"
+```
+
+Use a trusted tools checkout with the same gesture fixture as the
+controller. For the c7163de controller family, this reconstructs the
+canonical source tar from Git blobs, verifies the pinned controller,
+images, tools and Python command inputs, matches the recorded resource
+limits and checks the bounded files. Build measurements must correspond
+one-to-one to actual embedded programs. It runs the content checks in
+verify.py, including ordered serial, raster and semantic comparisons.
+Retain journal, command, log and replay digests in the summarized result.
+These checks detect mismatched records. They do not provide remote
+attestation or authenticate the machine that produced the record.
+
+For a workspace run, retain the exact three host PPM frames in order as
+reference.ppm. For an app run, use the same source revision in a fresh
+offline host-test container. Build the Rust unit harness in
+tests/compat/portal.rs with edition 2024, debug assertions, overflow
+checks and optimization level 1. Run only
+`conversations::replay::replay_app_session` with `--exact --nocapture`
+and RAR_TEST_REPLAY set to `arm64,aaaaaaaa,bbbbbbbb` or
+`x64,aaaaaaaa,bbbbbbbb`, substituting the actual two public challenge
+values in order. The application CPU is the scenario suffix. Check a
+successful test exit. For each JOB write one ASCII reference.txt in its
+run directory. Its first line is SOURCE, one space and the source ID.
+Append the exact JOB line, all 17 RASTER and two MODEL lines for that
+job with LF endings. No logs, other tests or labels. Use separate files
+for each run and never overwrite differing results.
+
+For earlier controllers use verify.py to recheck content and reproduction
+only. Older journals may predate image measurements or the new pinned
+command layout. Keep the assurance level explicit in the evidence ledger.

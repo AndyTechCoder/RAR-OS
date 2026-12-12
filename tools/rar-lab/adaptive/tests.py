@@ -176,6 +176,64 @@ class Lab(unittest.TestCase):
         images = json.loads((HERE / "images.json").read_text())
         self.assertNotEqual(images["build"]["id"], images["launch"]["id"])
 
+    def test_audit_inputs(self):
+        import runpy
+        audit = runpy.run_path(str(HERE/"audit.py"))
+        pin, source = "a"*40, "e"*40
+        r = dict(arch="arm64", scenario="apps_x64", controller=pin, source=source,
+                 nonce="88888888", second="eeeeeeee", volume="1"*32, passed=True,
+                 records=[dict(phase=name) for name in ("build-a", "build-b", "launch")])
+        self.assertEqual(audit["profile"](r, pin, source), ("arm64", "apps_x64"))
+        for key, value in (("arch", "aarch64"), ("scenario", "apps_arm"), ("source", pin),
+                           ("passed", 1), ("controller", source), ("records", r["records"][:2]),
+                           ("second", r["nonce"]), ("nonce", "1"*9), ("volume", "X"*32)):
+            with self.assertRaises(ValueError, msg=key):
+                audit["profile"](dict(r, **{key:value}), pin, source)
+        with self.assertRaises(ValueError):
+            json.loads('{"passed": false, "passed": true}', object_pairs_hook=audit["unique"])
+        r["images"] = {k:{"tools":{}} for k in ("build", "launch")}
+        scripts = {"packer":"pack", "guard.py":"g", "build.py":"make",
+                   "launch.py":"test", "app_frames.py":"taps"}
+        record = {"phase":"launch", "input":"image"}
+        self.assertEqual(audit["program"](r,scripts,record,0),
+                         "g\ntest\nguard({})\ntaps\nlaunch('arm64','apps_x64','image','88888888',"
+                         "'eeeeeeee','11111111111111111111111111111111')")
+        self.assertEqual(audit["program"](r,scripts,dict(record,phase="build-a"),0),
+                         "g\nmake\nguard({})\nbuild('arm64','pack',True)")
+        self.assertEqual(audit["program"](dict(r,scenario="boot"),scripts,
+                                          dict(record,phase="build-b"),0),
+                         "g\nmake\nguard({})\nbuild('arm64','pack',False)")
+
+    def test_measured_limits(self):
+        import runpy
+        validate = runpy.run_path(str(HERE/"audit.py"))["limits"]
+        settings = dict(Memory=2**31, MemorySwap=2**31, NanoCpus=2_000_000_000, PidsLimit=128,
+                        Ulimits=[dict(Name=n, Hard=v, Soft=v) for n, v in (
+                            ("cpu",90),("fsize",33554432),("nproc",128))],
+                        Tmpfs={"/tmp":"rw,nosuid,nodev,size=256m,uid=65532,gid=65532,mode=700"})
+        validate(settings)
+        for key in settings:
+            with self.assertRaises(ValueError, msg=key):
+                validate(dict(settings, **{key:0}))
+
+    def test_replay_identity_and_framing(self):
+        from types import SimpleNamespace
+        sample = dict(scenario="apps_x64", source="f"*40, nonce="12345678", second="fedcba98")
+        header = "SOURCE " + "f"*40 + "\nJOB x64,12345678,fedcba98\n"
+        row = "MODEL 1 " + "0"*64 + "\n"
+        def parse(data):
+            f = SimpleNamespace(stat=lambda: SimpleNamespace(st_size=len(data)),
+                                read_text=lambda **_: data)
+            return scope["host_measurements"](f,sample)
+        self.assertEqual(parse(header+row)[1], {"model":"0"*64})
+        for bad in [header+row+row, header+row.replace("MODEL", "RASTER"),
+                    header+row.replace("MODEL 1", "RASTER 1 model"),
+                    header+row.replace("MODEL 1", "MODEL 1 data"),
+                    header.replace("x64", "arm64")+row, header.replace("fedcba98","12345678")+row,
+                    header.replace("f"*40, "c"*40)+row, header+row*100]:
+            with self.assertRaises(ValueError):
+                parse(bad)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -80,6 +80,7 @@ def workspace(boot, events, token, directory, source):
         with reference.open("rb") as f:
             for image in ppms:
                 require(f.read(len(image)) == image, "scanout differs from host raster")
+            require(f.read(1) == b"", "extra host raster data")
     return dict(launch_ticks=launch, first_paint_ticks=first, largest_redraw_ticks=redraw,
                 edit_ticks=edit, scratch_bytes=memory, changed_rows=[min(lines),max(lines)],
                 compared=reference.is_file(), **({"idle_ticks":idle_ticks} if idle_ticks else {}))
@@ -208,16 +209,22 @@ def image_report(directory, name, arch):
         if data[pos+24:pos+32] == (0x400000).to_bytes(8, "little"):
             positions.append(pos)
             require(len(positions) <= 8, "duplicate embedded image")
+    require(len(positions) == len(reports), "unexpected embedded program")
     result = {}
+    used = set()
     for _, filename, encoded in reports:
         plan = json.loads(encoded)
         require(filename in ("application.elf", "runtime.elf") and filename not in result and
                 set(plan) == {"file","sha256","mapped","code","constant","mutable"} and
                 232 <= plan["file"] <= 2**21, "image report")
-        matches = [data[i:i+plan["file"]] for i in positions
+        matches = [i for i in positions
                    if sha(data[i:i+plan["file"]]) == plan["sha256"]]
-        require(len(matches) == 1 and len(matches[0]) == plan["file"], "image bytes")
-        elf = matches[0]
+        require(len(matches) == 1 and matches[0] not in used, "image identity")
+        start = matches[0]
+        used.add(start)
+        elf = data[start:start+plan["file"]]
+        require(len(elf) == plan["file"] and
+                all(i <= start or i >= start+len(elf) for i in positions), "image bytes")
         require(struct.unpack_from("<HHI",elf,16) == (2,183 if arch=="arm64" else 62,1) and
                 struct.unpack_from("<Q",elf,32)[0] == 64 and
                 struct.unpack_from("<HHH",elf,52) == (64,56,3), "ELF header")
@@ -337,7 +344,7 @@ def optional(run,boot,events,episodes,reference,frames):
                 model=reference["model"],captures=labels,widths=widths,compared=True)
 
 
-def verify(directory):
+def verify(directory, app_fixture=None):
     run = json.loads((directory / "run.json").read_bytes())
     require(run["passed"] is True, "failed run")
     require(run["images"] == json.loads(Path(__file__).with_name("images.json").read_bytes()), "images")
@@ -377,7 +384,9 @@ def verify(directory):
         reference = host_measurements(directory/"reference.txt",run)
         # Use the local fixed fixture, never a path from the result record.
         scope = {}
-        exec(compile(Path(__file__).with_name("app_frames.py").read_bytes(), "app_frames", "exec"),scope)
+        fixture = (Path(__file__).with_name("app_frames.py").read_bytes()
+                   if app_fixture is None else app_fixture)
+        exec(compile(fixture, "app_frames", "exec"),scope)
     if pair:
         c,d = records[2:4]
         require(c["input"] == d["input"] == a["input"] and c["program"] == d["program"]
