@@ -135,3 +135,17 @@ suppress automatic and manual retries in that state, and cancel a control
 press when another touch changes the selection. Fractional presentation now
 filters adjacent samples and bounds repaint by logical damage. Pixel tests
 compare updates at interior and boundary coordinates against full rendering.
+
+[Queue recheck](polling.json) at 907ea13342083f9653e88dc54de8d652ec98f495
+on the same reviewed controller. The ARM session at a392986 had emitted
+RAR-WORK:UNSAVED at stop and requested further input. Verification failed,
+as intended. Its original failure code was ambiguous. x86 passed. The new
+queue has an independent physical-counter deadline, a bounded poll per trap,
+and never publishes a duplicate descriptor. A read-only review cleared this
+change for the isolated recheck. Both new sessions and fresh mounts passed
+with four acknowledgements, including one autosave. The slowest events
+including the final repaint measured 11 and 8 ticks on ARM and x86.
+This does not prove a specific cause of the earlier failure. Subsequent
+changes in the session client count acknowledged commits only and latch an
+initial provisioning failure as an offline, unsaved draft. The amended host
+suites passed 55 workspace and nine scheduler, ELF and device-policy cases.

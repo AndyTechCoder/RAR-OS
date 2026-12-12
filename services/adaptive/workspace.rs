@@ -143,6 +143,8 @@ impl<'a> Workspace<'a>{
         if self.save_error==Some(Failure::Offline){return Err(Failure::Offline);}
         if let Err(e)=self.note.save(&mut self.docs,commit){
             let reason=if e==FileError::Uncertain{Failure::Offline}else{Failure::File(e)};
+            // The very first commit can fail before the first user edit.
+            self.changes.get_or_insert((0,0));
             self.save_error=Some(reason);
             self.error=Some(reason);
             return Err(reason);

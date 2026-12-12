@@ -75,3 +75,17 @@ fn secondary_contact_cancels_the_old_target(){
     input::contact(&mut w,Contact{phase:Phase::Up,..event},4).unwrap();
     assert!(w.docs().get(2).is_ok()&&w.docs().get(3).is_ok());
 }
+
+#[test]
+fn first_provision_failure_is_never_an_acknowledged_snapshot(){
+    use super::{tree::Error,workspace::Failure};
+    let (mut docs,mut buf)=([0;4096],[0;4096]);
+    let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+    assert_eq!(w.save(|_|Err(Error::Uncertain)),Err(Failure::Offline));
+    assert!(w.dirty()&&w.continuity().unsaved);
+    assert!(!w.autosave(5000,|_|panic!()).unwrap());
+    assert_eq!(w.save(|_|panic!()),Err(Failure::Offline));
+    w.switch(App::Files).unwrap();
+    assert!(w.close(App::Notes).is_err());
+    assert_eq!(w.title(),"Coast path");
+}

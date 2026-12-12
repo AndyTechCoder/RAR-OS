@@ -86,8 +86,8 @@ pub fn journey(token:u32){
     let mut store=[0;32768];
     let mut scratch=[0;16384];
     let mut w=Workspace::sample(u64::from(token),&mut store,&mut scratch).unwrap();
-    crate::storage::start_session();
-    crate::storage::save(w.docs()).unwrap();
+    crate::storage::start_session().unwrap();
+    w.save(crate::storage::save).unwrap();
     mode(w.seat.active().width);
     let first=paint(&w,&mut frame,&mut cache,Scene::new(&w).g.screen);
     let launch=ticks()-launched;
@@ -147,11 +147,10 @@ pub fn journey(token:u32){
 /// No knowledge of the event order, click positions or application names
 /// is needed to render, edit, dock or automatically commit a session.
 #[inline(never)]
-fn run(w:&mut Workspace<'_>){
+fn run(w:&mut Workspace<'_>,mut commits:u64){
     let mut buffer=[0;MAX_PIXELS];
     let mut cache=Cache::new();
     let mut packet=[0;11];
-    let mut commits=1;
     let mut autosaves=0;
     let mut events=0;
     let mut max_ticks=0;
@@ -221,9 +220,12 @@ pub fn session(token:u32){
     let mut store=[0;256*1024];
     let mut scratch=[0;128*1024];
     let mut w=Workspace::sample(u64::from(token),&mut store,&mut scratch).unwrap();
-    crate::storage::start_session();
-    if w.save(crate::storage::save).is_err(){line(b"RAR-WORK:UNSAVED");}
-    run(&mut w);
+    let saved=w.save(|tree|{
+        crate::storage::start_session()?;
+        crate::storage::save(tree)
+    }).is_ok();
+    if !saved{line(b"RAR-WORK:UNSAVED");}
+    run(&mut w,u64::from(saved));
     crate::storage::finish_session();
     proof(&w);
 }

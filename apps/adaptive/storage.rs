@@ -223,7 +223,7 @@ pub fn save(t:&Tree<'_>)->Result<(),FileError>{
 /// state and receives a new serial challenge and the same public volume seed.
 pub fn journey(mode:u8,challenge:&[u8]) {
     assert_eq!(call(DISK,0,0),DENIED);
-    exchange_fixture();
+    exchange_fixture().unwrap();
     // Separate static object in each task's own address space. Called once.
     let storage=unsafe{&mut *core::ptr::addr_of_mut!(STAGING)};
     if mode==b'P' {
@@ -278,7 +278,7 @@ pub fn journey(mode:u8,challenge:&[u8]) {
 }
 use crate::services::{display::TOUCH, workspace::Workspace,tree::{ROOT,Error as FileError}};
 
-fn exchange_fixture(){
+fn exchange_fixture()->Result<(),FileError>{
     let mut seed=[0;32];
     for i in 0..4 {
         let mut trigger=*b"RAR-LAB:VOLUME-0";
@@ -286,23 +286,30 @@ fn exchange_fixture(){
         line(&trigger);
         let deadline=ticks()+500;
         for v in &mut seed[8*i..8*i+8] {
-            *v=read(deadline).unwrap();
-            assert!(v.is_ascii_hexdigit());
+            *v=read(deadline).filter(u8::is_ascii_hexdigit).ok_or(FileError::Uncertain)?;
         }
-        assert_eq!(read(deadline),Some(b'\n'));
+        if read(deadline)!=Some(b'\n'){return Err(FileError::Uncertain);}
     }
     outbox(&seed);
+    Ok(())
 }
 
-pub fn start_session(){
-    exchange_fixture();
-    send(1,CREATE);
-    assert_eq!(receive(1),1);
+pub fn start_session()->Result<(),FileError>{
+    exchange_fixture()?;
+    if call(SEND,1,CREATE.into())!=0{return Err(FileError::Uncertain);}
+    let end=ticks().saturating_add(2000);
+    loop{
+        match call(RECV,1,0){
+            RETRY if ticks()<end=>crate::native::park(20),
+            1=>return Ok(()),
+            _=>return Err(FileError::Uncertain),
+        }
+    }
 }
 pub fn finish_session(){send(1,STOP);}
 
 pub fn reopen(storage:&mut[u8])->Tree<'_>{
-    exchange_fixture();
+    exchange_fixture().unwrap();
     send(1,REOPEN);
     let len=receive(1)as usize;
     assert!((16..=storage.len()).contains(&len));
