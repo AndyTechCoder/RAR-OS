@@ -152,6 +152,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         self.page = page;
         self.focus = None;
         self.painted = None;
+        // Asynchronous storage or lease changes have no input damage.
+        self.native_damage = None;
+        self.edited = false;
         self.workspace.cursor = None;
         self.scroll = 0;
         self.reveal = true;

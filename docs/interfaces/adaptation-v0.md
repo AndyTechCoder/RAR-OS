@@ -184,7 +184,7 @@ store inert and the standard native profile independent.
 Reserve each invocation number from the trusted workspace's boot-lifetime
 counter. A slot cannot restart, so remounting storage or replacing the
 catalog cannot reset this counter. Exhaustion refuses installation.
-Tick expiry discards idle grants and pending approvals. Read trusted ticks
+Tick expiry discards idle grants and outstanding consent requests. Read trusted ticks
 at dispatch and again after storage returns. If an acknowledged disk write
 outlasts consent, keep the durable state and suppress the application
 receipt. Do not retry it.
@@ -259,3 +259,22 @@ native input path. Terminal input is a bounded unsubmitted line until the
 send action. Pause removes app content. An expired presentation is erased
 and returns to the library. Losing the optional service cannot revoke
 native application access.
+
+## Touch entry and trusted navigation
+
+Only a live application text control or an input-ready terminal may
+request the native keyboard through a user tap. The control must be
+enabled and visible in the current layout. Reflow the application
+viewport above the keyboard and retain the separate trusted identity
+and navigation controls. Reveal the focused field and recompute input
+bounds. The shell handles the keyboard before app hit testing. One
+gesture cannot activate both surfaces.
+
+Replace an activity field only through a current, focused control.
+Backspace removes one supported text cluster. Done and the first Back
+dismiss the keyboard without activating an application button. A
+terminal line remains a local draft until explicit submission. Send
+commits a single line to standard input. Docking dismisses the keyboard
+and preserves both kinds of text. Loss of presentation authority hides
+entry and invalidates further actions on the old view. Never submit a
+line or save an activity on dismissal, retirement or permission loss.

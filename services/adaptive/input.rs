@@ -196,9 +196,14 @@ pub fn key(w:&mut Workspace<'_>,epoch:u64,k:Key,now:u64)->Result<Dispatch,Failur
         Key::Undo=>Action::Undo, Key::Redo=>Action::Redo, Key::Save=>Action::Save,
         Key::New=>Action::New,Key::Switch(a)=>Action::Switch(a),
         Key::Move(m,extend)=>{
+            let prior=w.note.position().top;
             w.navigate(epoch,m,extend)?;
             reveal(w)?;
-            return Ok(Dispatch::Redraw(Scene::new(w).g.body));
+            let g=Scene::new(w).g;
+            if w.note.position().top!=prior{
+                return Ok(Dispatch::Edit([g.body,g.footer,Rect::default(),Rect::default()]));
+            }
+            return Ok(Dispatch::Redraw(g.body));
         }
         Key::Scroll(up)=>if up{Action::Up}else{Action::Down},
         Key::Recall if w.focus==Focus::Command=>{
@@ -208,7 +213,9 @@ pub fn key(w:&mut Workspace<'_>,epoch:u64,k:Key,now:u64)->Result<Dispatch,Failur
         Key::Delete if w.focus==Focus::Editor && !w.read_only()=>{
             w.may_edit()?;
             w.note.delete(false,now)?;
-            return Ok(Dispatch::Redraw(Scene::new(w).g.main));
+            reveal(w)?;
+            // A clean document becoming dirty also changes sidebar actions.
+            return Ok(Dispatch::Redraw(Scene::new(w).g.screen));
         }
         _=>return Err(Failure::Unsupported),
     };
@@ -259,6 +266,24 @@ mod tests{
             let d=order(&mut w,Event::Text(TOUCH,fragment),4).unwrap();
             check_damage(&w,&mut cache,&mut pixels,d);
         }
+    }
+    #[test]
+    fn scrolling_a_long_note_and_deleting_refresh_the_surrounding_controls(){
+        let (mut docs,mut buf)=([0;8192],[0;8192]);
+        let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+        let mut cache=Cache::new();
+        let mut pixels=vec![0;640*480];
+        order(&mut w,Event::Change(Change::Dock(EXTERNAL,KEYBOARD|POINTER)),1).unwrap();
+        w.commit_text(2,KEYBOARD,&"One line\n".repeat(60),2).unwrap();
+        w.save(|_|Ok(())).unwrap();
+        w.note.select(0,0).unwrap();
+        check_damage(&w,&mut cache,&mut pixels,Dispatch::Mode);
+        for code in [15,14,18,15,14]{
+            let d=order(&mut w,Event::Key(code),3).unwrap();
+            check_damage(&w,&mut cache,&mut pixels,d);
+            assert_eq!(w.note.position().top>0,code==15);
+        }
+        assert!(w.note.dirty());
     }
     #[test]
     fn semantic_focus_does_not_move_to_another_action(){

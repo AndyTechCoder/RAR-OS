@@ -478,3 +478,25 @@ fn console_draft_is_local_and_only_its_entry_needs_scanout() {
         assert!(d.client.draft().is_empty());
     });
 }
+
+#[test]
+fn asynchronous_save_failure_replaces_the_previous_cursor_damage() {
+    use crate::services::tree::Error as FileError;
+    interact(Cpu::X64, |d| {
+        d.begin(Item::Trail, false);
+        d.close();
+        d.pick(Target::Native(App::Notes));
+        d.step(Event::Text(TOUCH, "Tide"));
+        d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+        d.step(Event::Pointer(8, 12));
+        assert!(d.damage.pixels() < 2000);
+        d.clock += 500;
+        assert_eq!(
+            d.client.autosave(d.clock, |_| Err(FileError::Uncertain)),
+            Ok(true)
+        );
+        d.paint();
+        assert_eq!(d.damage.pixels(), 640 * 480);
+        assert!(d.client.workspace.dirty() && d.client.workspace.save_error.is_some());
+    });
+}

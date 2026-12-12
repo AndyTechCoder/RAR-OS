@@ -202,6 +202,7 @@ class Audit:
         result = self.verify(path, fixture)
         check(result["source"] == self.rev and result["controller"] == self.pin and
               "build_images" in result, "missing pin or image information")
+        check(scenario != "pair" or "peer_images" in result, "missing peer image measurements")
         check(digest(read(path/"run.json", 256*1024)) == audit["journal_sha256"], "journal changed")
         result["verified_inputs"] = audit
         return result

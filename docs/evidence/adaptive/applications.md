@@ -139,3 +139,37 @@ program digests to those summaries. The tightened workspace check initially
 received three reference frames plus four unrelated design samples. It
 refused the extra bytes. Separating the three matching reference frames
 from the complete portrait stream passed without rerunning a guest.
+
+## Incremental redraw
+
+[Retained presentation](repaint.json) at
+`97da3f81584958ee3670110901cb42b033f21954` passed on both boards
+with x86-64 programs and the same approved controller. All 34 guest
+rasters and four semantic digests matched. In each replay the reference
+also recomposes a clean full frame on every input and compares it to the
+incremental buffer. Both boards agreed on every pixel count.
+
+| Journey | Screen presentations | Full | Partial | Submitted pixels | Full redraw equivalent |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First boot | 47 | 30 | 17 | 8089646 | 10137600 |
+| New boot | 40 | 27 | 13 | 7677020 | 9523200 |
+
+This avoids 19.8% of the logical area sent to scanout. The painter skips
+fully hidden regions of the backdrop and shadows, precomputes repeated
+arc boundaries, and fills the solid spans of rounded rectangles directly.
+A separate area is retained for the text field, not its value. A permission
+check is still required on a frame with no pixel changes.
+
+| Guest ticks, before → after | Median open | Slowest open | Slowest other event | Slowest paint | Slowest partial paint after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ARM64 | 5 → 2.5 | 11 → 9 | 11 → 7 | 8 → 3 | 1 |
+| x86-64 | 6.5 → 2 | 13 → 8 | 12 → 6 | 9 → 2 | 1 |
+
+These runs use different synthetic challenges and share the cloud machine
+with other bounded tasks. They are observations for this script at a 10 ms
+tick, not performance guarantees. Review of other event sequences found
+that an old pointer damage hint could outlive a failed native autosave.
+The next change clears the hint on page transitions and updates the
+affected scrolling and sidebar controls on navigation and Delete. All 226
+combined host checks passed after the fixes, including the offline draft,
+scaled pointer edges, revoked views and complete replay of these journeys.

@@ -103,3 +103,20 @@ and never use a content hash as permission to omit an update.
 Record logical pixel areas passed to the presenter and distinguish full
 redraws, incremental redraws and unchanged views. Compare to a full repaint
 of the same event sequence. Time measurements include the physical scanout.
+
+## Touch text entry
+
+Use one set of semantic key targets and one RAR painter for the native
+workspace and optional app fields. Expose the character, action,
+selected state and accessible name independently of drawing. The bottom
+row keeps dismissal, layout selection, comma, space, period and the
+primary action within reach. Provide digits, letters, punctuation and
+a small accent page. The virtual connector can still commit other
+supported Unicode text. These pages are provisional and replaceable
+separately from application input or storage.
+
+Focus belongs to the active text recipient. A key affects at most one
+recipient. Never carry a shift state or character page across application
+switch, suspension, dismissal or loss of touch. The keyboard has no
+clipboard, stored history, prediction or network access. Never store
+an app draft in the native Notes editor or the Terminal history.
