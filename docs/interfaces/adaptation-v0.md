@@ -224,9 +224,14 @@ and clipping. No hit test is authorized without the displayed invocation
 and epoch. Content replacement, focus transitions, resize and successful
 events retire the old input coordinates.
 
-The Linux text route displays bounded output as inert text, never a native
-command or control sequence. Keep the two streams separate. Use integer
-sampling for the 128 by 80 framebuffer. Preserve the original picture,
+The default Linux text route displays bounded, inert text. Keep stdout and
+stderr separate. No terminal escape or text sequence can invoke the shell.
+Only the [two registered Packing List releases](packing-list-v0.md) have
+a RAR checklist adapter. Require the exact signed version, execution plan,
+pending operation and complete, checked document and prompt before rendering
+its controls. Any mismatch retires the view. The original execution path
+always retains its terminal. Use integer sampling for the 128 by 80
+framebuffer. Preserve the original picture,
 discard the high X byte and clip all writes to the window. The shell
 can revoke focus or close the app independently of its content. Exiting
 the optional profile leaves no framebuffer or service access in the worker.

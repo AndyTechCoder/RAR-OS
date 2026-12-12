@@ -37,6 +37,10 @@ PICKS = (
     ("selected", "forwarding", "arm64", "forward", 2, 1),
     ("receive", "forwarding", "arm64", "forward", 3, 4),
     ("arrived", "forwarding", "arm64", "forward", 3, 7),
+    ("rename", "packing", "arm64", "pack_x64", 1, 5),
+    ("pack", "packing", "arm64", "pack_x64", 1, 8),
+    ("original", "packing", "arm64", "pack_x64", 2, 1),
+    ("ready", "packing", "arm64", "pack_x64", 2, 7),
 )
 
 

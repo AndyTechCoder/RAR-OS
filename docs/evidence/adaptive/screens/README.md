@@ -68,6 +68,24 @@ surrounding window and navigation.
 
 ![Coast painting a night sky and moon on its private framebuffer](coast.png)
 
+## A checklist and its original terminal
+
+[The same signed x86-64 program on ARM64](../packing.json) runs on two
+successive boots. The first edit writes a new label through the program.
+After the upgrade and restart the original terminal shows both checks
+and the saved label. The program accepts further commands there. Reopening
+the native checklist on the desktop shows the result.
+
+| Touch rename | After Save | Terminal after reboot |
+| --- | --- | --- |
+| ![Renaming the second item](rename.png) | ![One item packed and the new name saved](pack.png) | ![Original program showing the saved second name](original.png) |
+
+![All three checked after an edit in the original program](ready.png)
+
+At this revision the terminal wrapped right padding onto an extra line.
+The subsequent presentation change is documented in the
+[application ledger](../applications.md).
+
 ## Sharing a saved note
 
 The [transfer study](../forwarding.json) starts with a card saved in

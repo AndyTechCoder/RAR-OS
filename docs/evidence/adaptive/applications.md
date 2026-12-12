@@ -616,3 +616,66 @@ two prompts share a deadline. The reviewed revision passed 384 combined
 host checks, 32 lab checks, 206 regenerated vectors, 22 independent
 structural checks and the specification checks. These results use a
 simulated provider. They make no claim about real sensors or accuracy.
+
+## A compiled Linux ABI checklist with two interfaces
+
+[Guest measurements](packing.json), [compiler receipts](packing-build.json),
+[unmodified guest screens](screens/README.md#a-checklist-and-its-original-terminal)
+and [the application contract](../../interfaces/packing-list-v0.md).
+The four board and program CPU combinations used source and launcher
+`7df851a777a25380f8dadb5cccb306cb0c7f1814`. Reviewed controller SHA-256
+`0a864a9080f92a43343ebd2734dd4ae6d96b364e2002195e552976c3e8144119`.
+Both independent builds matched in each run.
+
+An [original freestanding program](../../../tests/compat/packing.rs)
+runs on the optional software CPU. The same machine code handles both
+the RAR checklist and the direct terminal. The private file and every
+output response have fixed limits. The adapter recognizes only the
+registered, signed releases. It verifies the complete list, command
+effect, revision and file checkpoint before presenting the next controls.
+The [compiler study](../../../tests/compat/README.md) covers both releases
+on both instruction sets, including an independent program-state oracle.
+The first compiler attempt used indirect jump tables outside the admitted
+subset. The reproducible build disables those tables.
+
+Each pair of boots checked the following sequence.
+
+1. Launch with storage off. Check exit 3 without a list. Grant storage
+   with a fresh gesture. Check Passport once, reject a duplicate stale
+   tap and rename Charger with an accented word and the first challenge.
+   Keep the selection and draft across docking at 125%, pause and resume.
+   Cancel the discard, save once and cancel a third-row rename.
+2. Upgrade to version two. The stored Water label survives the changed
+   default. Check the second row. Observe the same list from the direct
+   terminal at revision five. Retire the old version.
+3. Start a new process on the same disk with an independent challenge.
+   Deny storage before reauthorizing. Recover the first label from the
+   disk. Reject an invalid command without a write. Check Water and rename
+   the first row with the new challenge, then exit 0. The adapted list
+   shows all three checks at revision seven. Uncheck the first row using
+   the keyboard. The terminal sees revision eight. Each boot also checks
+   app isolation on storage access and returns to the native workspace.
+
+All 88 captures, semantic transcripts and repaint totals matched the host
+replays. They used the original input traces and separate expected-state
+checks after each presentation. The eight boots accepted 280 events
+including completion, discarded four stale inputs and made 1,300 exchanges.
+The shell submitted 41,133,056 of 55,984,128 potential pixels with 92
+partial frames and four skipped repaints. These results include the
+initial views and the grant denials.
+
+| Board | Opens | Adapted median / max | Direct median / max | Max action / mode / paint | Sampled shell / worker stack in bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ARM64 | 16 | 1 / 2 | 1 / 3 | 6 / 2 / 6 | 2,192,000 / 679,600 |
+| x86-64 | 16 | 1 / 1 | 1 / 2 | 6 / 2 / 3 | 2,235,920 / 589,776 |
+
+Units are 100 Hz guest ticks. Each route has eight observations on each
+board. Maxima are independent. These stack samples may miss deeper
+call paths. The CPU accounted for 68,479 bytes at opening
+for the ARM64 program and 68,114 bytes for x86-64. This comparison cannot
+establish speed on handheld hardware or compatibility with other ELF files.
+
+The original terminal at this revision could hide the first lines with
+large type on the short panel. It also wrapped right padding onto an
+extra blank line. The retained guest images preserve both the original
+text and the spacing of the measured build.
