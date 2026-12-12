@@ -524,3 +524,49 @@ skipped updates now submit 18,383,552 to 18,408,960 logical pixels out of
 of the submitted area. Guest composition took 16 to 19 ticks in aggregate
 against 15 to 23 previously. These timing ranges overlap. The proven
 saving is in area and excludes backend scale conversion and transfers.
+
+## Sending text to Notes
+
+[Four board and application CPU combinations](sends.json) ran the
+[text sharing contract](../../interfaces/text-share-v0.md) at
+70e5c20f50ff65dffeabc5a35711df283014f963 with the reviewed launcher
+from that revision. All four produced matching binaries on repetition.
+The shell uses size optimization across optional application profiles
+to stay within its existing two MiB image reservation.
+
+In the first boot the user edits Pocket card using a short Unicode
+message and the fresh challenge. The update keeps the message and
+adds Share. The translated Activity hands text to a trusted screen.
+Cancellation returns without copying. A second attempt chooses Notes,
+rejects stale input, ignores a fresh second tap in the same spot and
+shows who can read the copy. Keyboard focus after docking and zooming
+to 125 percent needs a fresh selection. Confirmation creates one
+separate file. The user finds it through Files.
+
+A fresh guest reads that copy, opens the updated package in direct
+mode, appends a second challenge and shares again. Both copies remain
+accessible. The native shell independently checks the contents. Each
+boot rejects the superseded package, contains the optional task's
+deliberate storage fault and presents the native workspace again.
+In total, 216 accepted actions, four rejected packets, 88 full-frame
+checks, eight state hashes and eight area summaries matched the replay.
+
+| Board | Opens | Median and maximum open ticks | Maximum action ticks | Maximum sampled shell stack | Maximum sampled worker stack |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ARM64 | 6 | 2 and 5 | 2 | 2,220,864 B | 728,880 B |
+| x86-64 | 6 | 2 and 5 | 25 | 2,172,880 B | 612,856 B |
+
+On the 100 Hz guest clock, seven boots had paint maxima of two or three
+ticks. The second x86-64 boot for the ARM64 application recorded a
+25-tick paint maximum. Its complete renders and document bytes matched.
+The data does not isolate a cause. Keep this tail observation when
+evaluating responsiveness. These are small virtual-board samples,
+with stack samples taken at traps and interrupts. They cannot bound
+latency or stack use on a physical device.
+
+The fixture checks reproduce 172 test files, including packages,
+payloads and signatures. Host tests also cover wrong owners and types, result and
+outgoing intent separation, callback failure, late revocation, storage
+quarantine and concurrent editing. Only plain text and the native Notes
+destination are enabled here. Native documents are shared between both
+local profiles, and compatibility programs cannot read that workspace.

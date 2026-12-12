@@ -402,3 +402,24 @@ separate client's terminal display isolation check. Verify its death,
 dead channel, continued workspace, stack samples and round-trip timings.
 Use audit.py to compare all 24 scanouts for each board and check the
 repeated client executable digest even as its task number changes.
+
+### Pocket card sharing
+
+The send_arm64 and send_x64 profiles use the same two-boot application
+lab, one source CPU each. Select a reviewed controller containing sends.py.
+Modes Q and q select ARM64, Z and z select x86-64. The controller uses
+two fresh challenges and 32 then 23 fixed frames. Compare the generated
+fixture to tests/compat/sends.hex. The guest reports one stale packet
+and 31 accepted inputs in the first boot and 23 accepted in the second.
+Check the signed revision floor, separate copies in native storage and
+a return after worker isolation in each boot.
+
+Run conversations::replay::replay_sends using the apps host reference
+procedure with RAR_SEND_REPLAY. Give the CPU name (arm64 or x64), first
+nonce and second nonce as one comma-separated job. Keep SOURCE, JOB,
+13 then nine RASTER lines and a MODEL and DAMAGE for each boot in output
+order. Require all 28 lines in reference.txt. The independent audit must
+compare the actual screen bytes and model and area summaries each time.
+Starting with the reviewed 70e5c20 launcher the shell uses size
+optimization for every compatibility profile. The optional executable
+continues to use optimization level 2.
