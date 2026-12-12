@@ -8,7 +8,15 @@ use crate::{
     },
     launch::{Change, Front, Page, Retained},
     monitor::Monitor,
-    services::{connector, font::Cache, tree::Tree, workspace::Workspace},
+    services::{
+        connector,
+        font::Cache,
+        keyboard::{self, Keys, Return},
+        scanout,
+        tree::Tree,
+        ui::Action,
+        workspace::Workspace,
+    },
 };
 
 #[derive(Default)]
@@ -100,11 +108,21 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
             obs.observe(&mut ui).unwrap();
             let mut stale = 0;
             loop {
-                let (input, label) = lines.next().unwrap().split_once(' ').unwrap();
+                let (input, info) = lines.next().unwrap().split_once(' ').unwrap();
+                let (label, byte_index) = info.split_once(' ').unwrap();
                 if label != "-" {
                     let screen = ui.screen();
-                    let mut pixels = format!("P6\n{} {}\n255\n", screen.w, screen.h).into_bytes();
-                    for pixel in frame.iter().take((screen.w * screen.h) as usize) {
+                    let d = ui.workspace.seat.active();
+                    let mut pixels = format!("P6\n{} {}\n255\n", d.width, d.height).into_bytes();
+                    let len = usize::from(d.width) * usize::from(d.height);
+                    let mut physical = vec![u32::MAX; len];
+                    if d.scale == 100 {
+                        physical.copy_from_slice(&frame[..len]);
+                    } else {
+                        assert!(scanout::scaled(d, &frame, screen, |i, p| physical[i] = p));
+                    }
+                    assert!(!physical.contains(&u32::MAX));
+                    for pixel in physical {
                         pixels.extend_from_slice(&pixel.to_be_bytes()[1..]);
                     }
                     println!("RASTER {pass} {label} {}", hex(digest(&[&pixels])));
@@ -113,7 +131,39 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                 for i in (0..input.len()).step_by(2) {
                     packet.push(u8::from_str_radix(&input[i..i + 2], 16).unwrap());
                 }
-                if packet.ends_with(b"feedc0de") || packet.ends_with(b"decafbad") {
+                if byte_index != "-" {
+                    let i = byte_index.parse::<usize>().unwrap();
+                    let device = ui.workspace.seat.active();
+                    assert_eq!(packet.len(), 6);
+                    assert_eq!(packet[0], b'T');
+                    let (keys, primary) = if ui.page() == Page::Native {
+                        assert!(ui.workspace.keyboard);
+                        (ui.workspace.keys, Return::Enter)
+                    } else {
+                        ui.keyboard().expect("entry is visible")
+                    };
+                    assert_eq!(keys, Keys::Letters);
+                    // Resolve a character through the current semantic keys.
+                    // The controller computes physical positions separately.
+                    let position = |ch: u8| {
+                        let mut coords = None;
+                        keys.visit(keyboard::bounds(ui.screen()), primary, |n| {
+                            if n.enabled && n.action == Action::Key(char::from(ch)) {
+                                let (x, y) = n.bounds.center();
+                                let mut data = [0; 4];
+                                data[..2]
+                                    .copy_from_slice(&device.to_pixels(x as u16).to_le_bytes());
+                                data[2..]
+                                    .copy_from_slice(&device.to_pixels(y as u16).to_le_bytes());
+                                assert!(coords.replace(data).is_none());
+                            }
+                        });
+                        coords.unwrap()
+                    };
+                    let fixture = if pass == 1 { b"feedc0de" } else { b"decafbad" };
+                    assert_eq!(packet[2..], position(fixture[i]));
+                    packet[2..].copy_from_slice(&position(nonce.as_bytes()[i]));
+                } else if packet.ends_with(b"feedc0de") || packet.ends_with(b"decafbad") {
                     let at = packet.len() - 8;
                     packet[at..].copy_from_slice(nonce.as_bytes());
                 }
@@ -141,6 +191,24 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                     "pass {pass}, step {step}, {frame_event:?}, {:?}",
                     ui.page()
                 );
+                if pass == 1 && step == 10 {
+                    assert!(ui.workspace.keyboard && ui.workspace.note.text().starts_with(&a));
+                }
+                let open = match pass {
+                    1 => (35..=51).contains(&step) || (58..=67).contains(&step),
+                    _ => (13..=15).contains(&step) || (24..=32).contains(&step),
+                };
+                assert_eq!(ui.keyboard().is_some(), open, "pass {pass}, step {step}");
+                if pass == 1 && step == 41 {
+                    assert_eq!(ui.keyboard(), Some((Keys::Accents, Return::Done)));
+                }
+                if pass == 1 && matches!(step, 67 | 68) {
+                    assert_eq!(ui.draft(), "Sunrise ");
+                }
+                if pass == 2 && step == 32 {
+                    assert_eq!(ui.draft(), b);
+                    assert_eq!(ui.workspace.seat.active().scale, 125);
+                }
                 if ui.page() == Page::Application {
                     let active = ui.active().unwrap().item;
                     if let Ok(v) = ui.portal.picture() {
@@ -149,7 +217,7 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                             let value = n[2].text.as_str();
                             match active {
                                 Item::Trail => {
-                                    assert_eq!(value, if step < 9 { "0" } else { "1" });
+                                    assert_eq!(value, if step < 18 { "0" } else { "1" });
                                     assert_eq!(
                                         n[4].text.as_str(),
                                         "Approximate location available"
@@ -158,7 +226,7 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                                 Item::Update => {
                                     assert_eq!(
                                         value,
-                                        if pass == 1 && step < 17 {
+                                        if pass == 1 && step < 26 {
                                             "1"
                                         } else if pass == 2 && step > 5 {
                                             "5"
@@ -175,13 +243,22 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                                         }
                                     );
                                 }
-                                Item::Card if pass == 2 || step >= 27 => {
-                                    assert_eq!(value, format!("Café {a}"));
+                                Item::Card if pass == 2 || step >= 51 => {
+                                    let suffix = if pass == 2 && step == 14 { "x" } else { "" };
+                                    assert_eq!(value, format!("Café {a}{suffix}"));
+                                    if pass == 1 && step >= 52 {
+                                        let title = if step == 53 {
+                                            "Saved card"
+                                        } else {
+                                            "One thing to remember"
+                                        };
+                                        assert_eq!(n[1].text.as_str(), title);
+                                    }
                                 }
                                 Item::Pages => {
                                     let total = if pass == 1 {
-                                        if step < 22 { 0 } else { 5 }
-                                    } else if step < 38 {
+                                        if step < 31 { 0 } else { 5 }
+                                    } else if step < 56 {
                                         5
                                     } else {
                                         10
@@ -199,23 +276,23 @@ fn sample(cpu: Cpu, token: &str, second: &str) {
                                 }
                                 Item::Coast => assert_eq!(
                                     v.frame(),
-                                    if step == 39 || step == 32 { 1 } else { 2 }
+                                    if step == 73 || step == 50 { 1 } else { 2 }
                                 ),
-                                Item::Journal if pass == 1 && step == 36 => assert_eq!(
+                                Item::Journal if pass == 1 && step == 70 => assert_eq!(
                                     v.stdout(),
                                     format!("Field journal\n> Sunrise {a}\nSaved\n> ").as_bytes()
                                 ),
-                                Item::Journal if pass == 2 && step < 17 => assert_eq!(
+                                Item::Journal if pass == 2 && step < 33 => assert_eq!(
                                     v.stdout(),
                                     format!("Field journal\nSunrise {a}\n> ").as_bytes()
                                 ),
-                                Item::Journal if pass == 2 && step == 17 => assert!(
+                                Item::Journal if pass == 2 && step == 33 => assert!(
                                     v.stdout().ends_with(format!("> {b}\nSaved\n> ").as_bytes())
                                 ),
-                                Item::Journal if pass == 2 && step == 18 => {
+                                Item::Journal if pass == 2 && step == 36 => {
                                     assert_eq!(v.state(), Some(State::Exit(0)))
                                 }
-                                Item::Journal if pass == 2 && step == 22 => {
+                                Item::Journal if pass == 2 && step == 40 => {
                                     assert_eq!(v.state(), Some(State::Exit(23)))
                                 }
                                 _ => (),

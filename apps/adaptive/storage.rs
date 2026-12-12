@@ -139,6 +139,8 @@ mod mmio {
 #[cfg(target_arch="aarch64")] use mmio::Media;
 #[cfg(target_arch="x86_64")] use ata::Media;
 
+#[cfg(rar_interrupted)]
+#[path="recovery.rs"] pub mod recovery;
 const CREATE:u32=1;
 const MOUNT:u32=2;
 const REOPEN:u32=4;
@@ -157,7 +159,15 @@ fn serve()->Result<(),Error>{
     if matches!(command,DUAL|RESUME){
         return serve_two(command,medium,key,scratch);
     }
-    let mut volume=match command {
+    #[cfg(rar_interrupted)]
+    if command==recovery::RECOVER{
+        return recovery::rescue(&mut medium,key,scratch);
+    }
+    #[cfg(rar_interrupted)]
+    let operation=if command==recovery::INTERRUPT{CREATE}else{command};
+    #[cfg(not(rar_interrupted))]
+    let operation=command;
+    let mut volume=match operation {
         CREATE=>{
             let vol=Volume::provision_lab(&mut medium,key)?;
             send(0,1);
@@ -183,6 +193,11 @@ fn serve()->Result<(),Error>{
         let bytes=scratch.get_mut(..size).ok_or(Error::Capacity)?;
         inbox(bytes);
         let tree=Tree::open(bytes,size).map_err(|_|Error::Corrupt)?;
+        #[cfg(rar_interrupted)]
+        if command==recovery::INTERRUPT && transaction==3{
+            crate::services::interruption::interrupt(&mut volume,&mut medium,&tree)?;
+            return Err(Error::Uncertain);
+        }
         volume.commit(&mut medium,&tree,transaction)?;
         send(0,size as u32);
     }

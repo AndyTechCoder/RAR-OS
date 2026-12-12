@@ -3,7 +3,7 @@ No command, path, additional device or input comes from an application.
 """
 
 
-def app_frames(token, episode):
+def app_frames(token, episode, *, placeholders=None):
     if (not isinstance(token, bytes) or len(token) != 8 or
             any(c not in b"0123456789abcdef" for c in token) or episode not in (1, 2)):
         raise ValueError("challenge")
@@ -12,6 +12,7 @@ def app_frames(token, episode):
     snapshots = {}
     opens = {}
     wide = False
+    scale = 100
 
     def send(prefix, data, page, *, stale=False):
         n = len(pages)
@@ -29,9 +30,43 @@ def app_frames(token, episode):
              page, stale=stale)
 
     def type_text(text, page):
-        if not 1 <= len(text) <= 8:
-            raise ValueError("text length")
-        send(b"K" if wide else b"I", bytes([len(text)]) + text, page)
+        if not wide or not 1 <= len(text) <= 8:
+            raise ValueError("physical keyboard")
+        send(b"K", bytes([len(text)]) + text, page)
+
+    def key(name, page):
+        # Fixed centers in the trusted five-row layout. Keep physical
+        # positions independent of the guest hit tester and font.
+        if wide:
+            raise ValueError("panel keyboard only")
+        controls = {"shift": (3, 0, 3), "erase": (3, 17, 3),
+                    "hide": (4, 0, 3), "layer": (4, 3, 3),
+                    " ": (4, 8, 6), "send": (4, 16, 4),
+                    "é": (0, 2, 2)}
+        if name in controls:
+            row, first, units = controls[name]
+        else:
+            for row, chars in enumerate(("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")):
+                if len(name) == 1 and name in chars:
+                    first = (0, 0, 1, 3)[row] + 2 * chars.index(name)
+                    units = 2
+                    break
+            else:
+                raise ValueError("unknown key")
+        w = 32000 // scale
+        h = 48000 // scale
+        box = h * 4 // 10
+        def middle(i, span, size, total):
+            return (i * size // total + (i + span) * size // total) // 2
+        x = 1 + middle(first, units, w - 2, 20)
+        y = h - box + 2 + middle(row, 1, box - 4, 5)
+        touch((x * scale + 99) // 100, (y * scale + 99) // 100, page)
+
+    def challenge(page):
+        for index, digit in enumerate(token):
+            if placeholders is not None:
+                placeholders[len(events)] = index
+            key(chr(digit), page)
 
     def switch(page):
         nonlocal wide
@@ -62,7 +97,10 @@ def app_frames(token, episode):
     if episode == 1:
         capture("library")
         touch(42, 82, "N")
-        type_text(token, "N")
+        touch(288, 389, "N")
+        challenge("N")
+        capture("typing")
+        key("hide", "N")
         touch(292, 24, "N")    # explicitly save the native note
         touch(288, 444, ".")
         select(0)
@@ -94,8 +132,16 @@ def app_frames(token, episode):
         close()
         select(2)
         confirm(1, "C", 3)
-        type_text(b"Caf\xc3\xa9 ", "C")
-        type_text(token, "C")
+        touch(120, 276, "C")
+        for name in ("shift", "c", "a", "f", "layer", "shift"):
+            key(name, "C")
+        capture("accents")
+        key("é", "C")
+        key(" ", "C")
+        challenge("C")
+        capture("entry")
+        key("send", "C")  # Done must not activate Save
+
         touch(160, 336, "C")
         touch(28, 26, "C")
         capture("card")
@@ -103,7 +149,10 @@ def app_frames(token, episode):
 
         select(3)
         confirm(1, "J", 3)
-        type_text(b"Sunrise ", "J")
+        touch(122, 371, "J")
+        for name in ("shift", *"sunrise "):
+            key(name, "J")
+        capture("draft")
         switch("J")
         type_text(token, "J")
         send(b"C", b"\x01", "J")
@@ -134,13 +183,28 @@ def app_frames(token, episode):
         direct(1)
         confirm(1, "c", 3)
         capture("restored")
+        switch("c")
+        touch(121, 136, "c")
+        key("x", "c")
+        capture("literal")
+        key("erase", "c")
+        touch(25, 24, "c")  # Back only dismisses entry
+        switch("c")
         close()
         select(3)
         direct(1)
         confirm(1, "j", 3)
         capture("entries")
-        type_text(token, "j")
-        send(b"C", b"\x01", "j")
+        switch("j")
+        scale = 125
+        send(b"Z", bytes([scale]), "j")
+        touch(103, 370, "j")
+        challenge("j")
+        capture("scaled")
+        key("send", "j")
+        scale = 100
+        send(b"Z", bytes([scale]), "j")
+        switch("j")
         send(b"C", bytes([18]), "j")
         close()
         select(3)
@@ -171,8 +235,9 @@ def app_frames(token, episode):
 def frame_fixture():
     result = []
     for episode, token in enumerate((b"feedc0de", b"decafbad"), 1):
-        frames, captures, pages, _ = app_frames(token, episode)
+        indices = {}
+        frames, captures, pages, _ = app_frames(token, episode, placeholders=indices)
         result.append(pages)
         for i, packet in enumerate(frames):
-            result.append(packet.hex() + " " + captures.get(i, "-"))
+            result.append(packet.hex() + " " + captures.get(i, "-") + " " + str(indices.get(i, "-")))
     return "\n".join(result) + "\n"

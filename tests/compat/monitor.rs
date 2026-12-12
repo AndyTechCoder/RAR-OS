@@ -74,6 +74,28 @@ impl Monitor {
         ] {
             self.field(&n.to_le_bytes());
         }
+        use super::services::keyboard::{Keys, Return};
+        let keyboard = if ui.page() == Page::Native && ui.workspace.keyboard {
+            Some((ui.workspace.keys, Return::Enter))
+        } else {
+            ui.keyboard()
+        };
+        self.field(&match keyboard {
+            None => [0, 0],
+            Some((page, action)) => [
+                match page {
+                    Keys::Letters => 1,
+                    Keys::Capitals => 2,
+                    Keys::Symbols => 3,
+                    Keys::Accents => 4,
+                },
+                match action {
+                    Return::Enter => 1,
+                    Return::Done => 2,
+                    Return::Send => 3,
+                },
+            ],
+        });
         self.field(ui.draft().as_bytes());
         if let Some((title, body)) = ui.notice() {
             if (title, body) != ("Walking log", "Distance saved") {

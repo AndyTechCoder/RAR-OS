@@ -105,7 +105,7 @@ def profile(r, pin, rev):
           "run pin or status")
     arch, scenario = r["arch"], r["scenario"]
     check(arch in ("arm64", "x86_64") and
-          scenario in ("boot", "workspace", "session", "persistence", "pair", *APPS), "scenario")
+          scenario in ("boot", "workspace", "session", "persistence", "recovery", "pair", *APPS), "scenario")
     pair = scenario == "pair"
     challenges = [r["nonce"], r["second"]]
     volumes = [r["volume"]]
@@ -134,6 +134,8 @@ def program(r, scripts, record, primary_length):
         args = [r["peer"] if peer else arch, scripts["packer"]]
         if not peer:
             args.append(mode in APPS)
+            if mode == "recovery":
+                args.append(True)
         return header + "build(" + ",".join(map(repr, args)) + ")"
     if mode == "pair":
         hashes = tuple(r["records"][n]["output"] for n in (0, 2))
@@ -193,11 +195,17 @@ class Audit:
                                       "elapsed_seconds": rec["elapsed"]}
         fixture = None
         if scenario in APPS:
-            fixture = read(HERE/"app_frames.py", 128*1024)
-            check(fixture == self.scripts["app_frames.py"].encode(), "gesture fixture drift")
+            fixture = self.scripts["app_frames.py"].encode()
+            # The previous gesture stream is reviewed and separately pinned.
+            # Never execute arbitrary code from a source under evaluation.
+            if self.pin == "c7163dec6999477d8952b2bd3560992e2f1d7f2e":
+                check(digest(fixture) == "d534a3dfee7d72bed73b1469724eb2d30044ac9c97dea49284e79f9dc3b2f881",
+                      "historic gesture fixture drift")
+            else:
+                check(fixture == read(HERE/"app_frames.py", 128*1024), "gesture fixture drift")
             audit["gestures_sha256"] = digest(fixture)
             audit["reference_sha256"] = digest(read(path/"reference.txt", 4096))
-        if scenario == "workspace":
+        if scenario in ("workspace","recovery"):
             audit["reference_sha256"] = digest(read(path/"reference.ppm", 2*MIB))
         result = self.verify(path, fixture)
         check(result["source"] == self.rev and result["controller"] == self.pin and

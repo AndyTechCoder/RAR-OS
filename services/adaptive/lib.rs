@@ -5,6 +5,7 @@
 #[path="../../core/crypto/sha256.rs"] pub mod sha256;
 pub mod tree;
 pub mod volume;
+#[cfg(any(test,rar_interrupted))] #[path="../../tests/adaptive/interruption.rs"] pub mod interruption;
 pub mod save_gate;
 #[cfg(any(test,rar_compat))] pub mod partition;
 #[path="../../core/adaptive/display.rs"] pub mod display;

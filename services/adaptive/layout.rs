@@ -157,7 +157,7 @@ impl<'a,'b> Scene<'a,'b>{
                            else if w.note.dirty(){"Unsaved"}else if w.dirty(){"Pending"}else{"Saved"};
                 push(cell(status,Role::Status,Rect::new(g.body.x,g.footer.y,
                     (g.footer.w-count*hit-24).max(0),g.footer.h),Action::None,Look::Status));
-                if touch{push(button("Keyboard",bottom(0),Action::Keyboard).selected(w.keyboard));}
+                if touch{push(button("Keyboard",bottom(0),Action::Keyboard).selected(w.keyboard).enabled(editable));}
                 push(button("Scroll up",bottom(count-1),Action::Up).enabled(w.note.position().top!=0));
                 push(button("Scroll down",bottom(count-2),Action::Down)
                     .enabled(self.step(true)!=w.note.position().top));

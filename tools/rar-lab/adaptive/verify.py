@@ -86,6 +86,31 @@ def workspace(boot, events, token, directory, source):
                 compared=reference.is_file(), **({"idle_ticks":idle_ticks} if idle_ticks else {}))
 
 
+def recovery(run, boot, events, episodes, reference):
+    writer = not episodes
+    extra = [f"RAR-LAB:VOLUME-{i}" for i in range(4)]
+    if writer:
+        extra += ["RAR-RECOVERY:FIRST", "RAR-RECOVERY:SECOND",
+                  "RAR-BLOCK:UNCERTAIN", "RAR-RECOVERY:OFFLINE-DRAFT"]
+    else:
+        extra += ["RAR-DATA:PRIOR="+run["nonce"], "RAR-RECOVERY:READ-ONLY"]
+        require(boot["disk"] == episodes[0]["disk"], "reader wrote to damaged media")
+    extra.append("RAR-LAB:RECOVERY-VIEW")
+    require(events[events.index("RAR-APP:IPC-OK")+1:-1]==extra, "recovery order")
+    require(re.fullmatch("[a-f0-9]{64}",boot["disk"]) and boot["disk"] != sha(bytes(8388608)),
+            "absent recovery disk")
+    times=boot["elapsed_ms"]
+    require(len(times)==7 and times==sorted(times) and len(boot["frames"])==1,"recovery steps")
+    if writer:
+        require(650 <= times[5]-times[4] <= 10000,"interruption did not exercise autosave")
+    image=base64.b64decode(boot["frames"][0],validate=True)
+    raster(image,320)
+    n=len(image)
+    require(len(reference)==2*n and image==reference[len(episodes)*n:(len(episodes)+1)*n],
+            "draft/read-only frame")
+    return dict(version=2, read_only=not writer, draft=writer, compared=True)
+
+
 def session(run,boot,events,episodes):
     after = events[events.index("RAR-APP:IPC-OK")+1:-1]
     require(after[:4] == [f"RAR-LAB:VOLUME-{i}" for i in range(4)],"volume handshake")
@@ -291,6 +316,7 @@ def optional(run,boot,events,episodes,reference,frames):
     launches = []
     widths = []
     width = 320
+    panel_scale = scale = 100
     logical_pixels = width * 480
     accepted = 0
     for step,packet in enumerate(actions):
@@ -303,10 +329,17 @@ def optional(run,boot,events,episodes,reference,frames):
         accepted += 1
         if packet[:1]==b"D":
             width = 640
+            scale = 100
         if packet[:1]==b"U":
             width = 320
+            scale = panel_scale
+        if packet[:1]==b"Z":
+            require(len(packet)==3 and packet[2] in (100,110,125), "scale")
+            scale = packet[2]
+            if width == 320:
+                panel_scale = scale
         if packet[:1]!=b"S":
-            logical_pixels += width * 480
+            logical_pixels += (width*100//scale) * (48000//scale)
         if accepted in opens:
             mark,rights = opens[accepted]
             values = read(r"RAR-OPEN:(\d+),([a-zA-Z])" + r",(\d+)"*10)
@@ -376,7 +409,7 @@ def verify(directory, app_fixture=None):
     records = run["records"]
     pair = run["scenario"] == "pair"
     applications = run["scenario"] in ("apps_arm64","apps_x64")
-    require(pair or applications or run["scenario"] in ("session","boot","workspace","persistence"),
+    require(pair or applications or run["scenario"] in ("session","boot","workspace","persistence","recovery"),
             "unknown scenario")
     require(run["arch"] in ("arm64","x86_64") and
             all(re.fullmatch("[0-9a-f]{40}",run[k]) for k in ("source","controller")),"profile")
@@ -425,7 +458,7 @@ def verify(directory, app_fixture=None):
         require(a["output"] == launch["input"], "launch input")
     boots = json.loads(out)
     tokens = [run["nonce"]]
-    if applications or pair or run["scenario"] in ("persistence","session"):
+    if applications or pair or run["scenario"] in ("persistence","session","recovery"):
         tokens.append(run["second"])
     if pair:
         tokens.append(run["third"])
@@ -441,6 +474,10 @@ def verify(directory, app_fixture=None):
                                            reference[len(episodes)+1],scope["app_frames"])
         if pair:
             extra["connection"] = paired(run,boot,events,episodes)
+        if run["scenario"] == "recovery":
+            reference_path = directory / "reference.ppm"
+            require(reference_path.stat().st_size < 1024*1024, "recovery reference cap")
+            extra["recovery"] = recovery(run,boot,events,episodes,reference_path.read_bytes())
         if run["scenario"] == "workspace":
             extra["presentation"] = workspace(boot,events,token,directory,run["source"])
         if run["scenario"] == "session":

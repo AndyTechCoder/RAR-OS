@@ -92,6 +92,26 @@ The second guest must read the first guest's challenge from a named document,
 check the saved files and return without changing the device digest. The test
 keeps no keys or user content from outside the lab.
 
+## Interrupted storage
+
+Only the recovery profile compiles with rar_interrupted. It exposes two
+additional fixed boot selectors and a single fixed interruption point on
+the native user-mode block path. See the
+[document contract](../../../docs/interfaces/adaptive-documents-v0.md).
+The writer reaches timed autosave, flushes a partial transaction, receives
+an uncertain receipt and continues editing the in-memory draft. Its service
+cannot publish the incomplete bank. A separately booted reader gates its
+view on authenticated generation 2 with read-only authority. The reader
+must leave the entire simulated disk unchanged. There is no physical read-only
+device, guest command for arbitrary sectors or host-side patch to the media.
+
+Rebuild tests/adaptive/recovery.rs from the source pin in the isolated
+host-test image with the first challenge as its sole argument. Preserve the
+two expected PPMs in order as reference.ppm. Check the run with audit.py.
+Successful proof requires both exact screenshots, the complete ordered
+transcripts including the first challenge on the second boot, equal disk
+hashes, the autosave interval and the independently reproduced test build.
+
 ## Closed pair
 
 The separate pair scenario builds each ISA twice at the same source
@@ -133,13 +153,19 @@ native profiles exclude this configuration and never build the runtime.
 
 The launcher reads the synthetic inputs from its own pinned app_frames.py.
 The source revision cannot supply a host command, a new script or a new
-boot profile. The 48-frame first episode and 40-frame second episode include
+boot profile. The 82-frame first episode and 58-frame second episode include
 one stale replay. Inputs use the same virtual connector as the native
 workspace. Boot a new guest on the same synthetic disk with a different
 challenge and no carried client state. At the end of each episode deliberately
 retire the optional service, present a real native Notes frame and acknowledge
 one further native disk commit. Keep the same per-boot and per-container
-budgets. The launcher accepts exactly 11 and 6 captures respectively.
+budgets. The launcher accepts exactly 15 and 8 captures respectively.
+Touch entry uses no injected text. The fixed controller taps fresh hexadecimal
+characters on the keyboard in Notes, Pocket card and the direct terminal.
+It exercises the accent layer, dismissal, a 125% scale and migrating a draft
+to the physical keyboard. Each trace row contains the packet, the preceding
+capture name and a challenge byte index for parameterized taps. A dash means
+the field is absent. The first journal episode uses physical keys after docking.
 All pixels come from private QMP screendumps.
 
 Pure boundary tests compare the pinned gesture stream to the checked-in

@@ -14,8 +14,10 @@ class Lab(unittest.TestCase):
     def test_application_frames(self):
         path = HERE.parents[2] / "tests/compat/session.hex"
         self.assertEqual(scope["frame_fixture"](), path.read_text())
-        for n, expected in enumerate(((48, 10), (40, 5)), 1):
-            events, names, pages, opens = scope["app_frames"](b"deadbeef", n)
+        budget = 0
+        for n, expected in enumerate(((82, 14), (58, 7)), 1):
+            indices = {}
+            events, names, pages, opens = scope["app_frames"](b"deadbeef", n, placeholders=indices)
             self.assertEqual((len(events),len(names)),expected)
             self.assertEqual(pages[0],".")
             self.assertEqual(pages[-1],".")
@@ -23,8 +25,23 @@ class Lab(unittest.TestCase):
             self.assertEqual(len(opens),7)
             self.assertTrue(all(pages[i]==v[0] and v[1]&1 for i,v in opens.items()))
             self.assertTrue(all(2<=len(packet)<=11 for packet in events))
-            self.assertEqual(sum(e.endswith(b"deadbeef") for e in events),3 if n==1 else 1)
+            self.assertEqual(sum(e.endswith(b"deadbeef") for e in events),int(n==1))
+            self.assertFalse(any(e[:1]==b"I" for e in events))
+            self.assertEqual(list(indices.values()),list(range(8))*(2 if n==1 else 1))
+            self.assertTrue(all(events[i][:1]==b"T" for i in indices))
+            second = scope["app_frames"](b"10987653", n)[0]
+            self.assertEqual({i for i,packet in enumerate(events) if packet!=second[i]},
+                             set(indices)|{i for i,e in enumerate(events) if e[:1]==b"K"})
             self.assertTrue(all(name.isalpha() for name in names.values()))
+            width = 320
+            for i,e in enumerate(events):
+                if i in names:
+                    budget += 4*width*480 + 32
+                if e[:1] in (b"D",b"U"):
+                    width = 640 if e[:1]==b"D" else 320
+            self.assertEqual(width,320)
+            budget += 4*width*480 + 32
+        self.assertLess(budget,19*1024*1024)
         for nonce, n in [(b"abc",1),(b"ABCD0000",2),(b"deadbeef",3),(b"dead\xffeef",1),("deadbeef",1)]:
             with self.assertRaises(ValueError):
                 scope["app_frames"](nonce,n)
@@ -203,6 +220,38 @@ class Lab(unittest.TestCase):
         self.assertEqual(audit["program"](dict(r,scenario="boot"),scripts,
                                           dict(record,phase="build-b"),0),
                          "g\nmake\nguard({})\nbuild('arm64','pack',False)")
+
+        test=dict(r,scenario="recovery")
+        self.assertEqual(audit["profile"](test,pin,source),("arm64","recovery"))
+        self.assertEqual(audit["program"](test,scripts,dict(record,phase="build-a"),0),
+                         "g\nmake\nguard({})\nbuild('arm64','pack',False,True)")
+
+    def test_interrupted_proof(self):
+        import base64
+        check=scope["recovery"]
+        run={"nonce":"12345678"}
+        rgb=bytes(range(256))*1800
+        head=b"P6\n320 480\n255\n"
+        pixels=[head+rgb,head+rgb[::-1]]
+        proof=b"".join(pixels)
+        disk="1"*64
+        start=["RAR-APP:IPC-OK"]+[f"RAR-LAB:VOLUME-{i}" for i in range(4)]
+        end=["RAR-LAB:RECOVERY-VIEW","RAR-LAB:COMPLETE"]
+        writer=start+["RAR-RECOVERY:FIRST","RAR-RECOVERY:SECOND","RAR-BLOCK:UNCERTAIN",
+                      "RAR-RECOVERY:OFFLINE-DRAFT"]+end
+        reader=start+["RAR-DATA:PRIOR=12345678","RAR-RECOVERY:READ-ONLY"]+end
+        boot=dict(disk=disk,frames=[base64.b64encode(pixels[0])],elapsed_ms=[1,2,3,4,5,765,780])
+        after=dict(boot,frames=[base64.b64encode(pixels[1])])
+        self.assertTrue(check(run,boot,writer,[],proof)["draft"])
+        self.assertTrue(check(run,after,reader,[boot],proof)["read_only"])
+        for record,events,prior,reference in [
+                (boot,writer,[],proof[::-1]),(boot,writer,[],proof[:-1]),
+                (dict(boot,elapsed_ms=list(range(7))),writer,[],proof),
+                (boot,writer[:7]+writer[8:],[],proof),
+                (boot,reader,[boot],proof),(dict(after,disk="2"*64),reader,[boot],proof),
+                (after,start+["RAR-DATA:PRIOR=00000000"]+reader[6:],[boot],proof)]:
+            with self.assertRaises(ValueError):
+                check(run,record,events,prior,reference)
 
     def test_measured_limits(self):
         import runpy

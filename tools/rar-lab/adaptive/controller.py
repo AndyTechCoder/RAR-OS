@@ -182,7 +182,7 @@ def main(controller, source, arch, scenario):
             "rootless managed Docker")
     pin, rev = revision(controller), revision(source)
     require(globals().get("TRUSTED_PIN") == pin, "use the pinned bootstrap")
-    require(arch in ("arm64", "x86_64") and scenario in ("boot", "workspace", "persistence", "session", "pair",
+    require(arch in ("arm64", "x86_64") and scenario in ("boot", "workspace", "persistence", "session", "pair", "recovery",
         "apps_arm64", "apps_x64"), "profile")
     images = json.loads(trusted(pin, "images.json"))
     require(images["build"]["id"] != images["launch"]["id"], "image separation")
@@ -203,12 +203,13 @@ def main(controller, source, arch, scenario):
         src = sources(rev)
         packer = command([*GIT, "show", pin + ":tools/rar-lab/modern/boot_image.py"]).decode()
         optional = scenario in ("apps_arm64", "apps_x64")
-        images_out = [execute(pin, images, "build", f"build({arch!r},{packer!r},{optional!r})", src, directory,
+        extra = ",True" if scenario == "recovery" else ""
+        images_out = [execute(pin, images, "build", f"build({arch!r},{packer!r},{optional!r}{extra})", src, directory,
                               "build-" + suffix, records) for suffix in ("a", "b")]
         blob = images_out[0]
         require(blob == images_out[1] and 1024 <= len(blob) <= 16 * MIB, "reproducibility")
         call = f"launch({arch!r},{scenario!r},{sha(blob)!r},{nonce!r},{second!r},{volume!r})"
-        tokens = [nonce, second] if scenario in ("persistence", "session") or optional else [nonce]
+        tokens = [nonce, second] if scenario in ("persistence", "session", "recovery") or optional else [nonce]
         if optional:
             call = trusted(pin, "app_frames.py") + "\n" + call
         if scenario == "pair":
@@ -240,7 +241,9 @@ def main(controller, source, arch, scenario):
             if scenario == "session" and token == nonce:
                 count = 6
             if optional:
-                count = 11 if token == nonce else 6
+                count = 15 if token == nonce else 8
+            if scenario == "recovery":
+                count = 1
             if scenario == "pair" and token != third:
                 count = 1
             require(len(boot["frames"]) == count, "capture count")

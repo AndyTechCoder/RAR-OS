@@ -130,11 +130,14 @@ def boot(arch, scenario, nonce, episode, volume):
     optional = scenario in ("apps_arm64", "apps_x64")
     mode = {"apps_arm64": b"G" if episode == 1 else b"g",
             "apps_x64": b"X" if episode == 1 else b"x", "boot": b"B", "workspace": b"W", "persistence": b"P" if episode == 1 else b"R",
+            "recovery": b"D" if episode == 1 else b"V",
             "session": b"J" if episode == 1 else b"A", "paired_read": b"T"}[scenario]
     exchanges = [(b"RAR-LAB:READY", nonce + b"\n" + mode)]
-    if optional or scenario in ("persistence", "workspace", "session", "paired_read"):
+    if optional or scenario in ("persistence", "workspace", "session", "paired_read", "recovery"):
         for i in range(4):
             exchanges.append((f"RAR-LAB:VOLUME-{i}".encode(), volume[i*8:i*8+8] + b"\n"))
+    if scenario == "recovery":
+        exchanges.append((b"RAR-LAB:RECOVERY-VIEW", b"Y"))
     if scenario == "workspace":
         # Fixed virtual display connector. Events fit a UART FIFO even when
         # the consumer is scheduled out. Real scanout is sampled through QMP.
@@ -190,6 +193,8 @@ def boot(arch, scenario, nonce, episode, volume):
                     if scenario == "workspace" and trigger in (
                             b"RAR-LAB:COMPACT", b"RAR-LAB:WIDE", b"RAR-LAB:RESUME"):
                         result["frames"].append(capture(len(result["frames"])))
+                    if scenario == "recovery" and trigger == b"RAR-LAB:RECOVERY-VIEW":
+                        result["frames"].append(capture(episode))
                     if mode == b"J" and trigger == b"RAR-LAB:NEXT":
                         if step == 2:
                             # Let the automatic save run without sending another key.
@@ -234,7 +239,7 @@ def launch(arch, scenario, expected, nonce, second, volume):
     check(re.fullmatch("[0-9a-f]{32}", volume), "volume fixture")
     resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024**2,) * 2)
     check(re.fullmatch("[0-9a-f]{8}", second) and second != nonce, "second challenge")
-    check(scenario in ("boot", "workspace", "persistence", "session", "apps_arm64", "apps_x64"), "fixed scenario")
+    check(scenario in ("boot", "workspace", "persistence", "session", "recovery", "apps_arm64", "apps_x64"), "fixed scenario")
     check(re.fullmatch("[0-9a-f]{8}", nonce), "nonce")
     blob = sys.stdin.buffer.read(16777217)
     artifact(arch, blob, expected)
@@ -243,6 +248,6 @@ def launch(arch, scenario, expected, nonce, second, volume):
     with open("/tmp/data.bin", "xb") as f:
         f.truncate(8388608)
     results = [boot(arch, scenario, nonce.encode(), 1, volume.encode())]
-    if scenario in ("persistence","session","apps_arm64","apps_x64") and results[0]["complete"]:
+    if scenario in ("persistence","session","recovery","apps_arm64","apps_x64") and results[0]["complete"]:
         results.append(boot(arch, scenario, second.encode(), 2, volume.encode()))
     print(json.dumps(results))

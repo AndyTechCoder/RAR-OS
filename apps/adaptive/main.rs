@@ -137,6 +137,8 @@ pub extern "C" fn _start(id:u64)->! {
         b'J'=>video::session(value),
         b'A'=>video::reopened(),
         b'P'|b'R'=>storage::journey(mode,&text[14..]),
+        #[cfg(rar_interrupted)]
+        b'D'|b'V'=>storage::recovery::journey(mode,&text[14..]),
         _=>panic!(),
     }
     line(b"RAR-LAB:COMPLETE");
