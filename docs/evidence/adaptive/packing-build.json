@@ -1,0 +1,72 @@
+{
+  "inputs": {
+    "rustc": "bff349e72704ff70bc08a234a3847338e797065bbedde5e556808bc87b7bf7c6",
+    "rust-lld": "60f305b55da767671e895b231e0c78e87f4ccbf790d7181842039c53bb60281c",
+    "readelf": "4a387d80a70e6e97ef940a666fab59d5c38e7cf19ff907192fa983cb8505a7de",
+    "packing.rs": "f4e1df93e9b96264de6ded359d93ea1dd8f5bde7477d596569b8d34b348a27e8",
+    "checksum.ld": "cb2ca78fa861cbc96453dc1e3c720e5561559a98dec7b4cfee5e90121a79757c",
+    "compiler.py": "0b1361b5b2a9132734d5fb3a3cffa7755ce5f9d5941d0e50bdef79d7d0f58bc5"
+  },
+  "compiler": [
+    "--edition=2024",
+    "--crate-type=lib",
+    "--emit=obj,asm",
+    "-Dwarnings",
+    "-Copt-level=s",
+    "-Cpanic=abort",
+    "-Ccodegen-units=1",
+    "-Cno-redzone=yes",
+    "-Crelocation-model=static",
+    "-Cdebuginfo=0",
+    "-Coverflow-checks=yes",
+    "-Cjump-tables=no"
+  ],
+  "linker": [
+    "-flavor",
+    "gnu",
+    "--threads=1",
+    "-static",
+    "--no-undefined",
+    "--gc-sections",
+    "--strip-all",
+    "--build-id=none",
+    "-z",
+    "max-page-size=4096",
+    "-z",
+    "noexecstack"
+  ],
+  "outputs": [
+    {
+      "isa": "x86_64",
+      "version": 1,
+      "builds": 2,
+      "size": 8744,
+      "sha256": "f9bf583808d5ce36ced1bd3fdddf2a3332ecc2c562e48bee7e792c055aa4d584",
+      "assembly": "d6732837ce304f7293d73a9dfb264366e4e2e0c52ef10c7d17c10daed0c49249"
+    },
+    {
+      "isa": "x86_64",
+      "version": 2,
+      "builds": 2,
+      "size": 8744,
+      "sha256": "b8daa3f74b0ad6e66964c262b43a75b7d219cb75a290ebb5d1b81774bcef88ff",
+      "assembly": "88dd2c62dcd7d2a471f56a0bcf8d1ca8d79e0ca2b0f521b49be9f99ae22b9417"
+    },
+    {
+      "isa": "aarch64",
+      "version": 1,
+      "builds": 2,
+      "size": 8744,
+      "sha256": "7f51dfc95092b8e8c67bbc8b868ad7752681ff5178d46b7cebebec3149c7653a",
+      "assembly": "5abab5db85d76de1c9f515fec4c9c36449be0b78a965b178203cab0ee97f2add"
+    },
+    {
+      "isa": "aarch64",
+      "version": 2,
+      "builds": 2,
+      "size": 8744,
+      "sha256": "057f50ade6e9bbad727da80a36241f7f885c8f35aaa942ad85874e8abd99b0f1",
+      "assembly": "91c318adc8b657cd21ac1212c01573fa3fa961f4c40d9ed99833912d26570923"
+    }
+  ]
+}

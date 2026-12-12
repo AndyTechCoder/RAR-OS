@@ -103,8 +103,11 @@ code, exception unwinding, floating point or vector operations.
 
 * **AMD64.** One optional REX prefix. Byte, dword and qword register
   and memory MOV, MOVZX from byte, MOVABS, LEA, ADD, OR, AND, SUB, XOR,
-  CMP and TEST, NEG, INC and DEC, immediate IMUL, SETcc, SHL, SHR and SAR
-  with immediate, one or CL counts on dword and qword operands. Address
+  CMP, register and group-zero immediate TEST, NEG, INC and DEC,
+  immediate and two-operand IMUL, SETcc, CMOVcc, SHL, SHR and SAR
+  with immediate, one or CL counts on dword and qword operands. A CMOV
+  checks its source even on a false condition and a dword destination
+  clears its upper half. Byte immediates preserve adjacent bits. Address
   forms include signed displacement, REX-extended base and scaled index,
   and RIP-relative addressing. Legacy high byte registers are excluded.
   Allow register PUSH and POP, direct relative CALL, RET, JMP and short
@@ -114,12 +117,15 @@ code, exception unwinding, floating point or vector operations.
 * **A64.** W and X wide moves, ADD and SUB including flag-setting
   comparisons with immediate or unshifted registers, logical register
   operations with immediate shifts and optional inversion, logical
-  bitmask immediates, SBFM and UBFM extracts and shifts, integer MADD
-  and MSUB, conditional select, increment, inversion and negation,
+  bitmask immediates, SBFM and UBFM extracts and shifts, BFM insertion,
+  integer MADD and MSUB, UMADDL and UMSUBL with two unsigned W factors
+  and an X accumulator, conditional select, increment, inversion and negation,
   conditional compare against a register or immediate, ADR, ADRP and
   NOP. Load or store 1, 2, 4 or 8 bytes with scaled unsigned offset,
   unscaled offset, pre-index, post-index or extended register offset.
-  LDP/STP use two 4- or 8-byte values. Validate SP alignment and
+  Allow signed byte and halfword loads to W or X and signed word loads
+  to X. Register arithmetic names the zero register at index 31. Immediate
+  arithmetic may address SP. LDP/STP use two 4- or 8-byte values. Validate SP alignment and
   writeback overlaps. Branches are B, BL, B.cond, CBZ, CBNZ, TBZ,
   TBNZ and RET X30. A service gate is a constant MOVZ or MOVN into W8
   or X8 followed by SVC 0. SP and the zero register are distinct.

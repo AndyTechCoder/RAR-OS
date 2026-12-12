@@ -205,6 +205,16 @@ pub(super) fn step(r: &mut Registers, mem: &mut Space<'_>) -> Result<Option<Call
             _ => v << offset,
         };
         set(r, rd, result, n);
+    } else if w & 0xffe00000 == 0x9ba00000 {
+        // UMADDL and UMSUBL consume W operands but a full X addend.
+        let product = reg(r, rn, 4) * reg(r, rm, 4);
+        let c = reg(r, ((w >> 10) & 31) as usize, 8);
+        let v = if w & (1 << 15) == 0 {
+            c.wrapping_add(product)
+        } else {
+            c.wrapping_sub(product)
+        };
+        set(r, rd, v, 8);
     } else if w & 0x7fe00000 == 0x1b000000 {
         let c = reg(r, ((w >> 10) & 31) as usize, n);
         let m = a.wrapping_mul(b);

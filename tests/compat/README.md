@@ -114,3 +114,28 @@ write failure exits with 74. An invalid process entry check exits with 70.
 The signed input is the unmodified stripped output, including the
 resident header table. The two linker sections for DATA and BSS share a
 single non-executable writable load.
+
+## Compiled checklist
+
+[Packing List](../../docs/interfaces/packing-list-v0.md) uses another
+original freestanding Rust source, packing.rs, under the same project
+terms and the same isolated compiler procedure as Checksum. Pass
+`--packing` to compiler.py to verify each of packx, packa, pack2x and
+pack2a and print the [input and build hashes](../../docs/evidence/adaptive/packing-build.json).
+Add `--listing` to inspect the emitted instructions. Disable jump tables
+for these four builds. The static program verifier requires direct
+branch targets and checks both arms. Do not patch the results. The one
+experimental registration declares view and private storage only.
+
+The CPU tests check partial writes, flag behavior, false conditional
+moves with unmapped sources, register 31, integer products, signed loads,
+bitfield insertion and reserved encodings. packing_abi.rs supplies an
+independent service oracle. It compares registers and costs at each step
+and memory at every call and periodic checkpoints. packing_engine.rs
+runs both executables through the process and storage services with
+fragmented commands, malformed files, invalid Unicode, output pressure,
+interruptions and receipt faults. packing_guard.rs and packing_wire.rs
+challenge the native shell with forged transcripts, unrelated changes,
+stale commands, denial, uncertain writes, cross-account access and
+downgrade. The terminal and widget routes consume the same executable
+and commit at the same file boundary.

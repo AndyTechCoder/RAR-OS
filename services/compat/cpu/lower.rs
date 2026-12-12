@@ -65,10 +65,11 @@ enum Op<S> {
     Set(u8, Source, u8),
     Field(u8, u64, u8, u8),
     Arithmetic {
-        left: u8,
+        // None denotes XZR/WZR. Some(31) is SP/WSP in the immediate form.
+        left: Option<u8>,
         right: Source,
         sub: bool,
-        compare: bool,
+        discard: bool,
         flags: bool,
         dst: u8,
         size: u8,
@@ -316,12 +317,16 @@ impl<S: Site> Plan<S> {
                 left,
                 right,
                 sub,
-                compare,
+                discard,
                 flags,
                 dst,
                 size,
             } => {
-                let (x, y, n) = (g[left as usize], right.get(g), size as usize);
+                let (x, y, n) = (
+                    left.map_or(0, |id| g[id as usize]),
+                    right.get(g),
+                    size as usize,
+                );
                 let value = if flags {
                     r.flags.arithmetic(x, y, n, sub, r.isa == Cpu::Arm64)
                 } else if sub {
@@ -329,7 +334,7 @@ impl<S: Site> Plan<S> {
                 } else {
                     x.wrapping_add(y)
                 };
-                if !compare {
+                if !discard {
                     g[dst as usize] = value & mask(n);
                 }
             }
@@ -445,20 +450,20 @@ fn arm<S: Site>(image: &Image<'_>, pc: u32) -> Result<(Op<S>, u32)> {
     } else if w & 0x1f800000 == 0x11000000 || w & 0x1fe0fc00 == 0x0b000000 {
         let sub = w & (1 << 30) != 0;
         let flags = w & (1 << 29) != 0;
-        let right = if w & (1 << 28) != 0 {
+        let immediate = w & (1 << 28) != 0;
+        let right = if immediate {
             Source::Value(u64::from((w >> 10) & 4095) << if w & (1 << 22) != 0 { 12 } else { 0 })
+        } else if reg == 31 {
+            Source::Value(0)
         } else {
-            if left == 31 || reg == 31 || !flags && dst == 31 {
-                return bad();
-            }
             Source::Reg(reg)
         };
         Op::Arithmetic {
-            left,
+            left: (immediate || left != 31).then_some(left),
             right,
             sub,
             flags,
-            compare: flags && dst == 31,
+            discard: (flags || !immediate) && dst == 31,
             dst,
             size,
         }

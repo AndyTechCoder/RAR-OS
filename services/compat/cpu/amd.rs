@@ -83,7 +83,8 @@ enum Kind {
     ZeroExtend,
     Address,
     Compute(u8),
-    Multiply,
+    Multiply { immediate: bool },
+    Choose(u8),
     Count(bool),
     Negate,
     Shift(u8, bool),
@@ -171,11 +172,26 @@ impl Instruction {
                 r.flags.c = carry;
                 v
             }
-            Kind::Multiply => {
+            Kind::Choose(tag) => {
+                // CMOV reads its source even when the condition is false.
+                // A false dword move still clears the high half of Rd.
+                let candidate = source(r, m)?;
+                if condition(r.flags, tag) {
+                    candidate
+                } else {
+                    dst.read(r, m, next, n)?
+                }
+            }
+            Kind::Multiply { immediate } => {
                 let a = source(r, m)?;
                 let bits = n * 8;
-                let product = i128::from(signed(a, bits) as i64)
-                    * i128::from(signed(self.value as u64, bits) as i64);
+                let b = if immediate {
+                    self.value as u64
+                } else {
+                    dst.read(r, m, next, n)?
+                };
+                let product =
+                    i128::from(signed(a, bits) as i64) * i128::from(signed(b, bits) as i64);
                 let low = product as u64;
                 let flag = product != i128::from(signed(low, bits) as i64);
                 r.flags.c = flag;
@@ -301,6 +317,11 @@ pub(super) fn decode<S: Site>(image: &Image<'_>, pc: u32) -> Result<(Op<S>, u32)
     let mut special = None;
     let extended = if op == 15 { Some(d.byte()?) } else { None };
     match op {
+        0xb0..=0xb7 => {
+            u.n = 1;
+            u.rm = Place::register(rex.checked(rex.extend(op, 1), 1)?);
+            u.value = i32::from(d.byte()?);
+        }
         0xb8..=0xbf => {
             let dst = rex.extend(op, 1);
             let v = d.take(n as usize)?;
@@ -330,7 +351,7 @@ pub(super) fn decode<S: Site>(image: &Image<'_>, pc: u32) -> Result<(Op<S>, u32)
                     (ToRegister, n)
                 }
                 0x69 | 0x6b => {
-                    u.kind = Kind::Multiply;
+                    u.kind = Kind::Multiply { immediate: true };
                     (ToRegister, n)
                 }
                 0x84 | 0x85 => {
@@ -391,6 +412,10 @@ pub(super) fn decode<S: Site>(image: &Image<'_>, pc: u32) -> Result<(Op<S>, u32)
                     u.value = d.imm(if width == 1 { 1 } else { 4 })? as i32
                 }
                 0xfe | 0xff if group <= 1 => u.kind = Kind::Count(group == 1),
+                0xf6 | 0xf7 if group == 0 => {
+                    u.kind = Kind::Compute(8);
+                    u.value = d.imm(if width == 1 { 1 } else { 4 })? as i32;
+                }
                 0xf6 | 0xf7 if group == 3 => u.kind = Kind::Negate,
                 0xc1 | 0xd1 | 0xd3 if matches!(group, 4 | 5 | 7) => {
                     u.kind = Kind::Shift(group, op == 0xd3);
@@ -398,6 +423,14 @@ pub(super) fn decode<S: Site>(image: &Image<'_>, pc: u32) -> Result<(Op<S>, u32)
                 }
                 _ => return bad(),
             }
+        }
+        0x0f if extended == Some(0xaf) => {
+            pair(&mut d, &mut u, ToRegister, n)?;
+            u.kind = Kind::Multiply { immediate: false };
+        }
+        0x0f if matches!(extended, Some(0x40..=0x4f)) => {
+            pair(&mut d, &mut u, ToRegister, n)?;
+            u.kind = Kind::Choose(extended.unwrap() & 15);
         }
         0x0f if extended == Some(0xb6) => {
             pair(&mut d, &mut u, ToRegister, 1)?;

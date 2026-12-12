@@ -21,12 +21,16 @@ enum Action {
     },
     Mask(u8, [u8; 8]),
     Extract {
-        signed: bool,
+        kind: u8,
         right: u8,
         bits: u8,
         left: u8,
     },
-    Product(u8, bool),
+    Product {
+        addend: u8,
+        subtract: bool,
+        long: bool,
+    },
     Choose(u8, bool, bool),
     Compare {
         immediate: bool,
@@ -37,6 +41,7 @@ enum Action {
     // mode 0 offset, 1 post-increment, 2 register, 3 pre-increment.
     Memory {
         load: bool,
+        signed_width: u8,
         other: u8,
         mode: u8,
         delta: i16,
@@ -94,18 +99,30 @@ impl Instruction {
             }
             Action::Mask(kind, v) => logical(r, kind, a, u64::from_le_bytes(v), n),
             Action::Extract {
-                signed: is_signed,
+                kind,
                 right,
                 bits,
                 left,
             } => {
                 let v = (a >> right) & ones(bits.into());
-                (if is_signed { signed(v, bits.into()) } else { v }) << left
+                match kind {
+                    0 => signed(v, bits.into()) << left,
+                    1 => (get(r, self.dst, n) & !(ones(bits.into()) << left)) | (v << left),
+                    _ => v << left,
+                }
             }
-            Action::Product(id, sub) => {
-                let c = get(r, id, n);
-                let value = a.wrapping_mul(b);
-                if sub {
+            Action::Product {
+                addend,
+                subtract,
+                long,
+            } => {
+                let c = get(r, addend, n);
+                let value = if long {
+                    u64::from(a as u32) * u64::from(b as u32)
+                } else {
+                    a.wrapping_mul(b)
+                };
+                if subtract {
                     c.wrapping_sub(value)
                 } else {
                     c.wrapping_add(value)
@@ -140,6 +157,7 @@ impl Instruction {
             }
             Action::Memory {
                 load,
+                signed_width,
                 other,
                 mode,
                 delta,
@@ -169,7 +187,11 @@ impl Instruction {
                         let y = m.get(last, n)?;
                         put(r, other, n, y);
                     }
-                    put(r, self.dst, n, v);
+                    if signed_width != 0 {
+                        put(r, self.dst, signed_width.into(), signed(v, n * 8));
+                    } else {
+                        put(r, self.dst, n, v);
+                    }
                 } else {
                     if other != 32 {
                         m.writable(addr, n * 2)?;
@@ -229,11 +251,7 @@ pub(super) fn decode(w: u32, pc: u32) -> Result<Instruction> {
         Action::Mask(kind, bit_mask(w, width as usize)?.to_le_bytes())
     } else if w & 0x1f800000 == 0x13000000 {
         let rotate = ((w >> 16) & 63) as u8;
-        if (w >> 22 & 1) != (w >> 31)
-            || rotate >= width * 8
-            || bits >= width * 8
-            || !matches!(kind, 0 | 2)
-        {
+        if (w >> 22 & 1) != (w >> 31) || rotate >= width * 8 || bits >= width * 8 || kind == 3 {
             return bad();
         }
         let (right, len, left) = if rotate <= bits {
@@ -242,13 +260,17 @@ pub(super) fn decode(w: u32, pc: u32) -> Result<Instruction> {
             (0, bits + 1, width * 8 - rotate)
         };
         Action::Extract {
-            signed: kind == 0,
+            kind,
             right,
             bits: len,
             left,
         }
-    } else if w & 0x7fe00000 == 0x1b000000 {
-        Action::Product(((w >> 10) & 31) as u8, w & (1 << 15) != 0)
+    } else if w & 0x7fe00000 == 0x1b000000 || w & 0xffe00000 == 0x9ba00000 {
+        Action::Product {
+            addend: ((w >> 10) & 31) as u8,
+            subtract: w & (1 << 15) != 0,
+            long: w & (1 << 23) != 0,
+        }
     } else if w & 0x3fe00800 == 0x1a800000 {
         Action::Choose(cond, w & (1 << 30) != 0, w & (1 << 10) != 0)
     } else if w & 0x3fe00410 == 0x3a400000 {
@@ -276,17 +298,25 @@ pub(super) fn decode(w: u32, pc: u32) -> Result<Instruction> {
         let delta = (signed(u64::from(w >> 15), 7) as i16) * i16::from(width);
         Action::Memory {
             load,
+            signed_width: 0,
             other,
             mode,
             delta,
             extend: 0,
             scaled: false,
         }
-    } else if w & 0x3f800000 == 0x39000000
-        || w & 0x3fa00000 == 0x38000000
-        || w & 0x3fa00c00 == 0x38200800
+    } else if w & 0x3f000000 == 0x39000000
+        || w & 0x3f200000 == 0x38000000
+        || w & 0x3f200c00 == 0x38200800
     {
         width = 1 << (w >> 30);
+        let op = (w >> 22) & 3;
+        let signed_width = match op {
+            0 | 1 => 0,
+            2 if width < 8 => 8,
+            3 if width < 4 => 4,
+            _ => return bad(), // PRFM and unallocated encodings
+        };
         let extend = ((w >> 13) & 7) as u8;
         let (mode, delta) = if w & (1 << 24) != 0 {
             (0, ((w >> 10) & 4095) as i16 * i16::from(width))
@@ -303,7 +333,8 @@ pub(super) fn decode(w: u32, pc: u32) -> Result<Instruction> {
             (mode, signed(u64::from(w >> 12), 9) as i16)
         };
         Action::Memory {
-            load: w & (1 << 22) != 0,
+            load: op != 0,
+            signed_width,
             other: 32,
             mode,
             delta,

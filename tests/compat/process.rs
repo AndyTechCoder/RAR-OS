@@ -551,3 +551,6 @@ mod checksums;
 
 #[path = "throughput.rs"]
 mod throughput;
+
+#[path = "packing_engine.rs"]
+mod packing_engine;

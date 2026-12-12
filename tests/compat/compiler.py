@@ -1,4 +1,4 @@
-"""Offline compiler oracle for the original Linux ABI console application only.
+"""Offline compiler oracle for original freestanding Linux ABI console applications.
 
 Use in a pinned build container, never in a launch container. No produced
 program, object file or shared library is executed. No target OS inputs.
@@ -54,18 +54,24 @@ def invoke(work, tool, *args):
                                         "SOURCE_DATE_EPOCH":"1785715200"})
 
 
-def build(isa, version):
+def build(isa, version, application="checksum"):
+    check(application in ("checksum", "packing") and version in (1, 2)
+          and isa in ("aarch64", "x86_64"), "application")
+    obj = application + ".o"
     target = isa + "-unknown-none"
     with tempfile.TemporaryDirectory(dir="/tmp") as path:
         work = Path(path)
         extra = ["--cfg", "version2"] if version == 2 else []
-        invoke(work, RUSTC, *FLAGS, "--target", target, *extra, ROOT/"checksum.rs")
-        symbols = invoke(work, READELF, "-Ws", "checksum.o")
+        if application == "packing":
+            # Both execution engines require statically known branch targets.
+            extra.append("-Cjump-tables=no")
+        invoke(work, RUSTC, *FLAGS, "--target", target, *extra, ROOT/(application+".rs"))
+        symbols = invoke(work, READELF, "-Ws", obj)
         unresolved = [line for line in symbols.splitlines() if b" UND " in line and
                       not line.lstrip().startswith(b"0:")]
-        check(b"_start" in symbols and b" checksum\n" in symbols and not unresolved,
+        check(b"_start" in symbols and b" "+application.encode()+b"\n" in symbols and not unresolved,
               "unexpected object dependencies " + str(unresolved))
-        invoke(work, LLD, *LINK, "-T", ROOT/"checksum.ld", "checksum.o", "-o", "sum.elf")
+        invoke(work, LLD, *LINK, "-T", ROOT/"checksum.ld", obj, "-o", "sum.elf")
         raw = (work/"sum.elf").read_bytes()
         check(0 < len(raw) <= 16384 and raw[:7] == b"\x7fELF\x02\x01\x01", "ELF size")
         report = invoke(work, READELF, "-WhlSsr", "sum.elf")
@@ -76,42 +82,46 @@ def build(isa, version):
               b"There are no relocations" in report and
               not any(name in report for name in (b"INTERP",b"DYNAMIC",b" TLS ",b" UND ",
                                                    b".symtab",b".dynsym",b"RWE")), "ELF policy")
-        return raw, (work/"checksum.s").read_bytes()
+        return raw, (work/(application+".s")).read_bytes()
 
 
-def outputs():
+def outputs(application="checksum"):
     guard()
     for isa, suffix in [("x86_64","x"), ("aarch64","a")]:
         previous = None
         for version in (1,2):
-            raw, listing = build(isa, version)
+            raw, listing = build(isa, version, application)
             check(0 < len(listing) < 65536, "assembly size")
-            check((raw,listing)==build(isa, version), "reproduction")
+            check((raw,listing)==build(isa, version, application), "reproduction")
             check(previous!=raw, "unchanged revision")
             previous = raw
-            name = "sum" + ("2" if version==2 else "") + suffix
+            name = ("sum" if application == "checksum" else "pack") + ("2" if version==2 else "") + suffix
             yield name, isa, version, raw, listing
 
 
 def vectors(key):
     from packages import statement
-    for name, _, version, raw, _ in outputs():
-        yield name, raw
-        yield name+"_sig", statement(key, raw, "org.example.sum", version, 1)
+    for app, label, rights in (("checksum","sum",1), ("packing","packing",3)):
+        for name, _, version, raw, _ in outputs(app):
+            yield name, raw
+            yield name+"_sig", statement(key, raw, "org.example."+label, version, rights)
 
 
 if __name__ == "__main__":
-    check(sys.argv[1:] in ([],["--listing"]),"arguments")
+    check(sys.argv[1:] in ([],["--listing"],["--packing"],["--packing","--listing"]),"arguments")
+    program = "packing" if "--packing" in sys.argv else "checksum"
+    assembly = "--listing" in sys.argv
     results = []
-    for name, isa, version, raw, listing in outputs():
-        if sys.argv[1:]:
+    for name, isa, version, raw, listing in outputs(program):
+        if assembly:
             if version == 1:
                 print(isa,listing.decode("ascii"),sep="\n")
         else:
             check((ROOT/(name+".hex")).read_bytes()==raw.hex().encode()+b"\n", name)
         results.append(dict(isa=isa, version=version, builds=2, size=len(raw),
                             sha256=sha256(raw).hexdigest(), assembly=sha256(listing).hexdigest()))
-    if not sys.argv[1:]:
+    if not assembly:
         print(json.dumps(dict(inputs={p.name:digest(p) for p in (
-              RUSTC,LLD,READELF,ROOT/"checksum.rs",ROOT/"checksum.ld",ROOT/"compiler.py")},
-              compiler=FLAGS, linker=LINK, outputs=results), indent=2))
+              RUSTC,LLD,READELF,ROOT/(program+".rs"),ROOT/"checksum.ld",ROOT/"compiler.py")},
+              compiler=FLAGS + (['-Cjump-tables=no'] if program == 'packing' else []),
+              linker=LINK, outputs=results), indent=2))

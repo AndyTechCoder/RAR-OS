@@ -269,6 +269,14 @@ fn integer_widths_carries_shifts_and_selectors_match_across_backends() {
         &[0x84, 0xd0],
         &[0xfe, 0xc8],
         &[0x48, 0xff, 0xc0],
+        &[0xb1, 0xc0],
+        &[0x41, 0xb7, 0x10],
+        &[0x40, 0xb7, 0x80],
+        &[0xf6, 0xc0, 0x80],
+        &[0xf7, 0xc0, 1, 0, 0, 0x80],
+        &[0x48, 0xf7, 0xc0, 0, 0, 0, 0x80],
+        &[0x48, 0x0f, 0xaf, 0xc2],
+        &[0x0f, 0xaf, 0x43, 8],
         &[0xf6, 0xd8],
         &[0x6b, 0xc0, 0x80],
         &[0x48, 0x69, 0xc0, 0xff, 0xff, 0xff, 0x7f],
@@ -283,6 +291,8 @@ fn integer_widths_carries_shifts_and_selectors_match_across_backends() {
     }
     for tag in 0..16 {
         compare(Cpu::X64, vec![0x0f, 0x90 | tag, 0xc0], vec![]);
+        compare(Cpu::X64, vec![0x0f, 0x40 | tag, 0xc2], vec![]);
+        compare(Cpu::X64, vec![0x48, 0x0f, 0x40 | tag, 0x43, 8], vec![]);
         for w in [
             0x1a820020, 0x9a820420, 0x5a820020, 0xda820420, 0xfa420824, 0x3a42002a,
         ] {
@@ -290,10 +300,13 @@ fn integer_widths_carries_shifts_and_selectors_match_across_backends() {
         }
     }
     for w in [
-        0x2a1f03e0, 0x910003e1, 0x3100041f, 0xeb02003f, 0xd37cf020, 0x13017c20, 0x52001c20,
-        0xd2400c20, 0x4a020020, 0x9b027c21, 0x1b028021, 0x38676860, 0x38276860, 0x38401460,
-        0x38404c60, 0xa94007e0, 0x290007e0, 0xf94003e0, 0x92401c20, 0x9100041f, 0x10000020,
-        0xf0000000, 0xd503201f,
+        0xcb0103e0, 0x4b1f0020, 0xeb0103ff, 0x0b1f003f, 0xcb1f03e0, 0x9ba21820, 0x9ba29820,
+        0x9ba27c20, 0x9bbf0020, 0x331a6420, 0xb3447c20, 0xb340fc20, 0x331f0020, 0x39c02060,
+        0x39802060, 0x79c01060, 0x79801060, 0xb9800860, 0x38c01c60, 0x389ff460, 0x78e76860,
+        0xb8a77860, 0x2a1f03e0, 0x910003e1, 0x3100041f, 0xeb02003f, 0xd37cf020, 0x13017c20,
+        0x52001c20, 0xd2400c20, 0x4a020020, 0x9b027c21, 0x1b028021, 0x38676860, 0x38276860,
+        0x38401460, 0x38404c60, 0xa94007e0, 0x290007e0, 0xf94003e0, 0x92401c20, 0x9100041f,
+        0x10000020, 0xf0000000, 0xd503201f,
     ] {
         compare(Cpu::Arm64, vec![], vec![w]);
     }
@@ -354,6 +367,119 @@ fn shifts_do_not_leak_the_high_half_or_shift_by_the_width() {
                 } else if count & 31 == 1 {
                     assert!(r.flags.c && r.flags.v);
                 }
+            }
+        });
+    }
+}
+
+#[test]
+fn invalid_encodings_cannot_become_byte_registers_products_or_signed_loads() {
+    for bytes in [
+        &[0xb4, 1][..],
+        &[0xb7, 1], // AH and BH are not low-byte registers.
+        &[0xf6, 0xc5, 0x80],
+        &[0xf6, 0xc8, 0x80],
+        &[0xff, 0x24, 0xc5, 0, 0, 0x40, 0], // indirect jump table
+    ] {
+        let mut code = bytes.to_vec();
+        code.extend(&X[5..12]);
+        with_program(Cpu::X64, &code, &[], |image| {
+            assert!(Plan::<Operation>::compile(image).is_err());
+        });
+    }
+    for word in [
+        0x1ba21820, // long product without sf
+        0x735f1020, 0x33401020, 0x33201020, 0x33008020, // invalid bitfields
+        0xf9800060, 0xf9c00060, 0xb9c00060, // prefetch or reserved
+        0x38c01463, 0x38c01c63, 0x38c00863, 0x38e70860, // overlap or invalid mode
+    ] {
+        with_program(Cpu::Arm64, &[], &[word, A[1], A[2]], |image| {
+            assert!(Plan::<Operation>::compile(image).is_err(), "{word:x}");
+        });
+    }
+}
+
+#[test]
+fn false_conditional_move_still_checks_the_address_before_clearing_high_bits() {
+    for zero in [false, true] {
+        for mapped in [false, true] {
+            let mut code = vec![0x0f, 0x44, 0x03]; // cmovz eax, [rbx]
+            code.extend(&X[5..12]);
+            with_program(Cpu::X64, &code, &[], |image| {
+                let plan = Plan::<Operation>::compile(image).unwrap();
+                let mut buf = vec![0; 160 * 1024];
+                let mut m = Space::load(image, &mut buf).unwrap();
+                m.put(STACK_TOP - 4, 4, 0xaabbccdd).unwrap();
+                for direct in [true, false] {
+                    let mut r = Registers::new(Cpu::X64, image.entry(), STACK_TOP);
+                    let before = 0x1122334455667788;
+                    r.g[0] = before;
+                    r.g[3] = STACK_TOP - if mapped { 4 } else { 3 };
+                    r.flags.z = zero;
+                    let mut fuel = 1;
+                    let result = if direct {
+                        plan.original(&mut r, &mut m, &mut fuel)
+                    } else {
+                        plan.step(&mut r, &mut m, &mut fuel)
+                    };
+                    if mapped {
+                        assert_eq!(result, Ok(None));
+                        assert_eq!(r.g[0], if zero { 0xaabbccdd } else { 0x55667788 });
+                    } else {
+                        assert_eq!(result, Err(Error::Address));
+                        assert_eq!(r.g[0], before);
+                    }
+                    assert_eq!(r.flags.z, zero);
+                    assert_eq!(fuel, 0);
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn arm_insert_product_signed_load_and_negate_obey_operand_widths() {
+    let x = 0x7fff_ffff_ffff_fff9u64;
+    let y = 0xabc0_1234_8000_0002u64;
+    let z = 0xffff_ffff_0045_2332u64;
+    let wide = (x & 0xffff_ffff) * (y & 0xffff_ffff);
+    for (word, expected) in [
+        (0x9ba21820, z.wrapping_add(wide)),
+        (0x9ba29820, z.wrapping_sub(wide)),
+        (0x9ba27c20, wide),
+        (0xcb0103e0, x.wrapping_neg()),
+        (0x4b1f0020, x & 0xffff_ffff),
+        (0x331a6420, ((x << 6) & 0xffff_ffff) | (z & 63)),
+        (0xb3447c20, (z & !0x0fff_ffff) | ((x >> 4) & 0x0fff_ffff)),
+        (0x39c00060, 0xffff_ff81),
+        (0x39800060, 0xffff_ffff_ffff_ff81),
+        (0x79c00060, 0xffff_9081),
+        (0x79800060, 0xffff_ffff_ffff_9081),
+        (0xb9800060, 0xffff_ffff_8765_9081),
+    ] {
+        with_program(Cpu::Arm64, &[], &[word, A[1], A[2]], |image| {
+            let plan = Plan::<Operation>::compile(image).unwrap();
+            let mut buf = vec![0; 160 * 1024];
+            let mut m = Space::load(image, &mut buf).unwrap();
+            m.put(STACK_TOP - 8, 8, 0x8765_9081).unwrap();
+            for direct in [true, false] {
+                let mut r = Registers::new(Cpu::Arm64, image.entry(), STACK_TOP);
+                r.g[0] = z;
+                r.g[1] = x;
+                r.g[2] = y;
+                r.g[3] = STACK_TOP - 8;
+                r.g[6] = z;
+                let mut fuel = 1;
+                if direct {
+                    plan.original(&mut r, &mut m, &mut fuel).unwrap();
+                } else {
+                    plan.step(&mut r, &mut m, &mut fuel).unwrap();
+                }
+                assert_eq!(
+                    (r.g[0], r.g[31], fuel),
+                    (expected, STACK_TOP, 0),
+                    "{word:x}"
+                );
             }
         });
     }
