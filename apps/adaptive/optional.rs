@@ -29,6 +29,9 @@ use crate::{
     storage, video,
 };
 use core::fmt::Write;
+#[cfg(rar_seat)]
+#[path = "device_session.rs"]
+mod device_session;
 
 fn signal(args: core::fmt::Arguments<'_>) {
     let mut text = Text::<320>::new();
@@ -204,6 +207,8 @@ fn disconnect<S: Store, C: Channel>(
     buffer: &mut Retained<'_>,
     cost: &mut Costs,
 ) -> ! {
+    #[cfg(rar_seat)]
+    let _ = call(SEAT, 0, 0);
     ui.disconnected();
     display(ui, buffer, cost);
     line(b"RAR-LAB:DISCONNECTED");
@@ -233,7 +238,11 @@ struct Costs {
     all_pixels: u64,
 }
 #[inline(never)]
-fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
+fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>, #[cfg(rar_seat)] reports: usize) {
+    #[cfg(rar_seat)]
+    let mut used = false;
+    #[cfg(rar_seat)]
+    assert_eq!(call(SEAT, 1, 0), DENIED);
     let mut frame = [0; video::MAX_PIXELS];
     let mut font = Cache::new();
     let mut packet = [0; connector::MAX_PACKET];
@@ -253,6 +262,10 @@ fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
         let Some(event) = read(ui, &mut packet, &mut buffer, &mut cost) else {
             disconnect(ui, &mut buffer, &mut cost);
         };
+        #[cfg(rar_seat)]
+        if !device_session::panel(ui, event.event, used) {
+            disconnect(ui, &mut buffer, &mut cost);
+        }
         let presented = ui.sequence();
         let before = ui.portal.command(Action::Finish);
         let started = ticks();
@@ -314,6 +327,16 @@ fn interact<S: Store, C: Channel>(ui: &mut Front<'_, '_, S, C>) {
             cost.mode = cost.mode.max(total);
         } else {
             cost.event = cost.event.max(total);
+        }
+        #[cfg(rar_seat)]
+        if change == Change::Mode && ui.workspace.seat.active().width == 640 {
+            if used
+                || device_session::run(ui, &mut buffer, &mut cost, &mut monitoring, reports)
+                    .is_err()
+            {
+                disconnect(ui, &mut buffer, &mut cost);
+            }
+            used = true;
         }
         if before.invocation != 0 && before != after {
             let n = ui.portal.exchanges();
@@ -389,6 +412,7 @@ fn native_return(w: &mut Workspace<'_>) {
     line(b"RAR-APP:NATIVE-RESUMED");
 }
 
+#[cfg(not(rar_seat))]
 fn floor<S: Store, C: Channel>(p: &mut Portal<S, C>, cpu: Cpu, item: Item, version: u32) {
     let old = Start {
         item,
@@ -414,6 +438,10 @@ enum Exercise {
     Sends,
     Lookout,
     Packing,
+    #[cfg(rar_seat)]
+    Keys,
+    #[cfg(rar_seat)]
+    Type,
     Detach,
 }
 
@@ -499,7 +527,41 @@ fn run<'a>(
         fix(p.catalog(), 42);
     }
     signal(format_args!("RAR-CPU:{}", cpu.machine()));
-    interact(&mut Front::new(&mut workspace, &mut p, cpu));
+    #[cfg(rar_seat)]
+    let reports = match (exercise, resume) {
+        (Exercise::Keys, false) => 53,
+        (Exercise::Keys, true) => 81,
+        (Exercise::Type, false) => 40,
+        (Exercise::Type, true) => 48,
+        _ => panic!(),
+    };
+    #[cfg(rar_seat)]
+    let original = digest(&[workspace.docs().snapshot()]);
+    interact(
+        &mut Front::new(&mut workspace, &mut p, cpu),
+        #[cfg(rar_seat)]
+        reports,
+    );
+    #[cfg(rar_seat)]
+    {
+        let item = if exercise == Exercise::Keys {
+            Item::Packing
+        } else {
+            Item::Card
+        };
+        let choice = library::review(Start {
+            item,
+            cpu,
+            preference: Preference::Automatic,
+        })
+        .unwrap();
+        assert_eq!(p.catalog().installed(choice), Ok(Some(1)));
+        assert_eq!(p.catalog().invocation(), None);
+        assert_eq!(original, digest(&[workspace.docs().snapshot()]));
+        assert!(!workspace.dirty());
+        line(b"RAR-CHECK:DEVICE");
+    }
+    #[cfg(not(rar_seat))]
     if exercise == Exercise::Lookout {
         assert_eq!(p.catalog().installed(lookout()), Ok(Some(1)));
         assert_eq!(p.catalog().invocation(), None);
@@ -569,19 +631,24 @@ pub fn session(mode: u8, token: u32) {
         b'Q' | b'Z' => Exercise::Sends,
         b'C' | b'S' => Exercise::Lookout,
         b'1'..=b'4' => Exercise::Packing,
+        #[cfg(rar_seat)]
+        b'5'..=b'8' => Exercise::Keys,
+        #[cfg(rar_seat)]
+        b'9' | b'0' | b'Y' => Exercise::Type,
         b'G' | b'X' => Exercise::Library,
         _ => panic!(),
     };
     let cpu = if matches!(
         mode.to_ascii_uppercase(),
         b'G' | b'I' | b'F' | b'Q' | b'C' | b'1' | b'2'
-    ) || (exercise == Exercise::Detach && cfg!(target_arch = "x86_64"))
+    ) || matches!(mode, b'5' | b'6' | b'9' | b'0')
+        || (exercise == Exercise::Detach && cfg!(target_arch = "x86_64"))
     {
         Cpu::Arm64
     } else {
         Cpu::X64
     };
-    let resume = mode.is_ascii_lowercase() || matches!(mode, b'2' | b'4');
+    let resume = mode.is_ascii_lowercase() || matches!(mode, b'2' | b'4' | b'6' | b'8' | b'0');
     storage::volumes(resume, |docs, size, apps, n| {
         run(
             Journey {

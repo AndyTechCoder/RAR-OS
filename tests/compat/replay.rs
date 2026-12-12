@@ -78,6 +78,10 @@ enum Trace {
     Sends,
     Look,
     Packing,
+    #[cfg(rar_seat)]
+    Keys,
+    #[cfg(rar_seat)]
+    Type,
 }
 
 fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
@@ -89,6 +93,10 @@ fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
     lab(move |p| {
         let mut home = Vec::new();
         let mut lines = match trace {
+            #[cfg(rar_seat)]
+            Trace::Keys => include_str!("keys.txt"),
+            #[cfg(rar_seat)]
+            Trace::Type => include_str!("type.txt"),
             Trace::Routes => include_str!("routes.hex"),
             Trace::Look => include_str!("look.hex"),
             Trace::Packing => include_str!("packtrace.hex"),
@@ -144,6 +152,8 @@ fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
             draws.check(&mut ui, &mut retained, &mut frame, &mut font);
             obs.observe(&mut ui).unwrap();
             let mut stale = 0;
+            #[cfg(rar_seat)]
+            let mut reader = devices::Reader::default();
             loop {
                 let (input, info) = lines.next().unwrap().split_once(' ').unwrap();
                 let (label, byte_index) = if trace != Trace::Library {
@@ -160,54 +170,72 @@ fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
                     }
                     println!("RASTER {pass} {label} {}", hex(digest(&[&pixels])));
                 }
-                let mut packet = Vec::new();
-                for i in (0..input.len()).step_by(2) {
-                    packet.push(u8::from_str_radix(&input[i..i + 2], 16).unwrap());
-                }
-                if byte_index != "-" {
-                    let i = byte_index.parse::<usize>().unwrap();
-                    let device = ui.workspace.seat.active();
-                    assert_eq!(packet.len(), 6);
-                    assert_eq!(packet[0], b'T');
-                    let (keys, primary) = if ui.page() == Page::Native {
-                        assert!(ui.workspace.keyboard);
-                        (ui.workspace.keys, Return::Enter)
-                    } else {
-                        ui.keyboard().expect("entry is visible")
-                    };
-                    assert_eq!(keys, Keys::Letters);
-                    // Resolve a character through the current semantic keys.
-                    // The controller computes physical positions separately.
-                    let position = |ch: u8| {
-                        let mut coords = None;
-                        keys.visit(keyboard::bounds(ui.screen()), primary, |n| {
-                            if n.enabled && n.action == Action::Key(char::from(ch)) {
-                                let (x, y) = n.bounds.center();
-                                let mut data = [0; 4];
-                                data[..2]
-                                    .copy_from_slice(&device.to_pixels(x as u16).to_le_bytes());
-                                data[2..]
-                                    .copy_from_slice(&device.to_pixels(y as u16).to_le_bytes());
-                                assert!(coords.replace(data).is_none());
-                            }
-                        });
-                        coords.unwrap()
-                    };
-                    let fixture = if pass == 1 { b"feedc0de" } else { b"decafbad" };
-                    assert_eq!(packet[2..], position(fixture[i]));
-                    packet[2..].copy_from_slice(&position(nonce.as_bytes()[i]));
-                } else if packet.ends_with(b"feedc0de") || packet.ends_with(b"decafbad") {
-                    let at = packet.len() - 8;
-                    packet[at..].copy_from_slice(nonce.as_bytes());
-                }
-                let frame_event = connector::parse(&packet).unwrap();
                 clock += 1;
-                let action = match ui.event(frame_event, clock) {
-                    Err(Error::Stale) => {
-                        stale += 1;
-                        continue;
+                #[cfg(rar_seat)]
+                let device = if input.starts_with([':', '~']) {
+                    match reader.raw(&mut ui, input, clock, nonce, pass) {
+                        Some(c) => Some(c),
+                        None => continue,
                     }
-                    result => result.unwrap(),
+                } else {
+                    if matches!(trace, Trace::Keys | Trace::Type) && input.starts_with("55") {
+                        reader.retire(&mut ui, trace, pass);
+                    }
+                    None
+                };
+                #[cfg(not(rar_seat))]
+                let device: Option<Change> = None;
+                let action = if let Some(c) = device {
+                    c
+                } else {
+                    let mut packet = Vec::new();
+                    for i in (0..input.len()).step_by(2) {
+                        packet.push(u8::from_str_radix(&input[i..i + 2], 16).unwrap());
+                    }
+                    if byte_index != "-" {
+                        let i = byte_index.parse::<usize>().unwrap();
+                        let device = ui.workspace.seat.active();
+                        assert_eq!(packet.len(), 6);
+                        assert_eq!(packet[0], b'T');
+                        let (keys, primary) = if ui.page() == Page::Native {
+                            assert!(ui.workspace.keyboard);
+                            (ui.workspace.keys, Return::Enter)
+                        } else {
+                            ui.keyboard().expect("entry is visible")
+                        };
+                        assert_eq!(keys, Keys::Letters);
+                        // Resolve a character through the current semantic keys.
+                        // The controller computes physical positions separately.
+                        let position = |ch: u8| {
+                            let mut coords = None;
+                            keys.visit(keyboard::bounds(ui.screen()), primary, |n| {
+                                if n.enabled && n.action == Action::Key(char::from(ch)) {
+                                    let (x, y) = n.bounds.center();
+                                    let mut data = [0; 4];
+                                    data[..2]
+                                        .copy_from_slice(&device.to_pixels(x as u16).to_le_bytes());
+                                    data[2..]
+                                        .copy_from_slice(&device.to_pixels(y as u16).to_le_bytes());
+                                    assert!(coords.replace(data).is_none());
+                                }
+                            });
+                            coords.unwrap()
+                        };
+                        let fixture = if pass == 1 { b"feedc0de" } else { b"decafbad" };
+                        assert_eq!(packet[2..], position(fixture[i]));
+                        packet[2..].copy_from_slice(&position(nonce.as_bytes()[i]));
+                    } else if packet.ends_with(b"feedc0de") || packet.ends_with(b"decafbad") {
+                        let at = packet.len() - 8;
+                        packet[at..].copy_from_slice(nonce.as_bytes());
+                    }
+                    let frame_event = connector::parse(&packet).unwrap();
+                    match ui.event(frame_event, clock) {
+                        Err(Error::Stale) => {
+                            stale += 1;
+                            continue;
+                        }
+                        result => result.unwrap(),
+                    }
                 };
                 ui.checkpoint(action, |_| Ok(())).unwrap();
                 if action == Change::Finish {
@@ -221,9 +249,14 @@ fn sample(cpu: Cpu, token: &str, second: &str, trace: Trace) {
                 assert_eq!(
                     expected.as_bytes().get(step as usize),
                     Some(&(mark as u8)),
-                    "pass {pass}, step {step}, {frame_event:?}, {:?}",
+                    "pass {pass}, step {step}, {input}, {:?}",
                     ui.page()
                 );
+                #[cfg(rar_seat)]
+                if matches!(trace, Trace::Keys | Trace::Type) {
+                    devices::check(&mut ui, trace, pass, step, mark, [&a, &b]);
+                    continue;
+                }
                 if trace == Trace::Packing {
                     packing::check(&mut ui, pass, step, mark, &a, &b);
                     continue;
@@ -467,6 +500,19 @@ fn replay_look() {
 fn replay_packing() {
     replay("RAR_PACK_REPLAY", Trace::Packing);
 }
+#[cfg(rar_seat)]
+#[test]
+fn replay_keys() {
+    replay("RAR_KEYS_REPLAY", Trace::Keys);
+}
+#[cfg(rar_seat)]
+#[test]
+fn replay_type() {
+    replay("RAR_TYPE_REPLAY", Trace::Type);
+}
+#[cfg(rar_seat)]
+#[path = "device_trace.rs"]
+mod devices;
 #[path = "look.rs"]
 mod look;
 #[path = "packing_trace.rs"]

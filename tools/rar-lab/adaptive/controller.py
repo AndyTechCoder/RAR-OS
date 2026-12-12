@@ -25,6 +25,8 @@ MIB = 1024 * 1024
 CAPTURES = {
     "clients": (8, 11, 5),
     "seat": (11, 1),
+    "keys_arm64": (11, 11), "keys_x64": (11, 11),
+    "type_arm64": (11, 11), "type_x64": (11, 11),
     "boot": (0,), "workspace": (3,), "persistence": (0, 0),
     "session": (6, 0), "recovery": (1, 1),
     "localtimeout": (2, 2, 0), "offertimeout": (2, 5, 0),
@@ -225,8 +227,9 @@ def main(controller, source, arch, scenario):
         look = scenario in ("look_arm64","look_x64")
         sends = scenario in ("send_arm64","send_x64")
         clients = scenario == "clients"
-        optional = pack or routes or cards or sends or look or clients or scenario in ("apps_arm64", "apps_x64", "removal")
-        extra = (",False,False,True" if scenario == "seat" else
+        devices = scenario in ("keys_arm64", "keys_x64", "type_arm64", "type_x64")
+        optional = devices or pack or routes or cards or sends or look or clients or scenario in ("apps_arm64", "apps_x64", "removal")
+        extra = (",False,False,True" if scenario == "seat" or devices else
                  ",False,True" if clients else ",True" if scenario == "recovery" else "")
         images_out = [execute(pin, images, "build", f"build({arch!r},{packer!r},{optional!r}{extra})", src, directory,
                               "build-" + suffix, records) for suffix in ("a", "b")]
@@ -250,6 +253,8 @@ def main(controller, source, arch, scenario):
             blob += other
         elif scenario == "seat":
             call = trusted(pin, "seat.py") + "\n" + call
+        elif devices:
+            call = trusted(pin, "seat.py") + "\n" + trusted(pin, "device_apps.py") + "\n" + call
         elif optional:
             name = "packing.py" if pack else "look.py" if look else "sends.py" if sends else "postcards.py" if cards else "routes.py" if routes else "app_frames.py"
             call = trusted(pin, name) + "\n" + call

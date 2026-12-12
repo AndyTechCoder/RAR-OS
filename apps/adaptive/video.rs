@@ -6,7 +6,7 @@ use crate::{native::{abi::*,call,line,read,ticks}, services::{
 }};
 use core::fmt::Write;
 
-#[cfg(rar_seat)] #[path="seat.rs"] pub mod seat;
+#[cfg(all(rar_seat,not(rar_compat)))] #[path="seat.rs"] pub mod seat;
 pub const MAX_PIXELS:usize=640*480;
 pub fn mode(width:u16){
     let packed=u64::from(width)|(1u64<<32);

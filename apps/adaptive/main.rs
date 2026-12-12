@@ -138,13 +138,17 @@ pub extern "C" fn _start(id:u64)->! {
     line(b"RAR-APP:IPC-OK");
     #[cfg(rar_pad)]
     assert!(if cfg!(rar_compat){matches!(mode,b'E'|b'e')}else{mode==b'N'});
-    #[cfg(rar_seat)]
+    #[cfg(all(rar_seat,not(rar_compat)))]
     assert!(matches!(mode,b'M'|b'm'));
+    #[cfg(all(rar_seat,rar_compat))]
+    assert!(matches!(mode,b'5'..=b'9'|b'0'|b'Y'|b'y'));
     match mode {
-        #[cfg(rar_seat)]
+        #[cfg(all(rar_seat,not(rar_compat)))]
         b'M'=>video::seat::run(value),
-        #[cfg(rar_seat)]
+        #[cfg(all(rar_seat,not(rar_compat)))]
         b'm'=>video::seat::reader(),
+        #[cfg(all(rar_seat,rar_compat))]
+        b'5'..=b'9'|b'0'|b'Y'|b'y'=>optional::session(mode,value),
         #[cfg(rar_compat)]
         b'G'|b'X'|b'g'|b'x'|b'E'|b'e'|b'I'|b'i'|b'K'|b'k'|b'F'|b'f'|b'O'|b'o'|b'Q'|b'q'|b'Z'|b'z'|b'C'|b'c'|b'S'|b's'|b'1'..=b'4'=>optional::session(mode,value),
         #[cfg(not(rar_compat))]

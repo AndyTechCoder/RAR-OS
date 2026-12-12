@@ -25,7 +25,8 @@ CARDS = ("cards_arm64", "cards_x64")
 PACK = ("pack_arm64", "pack_x64")
 LOOK = ("look_arm64", "look_x64")
 SENDS = ("send_arm64", "send_x64")
-APPS = ("apps_arm64", "apps_x64", *ROUTES, *CARDS, *SENDS, *LOOK, *PACK)
+DEVICES = ("keys_arm64", "keys_x64", "type_arm64", "type_x64")
+APPS = ("apps_arm64", "apps_x64", *DEVICES, *ROUTES, *CARDS, *SENDS, *LOOK, *PACK)
 FORWARD = ("forward","refuse","withdraw")
 PAIRS = (*FORWARD, "pair", "offline", "decline", "unpaired", "silent", "lostreceipt", "localtimeout", "offertimeout")
 FIRST_REVIEW = "b0875443ff91acb2f63eb7a5b016ff72189c9119"
@@ -172,7 +173,7 @@ def program(r, scripts, record, primary_length):
                 args.append(True)
             if mode == "clients":
                 args.extend([False,True])
-            if mode == "seat":
+            if mode == "seat" or mode in DEVICES:
                 args.extend([False,False,True])
         return header + "build(" + ",".join(map(repr, args)) + ")"
     if mode in ("removal","clients"):
@@ -194,10 +195,10 @@ def program(r, scripts, record, primary_length):
         if r.get("paired_review") == 1:
             args.append(mode)
         return header + scripts["pair.py"] + "\npair(" + ", ".join(map(repr, args)) + ")"
-    if mode == "seat":
+    if mode == "seat" or mode in DEVICES:
         header += scripts["seat.py"] + "\n"
     if mode in APPS:
-        header += scripts["packing.py" if mode in PACK else "look.py" if mode in LOOK else "sends.py" if mode in SENDS else "postcards.py" if mode in CARDS else "routes.py" if mode in ROUTES else "app_frames.py"] + "\n"
+        header += scripts["device_apps.py" if mode in DEVICES else "packing.py" if mode in PACK else "look.py" if mode in LOOK else "sends.py" if mode in SENDS else "postcards.py" if mode in CARDS else "routes.py" if mode in ROUTES else "app_frames.py"] + "\n"
     return header + "launch(" + ",".join(map(repr, args)) + ")"
 
 
@@ -230,6 +231,11 @@ class Audit:
             script = git("cat-file","blob",self.pin+":"+LAB+"seat.py")
             self.scripts["seat.py"] = script.decode()
             audit["gestures_sha256"] = digest(script)
+        if scenario in DEVICES:
+            script = git("cat-file","blob",self.pin+":"+LAB+"seat.py")
+            self.scripts["seat.py"] = script.decode()
+            audit["device_transport_sha256"] = digest(script)
+            self.scripts["device_apps.py"] = git("cat-file","blob",self.pin+":"+LAB+"device_apps.py").decode()
         if scenario in PACK:
             self.scripts["packing.py"] = git("cat-file","blob",self.pin+":"+LAB+"packing.py").decode()
         if scenario in LOOK:
@@ -269,7 +275,7 @@ class Audit:
                                       "elapsed_seconds": rec["elapsed"]}
         fixture = None
         if scenario in APPS or scenario in FORWARD:
-            name = "packing.py" if scenario in PACK else "look.py" if scenario in LOOK else "sends.py" if scenario in SENDS or scenario in FORWARD else "postcards.py" if scenario in CARDS else "routes.py" if scenario in ROUTES else "app_frames.py"
+            name = "device_apps.py" if scenario in DEVICES else "packing.py" if scenario in PACK else "look.py" if scenario in LOOK else "sends.py" if scenario in SENDS or scenario in FORWARD else "postcards.py" if scenario in CARDS else "routes.py" if scenario in ROUTES else "app_frames.py"
             fixture = self.scripts[name].encode()
             # The previous gesture stream is reviewed and separately pinned.
             # Never execute arbitrary code from a source under evaluation.

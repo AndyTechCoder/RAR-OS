@@ -552,3 +552,49 @@ The host replays both boots on the same store after changing the session.
 The VM must reopen an actual disk in a new process. The audit additionally
 checks grant bits, original or lowered execution, exact installed
 revisions, presentation counts and every screen digest.
+
+## Typing inside one authorized application
+
+Follow [proposal 0046](../../../docs/proposals/0046-application-input.md)
+and the [application input contract](../../../docs/interfaces/application-input-v0.md).
+Four additional offline profiles combine the existing optional worker and
+input devices. Keep the previous native-only seat exercise unchanged.
+
+| Profile | App CPU | Modes on successive boots | Raw reports | Actions reaching the body |
+| --- | --- | --- | --- | --- |
+| keys_arm64 | ARM64 | 5, 6 | 53, 81 | 32, 38 |
+| keys_x64 | x86-64 | 7, 8 | 53, 81 | 32, 38 |
+| type_arm64 | ARM64 | 9, 0 | 40, 48 | 19, 22 |
+| type_x64 | x86-64 | Y, y | 40, 48 | 19, 22 |
+
+Each profile uses two boots with a common synthetic volume, independent
+challenges and images built twice. Exercise the release in the adapted
+view first. Reopen it in the direct view, edit using the hardware path,
+resume with touch and verify the last change through adaptation. The
+terminal keeps the original command parser. The activity keeps its
+original saved preview. Capture eleven screens per boot, including the
+return to native Notes. The maximum raw or connector input schedule has
+94 steps. Keep the 20 MiB combined output limit.
+
+The launcher uses seat.py for a bounded private QMP submission and
+device_apps.py for a closed schedule. Each physical report has its own
+barrier. Never send a desktop text or pointer packet over the UART.
+Check the scripts against tests/compat/keys.txt and type.txt. The kernel
+denies all device operations to the worker. Test those denials again on
+each worker receive, including requests during an active dock. The seat
+expires after one use. Record the idle ticks, queue peak, ignored reports,
+cancelled clicks, storage revisions and processed action timings. The
+latency sample spans a successful device poll through scan submission.
+It excludes waiting for the host. Use the lower middle sample and nearest
+rank p95 in guest ticks.
+
+Use the apps host replay method with --cfg rar_seat, RAR_KEYS_REPLAY or
+RAR_TYPE_REPLAY and conversations::replay::replay_keys or replay_type
+respectively. Derive each eight-character keyboard challenge from the
+first eight hexadecimal digits of SHA-256 of the ASCII prefix `RAR input `
+and the eight-character boot token. Require SOURCE, JOB, 22 RASTER, two
+MODEL and two DAMAGE lines. The [host oracle](../../../tests/compat/device_trace.rs)
+checks the visible fields, layer, focus or selection and revisions. The
+offline verifier requires the exact presentation sequence, screen hashes,
+metrics and private storage transitions. Retire the input on malformed
+reports, loss, a late delivery or an unpainted sequence.

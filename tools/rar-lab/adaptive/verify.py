@@ -652,6 +652,44 @@ def postcard_states(episode, pages, launches):
     require(discard == ([],[14,17,18])[episode-1], "discard decisions")
 
 
+DEVICE_APPS = ("keys_arm64","keys_x64","type_arm64","type_x64")
+
+
+def device_counts(kind, episode, measurements, raw, active):
+    # Independent expectations. Include the pressed but unreleased mouse
+    # at disconnect and a release that returned to its original target.
+    wanted = {("keys",1):(53,32,2,1,2), ("keys",2):(81,38,0,3,5),
+              ("type",1):(40,19,1,1,2), ("type",2):(48,22,1,3,4)}
+    require((kind,episode) in wanted and len(measurements)==13 and
+            all(type(v) is int and v>=0 for v in measurements), "device report")
+    n,used,cancel,first,last,ipc,peak,polls,idle,span,middle,p95,worst=measurements
+    require((n,used,cancel,first,last)==wanted[kind,episode] and (raw,active)==(n,used),
+            "device dispatch totals or storage")
+    require(0<ipc<=4096 and 1<=peak<=32 and n+polls+14<=8192 and
+            0<idle<=span and 12<=span<3600 and middle<=p95<=worst<3600,
+            "device limits or latency")
+    return dict(reports=n,actions=used,ignored=n-used,cancelled=cancel,
+                first_revision=first,last_revision=last,commits=last-first,ipc=ipc,
+                peak_reports=peak,empty_polls=polls,idle_ticks=idle,idle_span=span,
+                median_ticks=middle,p95_ticks=p95,max_ticks=worst)
+
+
+def device_states(kind, episode, actions, names, pages, launches):
+    counts = {("keys",1):(63,41), ("keys",2):(94,51),
+              ("type",1):(50,28), ("type",2):(60,34)}
+    require((len(actions),len(pages))==counts[kind,episode] and len(names)==10, "device action count")
+    pack = kind=="keys"
+    code = "I" if pack else "C"
+    start = ".." if pack else "."
+    prefix = start+"?"*episode
+    suffix = "." if episode==1 else ".?"+code+"."
+    main = code if episode==1 else code.lower()
+    require(pages==prefix+main*(len(pages)-len(prefix+suffix))+suffix, "device authority or lifecycle")
+    opened = [(code,3,1)] if episode==1 else [(code.lower(),3,3),(code,3,5)]
+    require([(row["code"],row["rights"],row["revision"]) for row in launches]==opened,
+            "device installation or persisted state")
+
+
 def optional(run,boot,events,episodes,reference,frames,writer=False):
     episode = len(episodes)+1
     arch = run["scenario"].split("_")[1]
@@ -661,7 +699,14 @@ def optional(run,boot,events,episodes,reference,frames,writer=False):
     pack = run["scenario"] in ("pack_arm64","pack_x64")
     look = run["scenario"] in ("look_arm64","look_x64")
     sends = run["scenario"] in ("send_arm64", "send_x64")
-    actions,names,pages,opens = frames(token.encode(),episode)
+    devices = run["scenario"] in DEVICE_APPS
+    raw = active = 0
+    device = None
+    if devices:
+        kind = run["scenario"].split("_")[0]
+        actions,names,pages,opens = frames(kind,token.encode(),episode)
+    else:
+        actions,names,pages,opens = frames(token.encode(),episode)
     if pack:
         require((len(actions),len(pages),len(names)) == ((37,36,12),(34,34,8))[episode-1],
                 "checklist action count")
@@ -702,6 +747,23 @@ def optional(run,boot,events,episodes,reference,frames,writer=False):
     logical_pixels = width * 480
     accepted = 0
     for step,packet in enumerate(actions):
+        if devices and type(packet) is tuple:
+            require(width==640 and device is None and type(packet[1]) is bool, "device delivery")
+            expect("RAR-LAB:INPUT")
+            raw+=1
+            if step in names:
+                widths.append(width)
+            if packet[1]:
+                active+=1
+                accepted+=1
+                logical_pixels+=640*480
+            continue
+        if devices and width==640:
+            require(device is None and packet[:1]==b"U", "unexpected desktop connector")
+            values = tuple(map(int,read(r"RAR-DEVICE:(\d+)"+r",(\d+)"*12)))
+            device = device_counts(kind,episode,values,raw,active)
+        if devices:
+            require(packet[:1] in (b"D",b"U",b"T",b"I",b"S"), "desktop injection")
         expect(">" if cards and step>=96 else "RAR-LAB:NEXT")
         if step in names:
             widths.append(width)
@@ -744,7 +806,10 @@ def optional(run,boot,events,episodes,reference,frames,writer=False):
                                  lowered_operations=translated,peak=peak))
     with_profiles = "profiles" in names.values() or "work" in names.values()
     require(width == 320, "missing undock")
-    if pack:
+    if devices:
+        require(device is not None, "unretired keyboard")
+        device_states(kind,episode,actions,names,pages,launches)
+    elif pack:
         pack_states(episode,pages,launches)
     elif look:
         look_states(episode,pages,launches)
@@ -782,12 +847,15 @@ def optional(run,boot,events,episodes,reference,frames,writer=False):
                                   max_partial_ticks=peak)
     count,replays,alerts,opening,event,resize,redraw,exchanges,scratch=map(int,
         read(r"RAR-COST:(\d+)"+r",(\d+)"*8))
-    require(count == accepted and count+replays == len(actions)
+    require(count == accepted and count+replays+raw-active == len(actions)
             and replays==(len(repeats) if cards else int(episode==1))
-            and alerts==int(episode==1 and not routes and not cards and not sends and not look and not pack)
+            and alerts==int(episode==1 and not routes and not cards and not sends and not look and not pack and not devices)
             and opening==max(row["open_ticks"] for row in launches) and
             max(event,resize,redraw)<6000 and exchanges>20 and 640*480*4<=scratch<=2097152, "activity totals")
-    expect("RAR-CHECK:PACKING-FLOOR" if pack else "RAR-CHECK:LOCATION" if look else "RAR-CHECK:CARD-FLOOR" if sends else "RAR-CHECK:POSTCARD-FLOOR" if cards else "RAR-CHECK:BOTH-FLOORS" if routes else "RAR-CHECK:ROLLBACK")
+    if devices:
+        require(device["ipc"]<exchanges and device["max_ticks"]<=event, "device subtotals")
+        extras["devices"]=device
+    expect("RAR-CHECK:DEVICE" if devices else "RAR-CHECK:PACKING-FLOOR" if pack else "RAR-CHECK:LOCATION" if look else "RAR-CHECK:CARD-FLOOR" if sends else "RAR-CHECK:POSTCARD-FLOOR" if cards else "RAR-CHECK:BOTH-FLOORS" if routes else "RAR-CHECK:ROLLBACK")
     expect("RAR-ISOLATION:APP-STORAGE")
     shell,worker = map(int,read(r"RAR-SAMPLED:(\d+),(\d+)"))
     require(scratch <= shell < 3145728 and 0 < worker < 3145728, "stack samples")
@@ -1061,7 +1129,8 @@ def verify(directory, app_fixture=None, native_reference=None):
     pack = run["scenario"] in ("pack_arm64","pack_x64")
     look = run["scenario"] in ("look_arm64","look_x64")
     sends = run["scenario"] in ("send_arm64","send_x64")
-    applications = pack or routes or cards or sends or look or run["scenario"] in ("apps_arm64","apps_x64")
+    devices = run["scenario"] in DEVICE_APPS
+    applications = devices or pack or routes or cards or sends or look or run["scenario"] in ("apps_arm64","apps_x64")
     seat = run["scenario"]=="seat"
     clients = run["scenario"]=="clients"
     removal = clients or run["scenario"]=="removal"
@@ -1116,7 +1185,7 @@ def verify(directory, app_fixture=None, native_reference=None):
         reference = host_measurements(native_reference,run)
         # Use the local fixed fixture, never a path from the result record.
         scope = {}
-        fixture = (Path(__file__).with_name("packing.py" if pack else "look.py" if look else "sends.py" if sends else "postcards.py" if cards else "routes.py" if routes else "app_frames.py").read_bytes()
+        fixture = (Path(__file__).with_name("device_apps.py" if devices else "packing.py" if pack else "look.py" if look else "sends.py" if sends else "postcards.py" if cards else "routes.py" if routes else "app_frames.py").read_bytes()
                    if app_fixture is None else app_fixture)
         exec(compile(fixture, "app_frames", "exec"),scope)
     if pair:
@@ -1202,13 +1271,13 @@ def verify(directory, app_fixture=None, native_reference=None):
         role=len(episodes)-int(forwarding)
         isa=run["peer"] if pair and role>0 else run["arch"]
         events = transcript(serial,isa,token)
-        board_inventory(isa,boot["argv"],seat,role if pair and 0<=role<2 else None)
+        board_inventory(isa,boot["argv"],seat or devices,role if pair and 0<=role<2 else None)
         extra = {}
         if seat:
             extra["devices"]=seat_evidence(boot,events,episodes,reference)
         if applications:
             extra["applications"]=optional(run,boot,events,episodes,
-                                           reference[len(episodes)+1],scope["pack_frames" if pack else "look_frames" if look else "send_frames" if sends else "postcard_frames" if cards else "route_frames" if routes else "app_frames"])
+                                           reference[len(episodes)+1],scope["typing_frames" if devices else "pack_frames" if pack else "look_frames" if look else "send_frames" if sends else "postcard_frames" if cards else "route_frames" if routes else "app_frames"])
         if forwarding and role==-1:
             require("-netdev" not in boot["argv"], "offline writer adapter")
             extra["applications"]=optional(writer,boot,events,[],initial,scope["send_frames"],writer=True)

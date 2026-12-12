@@ -27,6 +27,10 @@ static mut BUFFERS: agent::Buffers = agent::Buffers::EMPTY;
 static mut PACKET_DATA: [u8; LIMIT] = [0; LIMIT];
 
 fn probe() {
+    #[cfg(rar_seat)]
+    for op in 0..=3 {
+        assert_eq!(call(SEAT, op, 0), DENIED);
+    }
     for op in [
         INPUT,
         OUTPUT,

@@ -5,7 +5,7 @@ import unittest
 
 HERE = Path(__file__).parent
 scope = {"__name__": "data_only"}
-for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "sends", "look", "packing", "seat", "pair", "forward", "removal", "controller", "verify"):
+for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "sends", "look", "packing", "seat", "device_apps", "pair", "forward", "removal", "controller", "verify"):
     path = HERE / (name + ".py")
     exec(compile(path.read_text(), str(path), "exec"), scope)
 
@@ -70,12 +70,73 @@ class Lab(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check({k:v for k,v in good.items() if k != field}, 1)
 
+    def test_device_app_scripts_round_trip_and_bound_the_input_source(self):
+        for kind in ("keys","type"):
+            fixture = (HERE.parents[2]/"tests/compat"/(kind+".txt")).read_text()
+            self.assertEqual(fixture,scope["typing_fixture"](kind))
+            for token in [b"12345678",b"deadbeef"]:
+                for boot in (1,2):
+                    actions,names,pages,opened=scope["typing_frames"](kind,token,boot)
+                    focused = False
+                    active = raw = 0
+                    for event in actions:
+                        if type(event) is bytes:
+                            self.assertEqual(focused,event[:1]==b"U")
+                            self.assertIn(event[:1],(b"T",b"D",b"U",b"I",b"S"))
+                            self.assertLessEqual(len(event),11)
+                            focused=event[:1]==b"D"
+                        else:
+                            self.assertTrue(focused)
+                            commands,send,label=event
+                            self.assertIs(type(send),bool)
+                            self.assertEqual(len(commands),1)
+                            raw+=1
+                            active+=int(send)
+                            cmd=commands[0]
+                            self.assertIn(cmd["type"],("key","btn","rel"))
+                            if cmd["type"]=="rel":
+                                self.assertIn(cmd["data"]["axis"],("x","y"))
+                                self.assertTrue(1<=abs(cmd["data"]["value"])<=32)
+                            if cmd["type"]=="btn":
+                                self.assertEqual(cmd["data"]["button"],"left")
+                            if cmd["type"]=="key":
+                                self.assertEqual(cmd["data"]["key"]["type"],"qcode")
+                    self.assertFalse(focused)
+                    self.assertEqual(len(pages),len(actions)-raw+active-int(boot==1))
+                    for cpu in ("x64","arm64"):
+                        self.assertEqual(scope["CAPTURES"][kind+"_"+cpu][boot-1],len(names)+1)
+                    revisions=[1] if boot==1 else [3,5]
+                    launches=[dict(code=c,rights=r,revision=v)
+                              for (c,r),v in zip(opened.values(),revisions,strict=True)]
+                    check=scope["device_states"]
+                    check(kind,boot,actions,names,pages,launches)
+                    with self.assertRaises(ValueError):
+                        check(kind,boot,actions,names,pages.swapcase(),launches)
+                    launches[-1]["revision"]-=1
+                    with self.assertRaises(ValueError):
+                        check(kind,boot,actions,names,pages,launches)
+        for args in [("unknown",b"01234567",1),("keys",b"0000000x",1),("type",b"deadbeef",True)]:
+            with self.assertRaises(ValueError):
+                scope["typing_frames"](*args)
+
+    def test_device_app_metrics_do_not_accept_missed_cancellation_or_an_extra_write(self):
+        check=scope["device_counts"]
+        vals=[53,32,2,1,2,20,1,48,12,13,0,2,4]
+        self.assertEqual(check("keys",1,vals,53,32)["ignored"],21)
+        for i,value in enumerate([52,31,1,2,3,0,33,8192,0,11,3,5,3600]):
+            with self.assertRaises(ValueError):
+                check("keys",1,vals[:i]+[value]+vals[i+1:],53,32)
+        for counts in [(54,32),(53,33)]:
+            with self.assertRaises(ValueError):
+                check("keys",1,vals,*counts)
+
     def test_reviewed_capture_limits_match_the_input_fixtures(self):
         limits=scope["CAPTURES"]
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair","seat",
                                       "recovery","apps_arm64","apps_x64","removal","clients",
                                       "routes_arm64","routes_x64","cards_arm64","cards_x64","send_arm64","send_x64",
                                       "pack_arm64","pack_x64","look_arm64","look_x64",
+                                      "keys_arm64","keys_x64","type_arm64","type_x64",
                                       "offline","decline","forward","refuse","withdraw",
                                       "silent","unpaired","lostreceipt","localtimeout","offertimeout"})
         for token in [b"12345678",b"deadbeef"]:

@@ -344,7 +344,7 @@ done
 
 # Exercise each task inventory, including the configuration with both
 # independent native and compatibility executables.
-for flags in '--cfg rar_compat' '--cfg rar_pad' '--cfg rar_pad --cfg rar_compat' '--cfg rar_seat'; do
+for flags in '--cfg rar_compat' '--cfg rar_pad' '--cfg rar_pad --cfg rar_compat' '--cfg rar_seat' '--cfg rar_seat --cfg rar_compat'; do
     /usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 $flags --test -D warnings -C strip=symbols -C debuginfo=0 -C opt-level=1 -C debug-assertions=yes -C overflow-checks=yes nucleus/adaptive/shared.rs -o "$work/focused-tests"
     check_adaptive_scratch
     "$work/focused-tests" --test-threads=1
@@ -363,8 +363,11 @@ check_adaptive_scratch
 # The seven file-based unit suites from services/compat/lib.rs run in
 # full above. Skip only those duplicates and their fixture helper here.
 # Replay removal both with the core workspace and with the separate native
-# calculator. The last two runs share all the same bounded files.
-for client in '' '--cfg rar_pad'; do
+# calculator. Also exercise the restricted device path. Each iteration
+# checks the retained size of its own two outputs. The previous object
+# has no consumers once checked. Release its storage before recompiling.
+for client in '' '--cfg rar_pad' '--cfg rar_seat'; do
+    : > "$work/focused.rlib"
     /usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --test -D warnings -C strip=symbols -C debuginfo=0 -C opt-level=s -C debug-assertions=yes -C overflow-checks=yes --cfg rar_composition $client tests/compat/portal.rs -o "$work/focused-tests"
     check_adaptive_scratch
     "$work/focused-tests" --test-threads=1

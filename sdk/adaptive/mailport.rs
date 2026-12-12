@@ -92,6 +92,15 @@ impl Port for Mailport {
                 }
             }
         };
+        #[cfg(rar_seat)]
+        if self.peer == 0 {
+            // Only this lab combination has both devices and an optional
+            // worker. Check denials again on every worker receive, including
+            // the exchanges while the shell is actively polling its seat.
+            for op in 0..=3 {
+                assert_eq!(call(SEAT, op, 0), DENIED);
+            }
+        }
         fence(Ordering::Acquire);
         let mut canonical = true;
         for (i, chunk) in out[..n].chunks_mut(8).enumerate() {

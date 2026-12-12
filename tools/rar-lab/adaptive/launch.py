@@ -125,7 +125,8 @@ def boot(arch, scenario, nonce, episode, volume, writer=False):
         shutil.copyfile("/tmp/input.bin", "/tmp/boot.bin")
         shutil.copyfile("/usr/share/OVMF/OVMF_VARS.fd", "/tmp/vars.fd")
     args = profile(arch)
-    if scenario == "seat" and arch == "arm64":
+    devices = scenario in ("keys_arm64", "keys_x64", "type_arm64", "type_x64")
+    if (scenario == "seat" or devices) and arch == "arm64":
         # q35 already has its own emulated i8042. The other board uses
         # exactly two modern MMIO devices. Never open a host input backend.
         args += ["-device", "virtio-keyboard-device", "-device", "virtio-mouse-device"]
@@ -136,7 +137,7 @@ def boot(arch, scenario, nonce, episode, volume, writer=False):
     pack = scenario in ("pack_arm64","pack_x64")
     look = scenario in ("look_arm64","look_x64")
     sends = scenario in ("send_arm64","send_x64")
-    optional = pack or routes or cards or sends or look or scenario in ("apps_arm64", "apps_x64")
+    optional = devices or pack or routes or cards or sends or look or scenario in ("apps_arm64", "apps_x64")
     check(type(writer) is bool and (not writer or (sends and episode==1 and
           scenario==("send_x64" if arch=="arm64" else "send_arm64"))), "offline writer")
     capture_base = 80 if writer else episode*20
@@ -145,6 +146,10 @@ def boot(arch, scenario, nonce, episode, volume, writer=False):
     mode = {"removal": {1:b"E",2:b"N",3:b"e"}.get(episode),
             "clients": {1:b"E",2:b"N",3:b"e"}.get(episode),
             "seat": b"M" if episode == 1 else b"m",
+            "keys_arm64": b"5" if episode == 1 else b"6",
+            "keys_x64": b"7" if episode == 1 else b"8",
+            "type_arm64": b"9" if episode == 1 else b"0",
+            "type_x64": b"Y" if episode == 1 else b"y",
             "pack_arm64": b"1" if episode == 1 else b"2",
             "pack_x64": b"3" if episode == 1 else b"4",
             "look_arm64": b"C" if episode == 1 else b"c",
@@ -205,7 +210,19 @@ def boot(arch, scenario, nonce, episode, volume, writer=False):
             exchanges.append((b"RAR-LAB:CLIENT-CHECK", b"Y"))
         if clients or episode != 2:
             exchanges.append((b"RAR-LAB:RETURN", b"Y"))
-    if optional:
+    if devices:
+        frames, snapshots, _, _ = typing_frames(scenario.split("_")[0], nonce, episode)
+        check(0 < len(frames) <= 96 and len(snapshots) == 10, "device input bound")
+        for packet in frames:
+            if type(packet) is tuple:
+                check(len(packet) == 3 and type(packet[0]) is list and len(packet[0]) == 1,
+                      "keyboard or pointer")
+                exchanges.append((b"RAR-LAB:INPUT", packet[0]))
+            else:
+                check(type(packet) is bytes and 2 <= len(packet) <= 11, "panel frame")
+                exchanges.append((b"RAR-LAB:NEXT", packet))
+        exchanges.append((b"RAR-LAB:RETURN",b"Y"))
+    elif optional:
         generate = pack_frames if pack else look_frames if look else send_frames if sends else postcard_frames if cards else route_frames if routes else app_frames
         frames, snapshots, _, _ = generate(nonce, episode)
         if writer:
@@ -252,6 +269,12 @@ def boot(arch, scenario, nonce, episode, volume, writer=False):
                         result["frames"].append(capture(len(result["frames"])))
                     if scenario == "recovery" and trigger == b"RAR-LAB:RECOVERY-VIEW":
                         result["frames"].append(capture(episode))
+                    if devices and trigger == b"RAR-LAB:INPUT":
+                        if step in snapshots:
+                            result["frames"].append(capture(capture_base + len(result["frames"])))
+                        seat_submit(reply)
+                        step += 1
+                        continue
                     if mode == b"M" and trigger == b"RAR-LAB:INPUT":
                         if step in snapshots:
                             result["frames"].append(capture(len(result["frames"])))
@@ -309,7 +332,8 @@ def launch(arch, scenario, expected, nonce, second, volume):
     check(re.fullmatch("[0-9a-f]{32}", volume), "volume fixture")
     resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024**2,) * 2)
     check(re.fullmatch("[0-9a-f]{8}", second) and second != nonce, "second challenge")
-    check(scenario in ("boot", "workspace", "persistence", "session", "recovery", "seat", "apps_arm64", "apps_x64",
+    check(scenario in ("keys_arm64","keys_x64","type_arm64","type_x64",
+                       "boot", "workspace", "persistence", "session", "recovery", "seat", "apps_arm64", "apps_x64",
                        "routes_arm64", "routes_x64", "cards_arm64", "cards_x64",
                        "send_arm64", "send_x64", "look_arm64", "look_x64", "pack_arm64", "pack_x64"), "fixed scenario")
     check(re.fullmatch("[0-9a-f]{8}", nonce), "nonce")
@@ -320,7 +344,8 @@ def launch(arch, scenario, expected, nonce, second, volume):
     with open("/tmp/data.bin", "xb") as f:
         f.truncate(8388608)
     results = [boot(arch, scenario, nonce.encode(), 1, volume.encode())]
-    if scenario in ("persistence","session","recovery","seat","apps_arm64","apps_x64",
+    if scenario in ("keys_arm64","keys_x64","type_arm64","type_x64",
+                    "persistence","session","recovery","seat","apps_arm64","apps_x64",
                     "routes_arm64","routes_x64","cards_arm64","cards_x64",
                     "send_arm64","send_x64","look_arm64","look_x64","pack_arm64","pack_x64") and results[0]["complete"]:
         results.append(boot(arch, scenario, second.encode(), 2, volume.encode()))
