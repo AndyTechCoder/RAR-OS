@@ -171,13 +171,38 @@ def session(run,boot,events,episodes,directory,native_reference=None):
 
 
 
-def paired(run, boot, events, episodes):
-    i = len(episodes)
+def paired_inventory(run,boot,i):
+    isa = run["peer"] if i else run["arch"]
+    model = "virtio-net-device" if isa == "arm64" else "ne2k_isa"
+    mac = f"02:52:41:52:07:0{i+1}"
+    nic = dict(mac=mac,netdev="rar-net",realized=True,bootindex=-1)
+    if isa == "x86_64":
+        nic.update(iobase=768,irq=5)
+    args = boot["argv"]
+    require(boot["inventory"] is True and boot["nic"] == nic and args.count("-netdev")==1
+            and args.count("-nic")==1 and args[args.index("-nic")+1]=="none"
+            and args[-5:-3]==["-S","-netdev"] and args[-2]=="-device"
+            and args[-1] == model+",id=rar-nic"+(",iobase=768,irq=5" if isa=="x86_64" else "")
+                          +",mac="+mac+",netdev=rar-net,bootindex=-1", "pair inventory")
+    descriptor = re.fullmatch("socket,id=rar-net,fd=([1-9][0-9]{0,3})",args[-3])
+    require(descriptor is not None and 3 <= int(descriptor[1]) <= 4095, "private backend")
+    require(boot["network"] == (f"rar-nic: index=0,type=nic,model={model},macaddr={mac}\n"
+            f" \\ rar-net: index=0,type=socket,socket: fd={descriptor[1]} unix\n"), "inventory data")
+
+
+def paired_note(run):
     token = run["nonce"]
     note = f"North pier walk\nRoute  {token}\nMeet by the jetty at nine.\nBring a flask and the red map.\n\nTide samples\n"
     note += "".join(f"Point {j:03}  Tide {120 + ((j*37 + int(token,16)%93)%189):03} cm\n"
                     for j in range(512))
     contents = note.encode()
+    return contents
+
+
+def paired(run, boot, events, episodes):
+    i = len(episodes)
+    token = run["nonce"]
+    contents = paired_note(run)
     proof = f"RAR-LINK:FILE={token},{len(contents)},{sha(contents)}"
     body = events[events.index("RAR-APP:IPC-OK")+1:-1]
     require(body[:4] == [f"RAR-LAB:VOLUME-{n}" for n in range(4)], "pair volume")
@@ -204,22 +229,7 @@ def paired(run, boot, events, episodes):
     elapsed,tx,rx,dropped,records,retries,disorder,dups = map(int,match[1].split(","))
     require(0<elapsed<6000 and 0<tx<=2048 and 0<rx<=2048 and dropped<64 and records>=4,
             "link budget")
-    isa = run["peer"] if i else run["arch"]
-    model = "virtio-net-device" if isa == "arm64" else "ne2k_isa"
-    mac = f"02:52:41:52:07:0{i+1}"
-    nic = dict(mac=mac,netdev="rar-net",realized=True,bootindex=-1)
-    if isa == "x86_64":
-        nic.update(iobase=768,irq=5)
-    args = boot["argv"]
-    require(boot["inventory"] is True and boot["nic"] == nic and args.count("-netdev")==1
-            and args.count("-nic")==1 and args[args.index("-nic")+1]=="none"
-            and args[-5:-3]==["-S","-netdev"] and args[-2]=="-device"
-            and args[-1] == model+",id=rar-nic"+(",iobase=768,irq=5" if isa=="x86_64" else "")
-                          +",mac="+mac+",netdev=rar-net,bootindex=-1", "pair inventory")
-    descriptor = re.fullmatch("socket,id=rar-net,fd=([1-9][0-9]{0,3})",args[-3])
-    require(descriptor is not None and 3 <= int(descriptor[1]) <= 4095, "private backend")
-    require(boot["network"] == (f"rar-nic: index=0,type=nic,model={model},macaddr={mac}\n"
-            f" \\ rar-net: index=0,type=socket,socket: fd={descriptor[1]} unix\n"), "inventory data")
+    paired_inventory(run,boot,i)
     require(len(boot["frames"]) == 1, "pair display")
     data = raster(base64.b64decode(boot["frames"][0],validate=True),320,12)
     require(data.count(bytes.fromhex("006e65"))>5000 and data.count(bytes.fromhex("fffefa"))>18000,
@@ -244,6 +254,185 @@ def paired(run, boot, events, episodes):
     require(trace["frames"][i]==tx and rx<=trace["frames"][1-i]+1, "guest/relay counters")
     return dict(elapsed_ticks=elapsed,tx=tx,rx=rx,discarded=dropped,records=records,retries=retries,
                 out_of_order=disorder,duplicates=dups,document_sha256=sha(contents),**additions)
+
+
+
+def paired_reference(run, raw, renderer):
+    """Bind each role to its own explicit scene, order, width and content."""
+    require(len(raw)<4096 and raw.endswith(b"\n") and b"\r" not in raw,"paired reference framing")
+    mode=run["scenario"]
+    rows=iter(raw[:-1].decode("ascii").split("\n"))
+    for expected in ("SOURCE "+run["source"],"RENDERER "+renderer,"JOB "+mode+" "+run["nonce"]):
+        require(next(rows,None)==expected,"wrong paired reference")
+    offer=mode in ("pair","decline","lostreceipt")
+    end="notice" if mode=="pair" else "outcome"
+    sequence=[[("send",320),(end,320)],[("listen",320),("default",640)]]
+    if mode!="offline":
+        sequence[1].append(("focused",640))
+    if offer:
+        sequence[1].extend([("proposal",640),("pointer",640),("compact",320)])
+    sequence[1].append((end,320 if offer else 640))
+    result=[[],[]]
+    for side,stages in enumerate(sequence,1):
+        for name,width in stages:
+            item=re.fullmatch(f"IMAGE {side} {name} {width} "+r"([0-9a-f]{64})",next(rows,""))
+            require(item is not None,"unexpected paired frame")
+            result[side-1].append((name,width,item[1]))
+    require(next(rows,None) is None,"excess paired reference")
+    for views in result:
+        require(len({row[2] for row in views})==len(views),"duplicate local frame")
+    return result
+
+
+def link_summary(mode,trace):
+    """Check both independent budgets and the fixed fault schedule."""
+    fields=("arp","dhcp","echo","dns","tcp")
+    for field in ("packets","frames","octets","withheld"):
+        require(type(trace[field]) is list and len(trace[field])==2,"two link directions")
+    require(re.fullmatch("[0-9a-f]{64}",trace["sha256"]),"wire hash")
+    committed=mode in ("pair","lostreceipt")
+    require(trace["authorized"] is (mode!="offline") and trace["fence"] is committed,
+            "misplaced link barrier")
+    counters=[trace[k] for k in ("large","lost","duplicate","recovered","later")]
+    for i,counts in enumerate(trace["packets"]):
+        require(set(counts)==set(fields),"protocol set")
+        counters.extend([*counts.values(),trace["frames"][i],trace["octets"][i],trace["withheld"][i]])
+    require(all(type(n) is int and n>=0 for n in counters),"invalid wire counter")
+    for i,counts in enumerate(trace["packets"]):
+        n=trace["frames"][i]
+        require(n==sum(counts.values()) and n<=2048 and
+                60*n<=trace["octets"][i]<=min(n*1514,2*1024*1024) and
+                trace["withheld"][i]<=n,"bounded frame accounting")
+        if mode=="offline":
+            require(n==0 and trace["sha256"]==sha(b""),"traffic before authorization")
+        elif mode=="silent":
+            require(n==counts["dhcp"]==trace["withheld"][i] and
+                    (n>=2 if i==0 else n==0),"unresponsive peer")
+        else:
+            require(counts["arp"]>=1 and counts["dhcp"]>=2 and counts["echo"]>=1
+                    and counts["dns"]>=2 and counts["tcp"]>=1,"partial discovery")
+            require(trace["sha256"]!=sha(b""),"no peer traffic")
+    if mode=="lostreceipt":
+        require(trace["withheld"][0]==0 and trace["withheld"][1]>=2,"receipt and retry lost")
+    elif mode!="silent":
+        require(trace["withheld"]==[0,0],"unexpected wire outage")
+    if committed:
+        require(trace["large"]>=3 and trace["lost"]==trace["duplicate"]==1
+                and trace["later"]>=1 and trace["recovered"]>=1 and
+                trace["octets"][0]>11880,"missing retransmission")
+    else:
+        require(not any(counters[:5]) and trace["octets"][0]<11880,"body sent without approval")
+
+def sharing(run,boot,events,episodes,reference):
+    mode=run["scenario"]
+    i=len(episodes)
+    contents=paired_note(run)
+    require(len(contents)==11880,"unexpected sample")
+    proof=f"RAR-LINK:FILE={len(contents)},{sha(contents)}"
+    committed=mode in ("pair","lostreceipt")
+    offered=committed or mode=="decline"
+    body=events[events.index("RAR-APP:IPC-OK")+1:-1]
+    require(boot["episode"]==i+1 and boot["disk"]!=sha(bytes(8388608)) and
+            re.fullmatch("[0-9a-f]{64}",boot["disk"]),"paired disk")
+    require(body[:4]==[f"RAR-LAB:VOLUME-{k}" for k in range(4)],"paired volume challenge")
+    if i==2:
+        args=boot["argv"]
+        expected=[proof,"RAR-LINK:REOPENED"] if committed else ["RAR-LINK:UNCHANGED"]
+        require(not boot["frames"] and body[4:]==expected and boot["disk"]==episodes[1]["disk"]
+                and "-netdev" not in args and args.count("-nic")==1 and
+                args[args.index("-nic")+1]=="none","fresh receiving volume")
+        return dict(arch=run["peer"],reopened=True,committed=committed,generation=2+int(committed),
+                    document_sha256=sha(contents) if committed else None)
+    paired_inventory(run,boot,i)
+    report=dict(arch=run["peer"] if i else run["arch"],compared=True,role=i+1,
+                captures=[],widths=[],authorized=mode!="offline",committed=bool(i and committed))
+    if i==0:
+        require(0<boot["resident_kib"]<1700*1024,"resident memory cap")
+        link_summary(mode,boot["wire"])
+        report.update(peak_kib=boot["resident_kib"],wire=boot["wire"])
+    else:
+        require(boot["disk"]!=episodes[0]["disk"],"volume independence")
+    for (name,width,expected),encoded in zip(reference[i],boot["frames"],strict=True):
+        frame=base64.b64decode(encoded,validate=True)
+        raster(frame,width,12)
+        require(sha(frame)==expected,"paired screen mismatch at "+name)
+        report["captures"].append(name)
+        report["widths"].append(width)
+
+    seq=iter(body[4:])
+    def expect(event):
+        require(next(seq,None)==event,"missing or misordered "+event)
+    local="RAR-LAB:DECISION"
+    expect("RAR-LINK:PREPARED")
+    expect("RAR-LAB:LOCAL")
+    if i:
+        expect(local)
+        expect("RAR-LINK:STALE")
+        expect(local)
+        if mode!="offline":
+            expect(local)
+    stages=[]
+    if mode=="offline":
+        expect("RAR-LINK:RETIRED")
+        expect("RAR-LINK:OFFLINE")
+    else:
+        expect("RAR-LINK:ALLOWED")
+        for _ in range(16):
+            expect("RAR-LAB:SEED")
+        while True:
+            event=next(seq,"")
+            if event=="RAR-LINK:RETIRED":
+                break
+            require(re.fullmatch("RAR-LINK:STAGE=[0-9]",event),"unexpected progress")
+            stage=int(event[-1])
+            stages.append(stage)
+            if i and stage==7 and offered:
+                expect("RAR-LAB:OFFER")
+                expect("RAR-LINK:STALE")
+                for _ in range(3):
+                    expect(local)
+                if committed:
+                    expect("RAR-LINK:ACCEPT")
+                    expect("RAR-LINK:COMMITTED")
+                    expect("RAR-LAB:FENCE")
+                else:
+                    expect("RAR-LINK:DECLINE")
+        require(stages==sorted(set(stages)) and stages,"wire progress order")
+        if mode=="silent":
+            require(stages==[0],"unexpected discovery")
+        else:
+            require(set([5,6] if i else range(7))<=set(stages),"discovery evidence")
+            if mode=="unpaired":
+                require(stages[-1]==6,"unpaired TLS online")
+            else:
+                require(7 in stages and (stages[-1]==9 if mode!="lostreceipt"
+                                         else stages[-1] in (7,8)),"authenticated progress")
+        if mode=="pair":
+            receipt=re.fullmatch("RAR-LINK:RECEIPT="+run["second"]+
+                                 r",([0-9]+(?:,[0-9]+){7})",next(seq,""))
+            require(receipt,"missing authenticated application receipt")
+            elapsed,tx,rx,dropped,records,retries,disorder,dups=map(int,receipt[1].split(","))
+            trace=episodes[0]["connection"]["wire"] if i else boot["wire"]
+            require(0<elapsed<2900 and 0<tx==trace["frames"][i] and
+                    0<rx<=trace["frames"][1-i]+1 and dropped<64 and records>=4 and
+                    (disorder>0 if i else retries>0),"paired counters")
+            report.update(elapsed_ticks=elapsed,tx=tx,rx=rx,discarded=dropped,records=records,
+                          retries=retries,out_of_order=disorder,duplicates=dups,document_sha256=sha(contents))
+            expect(proof)
+        elif mode=="decline":
+            expect("RAR-LINK:CANCELLED")
+        elif mode=="lostreceipt":
+            expect("RAR-LINK:UNCERTAIN")
+        else:
+            expect("RAR-LINK:FAILED="+("11" if mode=="unpaired" and i else "4"))
+    expect("RAR-LAB:SHARED" if mode=="pair" else "RAR-LAB:OUTCOME")
+    require(next(seq,None) is None,"excess paired actions")
+    elapsed=boot["elapsed_ms"]
+    require(len(elapsed)==sum(row.startswith("RAR-LAB:") for row in events)
+            and all(type(t) is int and 0<=t<=40000 for t in elapsed) and
+            elapsed==sorted(elapsed),"paired lab times")
+    report.update(stages=stages,stale=body.count("RAR-LINK:STALE"),outcome=mode)
+    return report
 
 
 def image_report(directory, name, arch):
@@ -576,7 +765,12 @@ def verify(directory, app_fixture=None, native_reference=None):
     require(run["passed"] is True, "failed run")
     require(run["images"] == json.loads(Path(__file__).with_name("images.json").read_bytes()), "images")
     records = run["records"]
-    pair = run["scenario"] == "pair"
+    pair = run["scenario"] in ("pair","offline","decline","unpaired","silent","lostreceipt")
+    legacy = run["controller"] == "ac9976855ed8bc80baa035647b091af668b1229c"
+    if pair:
+        require((legacy and run["scenario"]=="pair" and "paired_review" not in run) or
+                (not legacy and type(run.get("paired_review")) is int and run["paired_review"]==1),
+                "paired contract")
     routes = run["scenario"] in ("routes_arm64","routes_x64")
     applications = routes or run["scenario"] in ("apps_arm64","apps_x64")
     removal = run["scenario"]=="removal"
@@ -634,6 +828,13 @@ def verify(directory, app_fixture=None, native_reference=None):
         payload = (directory/"build-a.out").read_bytes() + (directory/"peer-a.out").read_bytes()
         require(launch["input"] == sha(payload), "paired launch input")
         summary.update(peer_build_sha256=c["output"],peer_build_count=2,peer=run["peer"])
+        if not legacy:
+            if native_reference is None:
+                with (directory/"reference.txt").open("rb") as src:
+                    native_reference=src.read(4097)
+            renderer=sha(Path(__file__).with_name("nearby.rs").read_bytes())
+            summary["renderer_sha256"]=renderer
+            reference=paired_reference(run,native_reference,renderer)
     elif removal:
         c,d = records[2:4]
         require(c["input"]==d["input"]==a["input"] and c["program"]==d["program"]
@@ -666,7 +867,8 @@ def verify(directory, app_fixture=None, native_reference=None):
             extra["applications"]=optional(run,boot,events,episodes,
                                            reference[len(episodes)+1],scope["route_frames" if routes else "app_frames"])
         if pair:
-            extra["connection"] = paired(run,boot,events,episodes)
+            extra["connection"] = (paired(run,boot,events,episodes) if legacy else
+                                   sharing(run,boot,events,episodes,reference))
         if removal:
             extra["removal"] = removal_proof(run,boot,events,episodes,reference)
         if run["scenario"] == "recovery":

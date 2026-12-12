@@ -22,6 +22,8 @@ LAB = "tools/rar-lab/adaptive/"
 MIB = 1024 * 1024
 ROUTES = ("routes_arm64", "routes_x64")
 APPS = ("apps_arm64", "apps_x64", *ROUTES)
+PAIRS = ("pair", "offline", "decline", "unpaired", "silent", "lostreceipt")
+LEGACY_PAIR = "ac9976855ed8bc80baa035647b091af668b1229c"
 
 
 def check(condition, message):
@@ -115,11 +117,14 @@ def profile(r, pin, rev):
           "run pin or status")
     arch, scenario = r["arch"], r["scenario"]
     check(arch in ("arm64", "x86_64") and
-          scenario in ("boot", "workspace", "session", "persistence", "recovery", "pair", "removal", *APPS), "scenario")
-    pair = scenario == "pair"
+          scenario in ("boot", "workspace", "session", "persistence", "recovery", "removal", *APPS, *PAIRS), "scenario")
+    pair = scenario in PAIRS
     challenges = [r["nonce"], r["second"]]
     volumes = [r["volume"]]
     if pair:
+        check((pin == LEGACY_PAIR and scenario == "pair" and "paired_review" not in r) or
+              (pin != LEGACY_PAIR and type(r.get("paired_review")) is int and r["paired_review"] == 1),
+              "unknown review contract")
         check(arch != r["peer"] and r["peer"] in ("arm64", "x86_64"), "peer identity")
         challenges.append(r["third"])
         volumes.append(r["other_volume"])
@@ -154,10 +159,12 @@ def program(r, scripts, record, primary_length):
         hashes = tuple(r["records"][n]["output"] for n in (0, 2))
         args = [arch, primary_length, hashes, [r["nonce"],r["second"],r["third"]], r["volume"]]
         return header + scripts["removal.py"] + "\nremoval(" + ", ".join(map(repr,args)) + ")"
-    if mode == "pair":
+    if mode in PAIRS:
         hashes = tuple(r["records"][n]["output"] for n in (0, 2))
         args = [arch, primary_length, hashes, [r["nonce"], r["second"], r["third"]],
                 (r["volume"], r["other_volume"])]
+        if r.get("paired_review") == 1:
+            args.append(mode)
         return header + scripts["pair.py"] + "\npair(" + ", ".join(map(repr, args)) + ")"
     if mode in APPS:
         header += scripts["routes.py" if mode in ROUTES else "app_frames.py"] + "\n"
@@ -234,7 +241,10 @@ class Audit:
         # Read each replay once, then hash and compare exactly those bytes.
         # The strict verifier cannot reopen a replaced path between steps.
         native_reference = None
-        if scenario in (*APPS, "removal", "session"):
+        reviewed_pair = scenario in PAIRS and self.pin != LEGACY_PAIR
+        if reviewed_pair:
+            audit["readback_renderer_sha256"] = digest(read(HERE/"nearby.rs", 64*1024))
+        if reviewed_pair or scenario in (*APPS, "removal", "session"):
             native_reference = read(path/"reference.txt", 1024 if scenario == "session" else 4096)
         elif scenario in ("workspace","recovery"):
             native_reference = read(path/"reference.ppm", 2*MIB)
@@ -243,7 +253,12 @@ class Audit:
         result = self.verify(path, fixture, native_reference)
         check(result["source"] == self.rev and result["controller"] == self.pin and
               "build_images" in result, "missing pin or image information")
-        check(scenario != "pair" or "peer_images" in result, "missing peer image measurements")
+        check(scenario not in PAIRS or "peer_images" in result, "missing peer image measurements")
+        if reviewed_pair:
+            check(all(e["connection"]["compared"] is True for e in result["episodes"][:2]),
+                  "missing paired frame comparison")
+            check(audit["readback_renderer_sha256"] == result["renderer_sha256"],
+                  "expected presenter changed")
         check(scenario != "removal" or "native_images" in result, "missing native measurements")
         check(digest(read(path/"run.json", 256*1024)) == audit["journal_sha256"], "journal changed")
         if scenario == "session":
