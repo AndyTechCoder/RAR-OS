@@ -185,6 +185,23 @@ impl Broker{
             if slot.is_some_and(|n|n.item.actor==actor){*slot=None;}
         }
     }
+    /// Trusted installer operations. They are deliberately outside Mobile.
+    pub fn storage_key(&mut self,now:u64,package:Package)->Result<Hash>{
+        self.clock(now)?;
+        Ok(keys::digest(&[b"RAR private application data v0\0",&self.account()?,&package.0]))
+    }
+    pub fn require_foreground(&mut self,now:u64,actor:Actor)->Result<()>{
+        self.clock(now)?;
+        self.process(actor)?;
+        if self.foreground!=Some(actor){return Err(Error::Background);}
+        Ok(())
+    }
+    pub fn available(&mut self,now:u64,actor:Actor,scope:Scope,ticket:Ticket)->Result<()>{
+        self.clock(now)?;
+        let grant=self.check(actor,scope,ticket,true)?;
+        if grant.uses==0{return Err(Error::Exhausted);}
+        Ok(())
+    }
     pub fn retire(&mut self,now:u64,actor:Actor)->Result<()>{
         self.clock(now)?;
         self.process(actor)?;

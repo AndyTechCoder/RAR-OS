@@ -58,3 +58,13 @@ Only synthetic pairing, location and accounts in the isolated lab.
 A separate trusted enrollment and credential store, audited key protection,
 radio policy, real services and recovery are required before owner use.
 No transmission of account identifiers or notification bodies in logs.
+
+## Trusted optional runtime client
+
+The shell can request a private storage key for the active account and a
+verified application identity, check foreground ownership, and check the
+remaining validity of a ticket without consuming a use. These checks are
+available only to trusted broker clients. They do not create a grant or
+substitute for consuming it at the service. Storage identity is SHA-256
+of ASCII "RAR private application data v0", a NUL, the 16-byte account
+identifier and the M7 package digest. It stays in the trusted store.

@@ -126,3 +126,53 @@ key up to 64 bytes, a tag byte and value. Tag 1 is a little-endian i32.
 Tag 2 is a little-endian u16 byte length and up to 384 bytes of UTF-8.
 Require exact length and well-formed text. An application branch may
 observe a refused commit as false. An ambiguous commit ends execution.
+
+## Trusted catalog and installation transaction
+
+Resolve a trusted native application first. The shell alone approves an
+exact alternative from its catalog of signed measurements. A pending choice
+is single-use, bound to an account and a route. Require the complete release
+to agree with the verified worker report before any install. No foreign
+input can supply the selected publisher, user, grant ceiling or expiry.
+Keep active mobile tickets in the trusted service. The worker sees only
+its invocation, available rights, revision and any authorized data.
+
+Use a dedicated application store in the private synthetic volume. This
+tree is never mounted in native Files or exposed as a shared directory.
+An active broker supplies a storage key derived from its account and M7
+application identity. The 32-byte key uses SHA-256 with a distinct domain
+and never crosses the service boundary. Encrypt and authenticate the tree
+using the existing volume protocol. Within it require canonical RARAPP00
+records with this little-endian layout.
+
+| Offset | Contents |
+| --- | --- |
+| 0 | Eight bytes RARAPP00 |
+| 8 | 32-byte storage key |
+| 40 | 32-byte M7 package digest |
+| 72 | 32-byte signed source measurement |
+| 104 | u32 version, u16 requested rights, u8 origin, zero byte |
+| 112 | Positive u64 revision |
+| 120 | u32 payload length and four zero bytes |
+| 128 | Canonical private snapshot, no trailing bytes |
+
+An Android package may select a different contained ABI at another launch.
+The release check always binds the selected CPU. The Linux digest already
+binds CPU, and the statement binds the same immutable executable to the
+publisher, version, rights and name. A committed version may reopen only
+with the same source measurement and rights. Refuse a lower version.
+The store compares the prior complete record digest on every publication.
+A known precommit failure preserves authorization of the prior invocation.
+After an ambiguous result stop, lock and require a fresh authenticated
+mount. An externally rolled back disk needs a hardware counter in a
+future profile. Neither this format nor its public lab key provides one.
+
+For live activation stage a strictly newer verified release of the same
+package and account with an explicit subset of the old consent. Commit
+the new release floor and data first. Then retire the old actor and rebind
+still valid tickets through the M7 broker. Issue a new invocation, cancel
+pending work and invalidate every old action, grant and storage receipt.
+An unexpected failure after the commit locks the broker. A new user grant
+requires a distinct approved launch. Restarting a process or a machine
+never revives a mobile ticket. Removing the runtime leaves the private
+store inert and the standard native profile independent.

@@ -333,3 +333,11 @@ for source in nucleus/adaptive/shared.rs services/adaptive/lib.rs services/conne
     set -- $(/usr/bin/du -sk "$work")
     [ "$1" -le 8192 ]
 done
+
+# The combined mobile/runtime/volume harness reuses the same two bounded
+# outputs. Keep all no_std checks and emit machine code without an archive.
+/usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --test -D warnings -C strip=symbols -C debuginfo=0 -C opt-level=1 -C debug-assertions=yes -C overflow-checks=yes tests/compat/portal.rs -o "$work/focused-tests"
+"$work/focused-tests" --test-threads=1
+/usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/bin/rustc --edition 2024 --crate-type lib --emit=obj -D warnings -C opt-level=s -C overflow-checks=yes -C panic=abort tests/compat/portal.rs -o "$work/focused.rlib"
+set -- $(/usr/bin/du -sk "$work")
+[ "$1" -le 8192 ]
