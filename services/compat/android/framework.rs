@@ -79,6 +79,11 @@ impl Activity<'_> {
             (
                 Api::Intent
                 | Api::LocalIntent
+                | Api::ActionIntent
+                | Api::Action
+                | Api::Mime
+                | Api::Chooser
+                | Api::Send
                 | Api::Open
                 | Api::GetIntent
                 | Api::GetExtra

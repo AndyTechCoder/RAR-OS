@@ -247,12 +247,8 @@ impl Bindings {
                             Target::Service(Api::Open | Api::LocalIntent) => {
                                 check(is_caller && detail.is_some())?
                             }
-                            Target::Service(Api::GetIntent | Api::Intent | Api::SetResult) => {
-                                check(!is_caller)?
-                            }
-                            Target::Service(Api::GetExtra | Api::PutExtra) => {
-                                check(detail.is_some())?
-                            }
+                            Target::Service(Api::GetIntent | Api::SetResult) => check(!is_caller)?,
+                            Target::Service(Api::GetExtra) => check(detail.is_some())?,
                             Target::Service(Api::Life(which)) => {
                                 check(
                                     event == Some(which)

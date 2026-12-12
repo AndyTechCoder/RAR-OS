@@ -6,7 +6,7 @@ use super::{
         Error, Result, Rights, Text,
         bridge::{Bridge, Preference, Route},
         session::Session,
-        view::{Event, Input, Orientation, Phase, Role, Surface},
+        view::{Event, Input, Orientation, Phase, Role, ShareText, Surface},
     },
     Plan, Program,
     api::Life,
@@ -72,6 +72,7 @@ pub struct Activity<'a> {
     pub(super) nav: Navigation,
     pub(super) library_loaded: bool,
     pub(super) finishing: bool,
+    pub(super) clicking: bool,
     pub(super) event: Option<Life>,
     pub(super) called_super: bool,
     pub(super) channels: [(Text<64>, i32); CHANNELS],
@@ -130,6 +131,7 @@ impl<'a> Activity<'a> {
             nav: Navigation::EMPTY,
             library_loaded: false,
             finishing: false,
+            clicking: false,
             event: None,
             called_super: false,
             channels: [(Text::EMPTY, 0); CHANNELS],
@@ -279,6 +281,7 @@ impl<'a> Activity<'a> {
         self.screen.phase = Phase::Destroyed;
         self.screen.clear();
         self.nav.clear();
+        self.clicking = false;
         self.heap.clear();
         self.channels.fill((Text::EMPTY, 0));
         self.preferences.clear();
@@ -314,6 +317,9 @@ impl<'a> Activity<'a> {
         if self.screen.phase == Phase::Destroyed {
             return Err(Error::Closed);
         }
+        if self.nav.outgoing.is_some() {
+            return Err(Error::State);
+        }
         let committed = self.nav.timeline.returns;
         let published = self.history;
         let apply = || -> Result<()> {
@@ -342,6 +348,18 @@ impl<'a> Activity<'a> {
             self.dispose();
         }
         result
+    }
+    /// Consume once, after a successfully published click. The broker
+    /// controls the decision and must revalidate the source independently.
+    pub fn take_share(&mut self) -> Result<Option<ShareText>> {
+        let Some(value) = self.nav.outgoing.take() else {
+            return Ok(None);
+        };
+        if let Err(error) = self.access.check(Rights::VIEW) {
+            self.dispose();
+            return Err(error);
+        }
+        Ok(Some(value))
     }
     pub fn pause(&mut self) -> Result<()> {
         if self.screen.phase != Phase::Foreground {
@@ -412,7 +430,9 @@ impl<'a> Activity<'a> {
                         return Err(Error::Execute);
                     }
                     let method = a.screen.link.click.ok_or(Error::InvalidCode)?;
+                    a.clicking = true;
                     a.invoke(method, &[listener, view], 0)?;
+                    a.clicking = false;
                     focus = id;
                 }
                 Input::Replace(id, text) => {

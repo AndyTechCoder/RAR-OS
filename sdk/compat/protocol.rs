@@ -5,7 +5,7 @@ use super::{
     bridge::{Fix, Opening, Preference, Release, Route, Unsupported},
     storage::Files,
     types::{Cpu, Error, Origin, Result, Rights, Text},
-    view::{Extent, Input, Node, Orientation, Phase, Role, Surface, Timeline},
+    view::{Extent, Input, Node, Orientation, Phase, Role, ShareText, Surface, Timeline},
 };
 
 pub const HEADER: usize = 21;
@@ -132,7 +132,7 @@ pub enum Message<'a> {
     Receipt(u64),
     Location(Fix),
     Rejected(Error),
-    View(Surface, Stats),
+    View(Surface, Stats, Option<ShareText>),
     Terminal(Console<'a>, Stats),
     Hidden(u64, u64, Phase),
     Done(Option<Error>),
@@ -473,13 +473,23 @@ impl Writer<'_> {
                 self.u8(14)?;
                 self.tag(ERRORS, e)
             }
-            View(s, stats) => {
-                self.u8(if stats.timeline.is_some() { 22 } else { 15 })?;
+            View(s, stats, share) => {
+                let tag = match (stats.timeline, share) {
+                    (None, None) => 15,
+                    (Some(_), None) => 22,
+                    (None, Some(_)) => 24,
+                    (Some(_), Some(_)) => return Err(Error::Format),
+                };
+                self.u8(tag)?;
                 self.stats(*stats)?;
                 if let Some(t) = stats.timeline {
                     self.activity(t)?;
                 }
-                self.surface(s)
+                self.surface(s)?;
+                if let Some(text) = share {
+                    self.array(text.as_str().as_bytes())?;
+                }
+                core::result::Result::Ok(())
             }
             Terminal(c, stats) => {
                 ensure(stats.timeline.is_none())?;
@@ -764,12 +774,19 @@ impl<'a> Reader<'a> {
                 Message::Location(fix)
             }
             14 => Message::Rejected(self.tag(ERRORS)?),
-            tag @ (15 | 22) => {
+            tag @ (15 | 22 | 24) => {
                 let mut stats = self.stats()?;
                 if tag == 22 {
                     stats.timeline = Some(self.activity()?);
                 }
-                Message::View(self.surface()?, stats)
+                let surface = self.surface()?;
+                let share = if tag == 24 {
+                    let text = core::str::from_utf8(self.array(256)?).map_err(|_| Error::Format)?;
+                    Some(ShareText::new(text)?)
+                } else {
+                    None
+                };
+                Message::View(surface, stats, share)
             }
             16 => {
                 let stats = self.stats()?;

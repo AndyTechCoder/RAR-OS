@@ -3,7 +3,10 @@
 //! separate fields, view trees, preference names and lifecycle states.
 #![forbid(unsafe_code)]
 use super::{
-    super::{Error, Result, Rights, Text, dex, view::Phase},
+    super::{
+        Error, Result, Rights, Text, dex,
+        view::{Phase, ShareText},
+    },
     Activity,
     api::{self, Api, Life},
     bind::Component,
@@ -67,6 +70,7 @@ impl Timeline {
 pub(super) struct Navigation {
     pub other: Option<Instance>,
     pub closing: bool,
+    pub outgoing: Option<ShareText>,
     pub timeline: Timeline,
     opening: Option<(u16, Intent)>,
     result: Option<Intent>,
@@ -76,6 +80,7 @@ impl Navigation {
     pub const EMPTY: Self = Self {
         other: None,
         closing: false,
+        outgoing: None,
         switching: false,
         opening: None,
         result: None,
@@ -91,6 +96,7 @@ impl Navigation {
             other.clear();
         }
         self.other = None;
+        self.outgoing = None;
         self.opening = None;
         self.result = None;
         self.timeline.pending = None;
@@ -129,14 +135,23 @@ impl Activity<'_> {
         }
     }
     fn extra_key(&self, handle: i32) -> Result<Text<64>> {
-        let value = self.heap.text(handle)?;
+        let value = self.literal_text(handle)?;
         require(!value.is_empty())?;
         Text::new(value.as_str())
+    }
+    /// A CharSequence argument is supported only when its runtime
+    /// object is a String. Editable views have mutable backing storage.
+    fn literal_text(&self, handle: i32) -> Result<Text<384>> {
+        match self.heap.body(handle)? {
+            Body::Text(value, _) => Ok(*value),
+            _ => Err(Error::Unsupported),
+        }
     }
     fn check_action(&self) -> Result<()> {
         require(
             !self.nav.switching
                 && self.nav.opening.is_none()
+                && self.nav.outgoing.is_none()
                 && !self.nav.closing
                 && !self.finishing
                 && self.event.is_none()
@@ -144,7 +159,12 @@ impl Activity<'_> {
         )
     }
     pub(super) fn request_finish(&mut self) -> Result<()> {
-        require(!self.nav.switching && self.nav.opening.is_none() && !self.finishing)?;
+        require(
+            !self.nav.switching
+                && self.nav.opening.is_none()
+                && self.nav.outgoing.is_none()
+                && !self.finishing,
+        )?;
         if self.nav.other.is_some() {
             require(
                 self.screen.phase == Phase::Foreground
@@ -159,6 +179,7 @@ impl Activity<'_> {
     }
     #[inline(never)]
     pub(super) fn intent_service(&mut self, action: Api, args: &[i32]) -> Result<i32> {
+        const SEND: &str = "android.intent.action.SEND";
         match (action, args) {
             (Api::LocalIntent, &[handle, caller, class]) => {
                 self.receiver(caller)?;
@@ -174,8 +195,58 @@ impl Activity<'_> {
                 self.heap.construct(handle, Body::Intent(intent))?;
             }
             (Api::Intent, &[handle]) => {
-                require(self.screen.link.class == self.detail()?.class)?;
                 self.heap.construct(handle, Body::Intent(Intent::EMPTY))?;
+            }
+            (Api::ActionIntent, &[handle, name]) => {
+                require(self.literal_text(name)?.as_str() == SEND)?;
+                self.heap.construct(
+                    handle,
+                    Body::Intent(Intent {
+                        send: true,
+                        ..Intent::EMPTY
+                    }),
+                )?;
+            }
+            (Api::Mime | Api::Action, &[handle, arg]) => {
+                let value = self.literal_text(arg)?;
+                let Body::Intent(message) = self.heap.edit(handle)? else {
+                    return Err(Error::Execute);
+                };
+                require(message.target.is_none())?;
+                match (action, value.as_str()) {
+                    (Api::Action, SEND) => message.send = true,
+                    (Api::Mime, "text/plain") => message.plain = true,
+                    _ => return Err(Error::Unsupported),
+                }
+                return Ok(handle);
+            }
+            (Api::Chooser, &[handle, title]) => {
+                require(self.intent(handle)?.target.is_none())?;
+                if title != 0 {
+                    self.literal_text(title)?;
+                }
+                // The wrapper refers to the live inner object. No title
+                // or other caller-supplied chrome crosses into the picker.
+                return self.object(api::INTENT, Body::Chooser(handle));
+            }
+            (Api::Send, &[caller, handle]) => {
+                self.receiver(caller)?;
+                self.check_action()?;
+                require(self.clicking && self.nav.result.is_none())?;
+                let source = match self.heap.body(handle)? {
+                    Body::Chooser(inner) => *inner,
+                    _ => handle,
+                };
+                let message = self.intent(source)?;
+                require(
+                    message.target.is_none()
+                        && message.send
+                        && message.plain
+                        && message.key.as_str() == "android.intent.extra.TEXT",
+                )?;
+                // A single value copy at dispatch. The remainder of the
+                // click may mutate or free either object before publishing.
+                self.nav.outgoing = Some(ShareText::new(message.value.as_str())?);
             }
             (Api::GetIntent, &[receiver]) => {
                 self.receiver(receiver)?;
@@ -184,7 +255,7 @@ impl Activity<'_> {
             }
             (Api::PutExtra, &[handle, key, value]) => {
                 let key = self.extra_key(key)?;
-                let value = self.heap.text(value)?;
+                let value = self.literal_text(value)?;
                 let Body::Intent(message) = self.heap.edit(handle)? else {
                     return Err(Error::Execute);
                 };
@@ -229,7 +300,9 @@ impl Activity<'_> {
                         && self.screen.link.class == self.detail()?.class
                         && self.nav.result.is_none()
                         && result == -1
-                        && data.target.is_none(),
+                        && data.target.is_none()
+                        && !data.send
+                        && !data.plain,
                 )?;
                 self.nav.result = Some(data);
             }

@@ -186,6 +186,10 @@ def vectors(key):
     yield "trail3",application(key,version=3,delta=2)
     yield "pages",application(key,progress=True)
     yield "pocket",pocket(key)
+    yield "pocket2",pocket(key,"send")
+    for sample in ("direct","context","stored","mime","action","key","surplus","nested",
+                   "twice","fault","mutable","none","boot","owner","kind","line","null","finish"):
+        yield "send"+sample,pocket(key,sample)
     for case in ("jniloop","commitloop","afterpause"):
         yield case,application(key,case=case)
     yield "dormant",application(key,case="dormant")
@@ -194,7 +198,7 @@ def vectors(key):
 
 
 
-def pocket(key):
+def pocket(key,share=None):
     # An editable card with two actual content views, a save callback and
     # an application-defined back stack. No native code or mobile rights.
     name="org.example.card"
@@ -208,6 +212,9 @@ def pocket(key):
     display=d.field("display",TEXT)
     status=d.field("status",TEXT)
     active=d.field("page","I")
+    intent="Landroid/content/Intent;"
+    if share=="stored":
+        saved=d.field("outbox",intent)
 
     def method(owner,label,params,regs,out="V",reg=None,kind="virtual"):
         body=invoke(kind,d.method(owner,label,out,params),*regs)
@@ -249,7 +256,70 @@ def pocket(key):
     create+=content()+column(second)
     create+=widget(TEXT,1)+text("Saved card")+append()
     create+=widget(TEXT,1)+field("iput-object",1,7,display)+append()
-    create+=widget(TEXT,1)+text("Back to edit")+append()+[0x0e]
+    create+=widget(TEXT,1)+text("Back to edit")+append()
+    send=[]
+    if share:
+        create+=widget(BUTTON,1)+text("Share card")+method(VIEW,"setOnClickListener",[CLICK],[1,7])+append()
+        # The release uses a standard intent and a distinct chooser object.
+        # Other signed variants exercise the API boundary, not the catalog.
+        action="android.intent.action."+("VIEW" if share=="action" else "SEND")
+        mime="image/png" if share=="mime" else "text/plain"
+        extra="android.intent.extra."+("STREAM" if share=="key" else "TEXT")
+        def fluent(name,params,regs):
+            return method(intent,name,params,[0]+regs,intent,0)
+        def put(ty=STRING):
+            return fluent("putExtra",[STRING,ty],[3,2])
+        create_message=d.new(0,intent)
+        if share in ("direct","context"):
+            create_message+=method(intent,"<init>",[],[0],kind="direct")
+            create_message+=d.text(1,action)+fluent("setAction",[STRING],[1])*2
+        else:
+            create_message+=d.text(1,action)+method(intent,"<init>",[STRING],[0,1],kind="direct")
+        if share!="none":
+            create_message+=d.text(1,mime)+fluent("setType",[STRING],[1])
+        create_message+=d.text(3,extra)
+        if share in ("boot","stored","line"):
+            create_message+=d.text(2,"North\nSouth" if share=="line" else "Ready")
+        elif share=="mutable":
+            create_message+=field("iget-object",1,7,box)+method(edit,"getText",[],[1],editable,2)
+        elif share=="null":
+            create_message+=constant(2,0)
+        else:
+            create_message+=field("iget-object",1,7,box)
+            create_message+=method(edit,"getText",[],[1],editable,2)+method(OBJECT,"toString",[],[2],STRING,2)
+        if share in ("direct","surplus"):
+            create_message+=d.text(2,"Replaced")+put()+d.text(3,extra if share=="direct" else "arbitrary")
+            create_message+=field("iget-object",1,7,box)
+            create_message+=method(edit,"getText",[],[1],editable,2)+method(OBJECT,"toString",[],[2],STRING,2)
+        create_message+=put(CHARS if share in ("context","mutable","send") else STRING)
+        if share not in ("direct","context"):
+            create_message+=constant(4,0) if share=="stored" else d.text(4,"Caller title")
+            def wrap(inner):
+                return method(intent,"createChooser",[intent,CHARS],[inner,4],intent,5,"static")
+            create_message+=wrap(0)
+            if share=="nested":
+                create_message+=wrap(5)
+            outgoing=5
+        else:
+            outgoing=0
+        owner={"send":cls,"context":CONTEXT,"owner":VIEW}.get(share,ACT)
+        launch=method(owner,"startActivity",[intent],[7,outgoing],kind="direct" if share=="kind" else "virtual")
+        if share=="stored":
+            create+=create_message+field("iput-object",5,7,saved)
+            send+=field("iget-object",5,7,saved)+launch
+        elif share=="boot":
+            create+=create_message+launch
+        else:
+            send+=create_message+launch
+        if share=="twice":
+            send+=launch
+        if share=="finish":
+            send+=method(ACT,"finish",[],[7])
+        if share in ("context","direct","fault"):
+            send+=d.text(2,"After dispatch")+put()
+            if share=="fault":
+                send+=d.text(1,"application/octet-stream")+fluent("setType",[STRING],[1])
+    create+=[0x0e]
     d.define(d.method(cls,"onCreate","V",[BUNDLE]),4,9,create)
 
     click=field("iget-object",1,7,box)
@@ -260,6 +330,9 @@ def pocket(key):
     click+=field("iget-object",1,7,display)+method(TEXT,"setText",[CHARS],[1,2])
     click+=constant(4,1)+field("iput",4,7,active)+field("iget-object",0,7,second)+content()+[0x0e]
     click+=[("label","denied")]+field("iget-object",1,7,status)+text("Storage is off")+[0x0e]
+    if share and send:
+        start=field("iget",0,7,active)+[0x0038,("jump","store")]
+        click=start+send+[0x0e,("label","store")]+click
     d.define(d.method(cls,"onClick","V",[VIEW]),1,9,click)
 
     back=field("iget",0,7,active)+[0x0038,("jump","end")]
@@ -267,5 +340,5 @@ def pocket(key):
     back+=[("label","end")]+method(ACT,"finish",[],[7])+[0x0e]
     d.define(d.method(cls,"onBackPressed"),1,8,back)
 
-    xml=axml.manifest(name,"Pocket card",1,".Home",minimum=26)
+    xml=axml.manifest(name,"Pocket card",2 if share else 1,".Home",minimum=26)
     return signed_zip(key,[("AndroidManifest.xml",xml,True),("classes.dex",d.encode(),True)])

@@ -88,6 +88,11 @@ pub enum Api {
     Finish,
     Intent,
     LocalIntent,
+    ActionIntent,
+    Action,
+    Mime,
+    Chooser,
+    Send,
     PutExtra,
     GetExtra,
     GetIntent,
@@ -146,12 +151,13 @@ impl Api {
             Self::Base
             | Self::Intent
             | Self::LocalIntent
+            | Self::ActionIntent
             | Self::CreateView
             | Self::HorizontalProgress
             | Self::CreateChannel
             | Self::CreateBuilder => Kind::Direct,
             Self::Life(_) => Kind::Super,
-            Self::IntString | Self::Library => Kind::Static,
+            Self::IntString | Self::Library | Self::Chooser => Kind::Static,
             Self::Edit
             | Self::IntValue
             | Self::StringValue
@@ -167,7 +173,7 @@ impl Api {
         let name = file.name(id)?;
         let descriptor = file.signature(id)?;
         let sig = descriptor.as_str();
-        let owner = if file.inherited_resource(id)? {
+        let owner = if file.inherited_activity(id)? {
             ACT
         } else {
             owner
@@ -183,14 +189,26 @@ impl Api {
             (ACT, "startActivityForResult", "(Landroid/content/Intent;I)V") => Self::Open,
             (ACT, "setResult", "(ILandroid/content/Intent;)V") => Self::SetResult,
             (ACT, "getIntent", "()Landroid/content/Intent;") => Self::GetIntent,
+            (ACT | "Landroid/content/Context;", "startActivity", "(Landroid/content/Intent;)V") => {
+                Self::Send
+            }
             (INTENT, "<init>", "()V") => Self::Intent,
+            (INTENT, "<init>", "(Ljava/lang/String;)V") => Self::ActionIntent,
+            (INTENT, "setAction", "(Ljava/lang/String;)Landroid/content/Intent;") => Self::Action,
+            (INTENT, "setType", "(Ljava/lang/String;)Landroid/content/Intent;") => Self::Mime,
+            (
+                INTENT,
+                "createChooser",
+                "(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;",
+            ) => Self::Chooser,
             (INTENT, "<init>", "(Landroid/content/Context;Ljava/lang/Class;)V") => {
                 Self::LocalIntent
             }
             (
                 INTENT,
                 "putExtra",
-                "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+                "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;"
+                | "(Ljava/lang/String;Ljava/lang/CharSequence;)Landroid/content/Intent;",
             ) => Self::PutExtra,
             (INTENT, "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;") => Self::GetExtra,
             (ACT, "setContentView", "(Landroid/view/View;)V") => Self::Content,

@@ -694,13 +694,13 @@ impl<'a> File<'a> {
             if m.defined() != local {
                 // DEX method IDs may use the receiving subclass as
                 // owner for a method supplied by its framework parent.
-                require(local && self.inherited_resource(i as u16)?)?;
+                require(local && self.inherited_activity(i as u16)?)?;
             }
         }
         Ok(())
     }
 
-    pub(super) fn inherited_resource(&self, id: u16) -> Result<bool> {
+    pub(super) fn inherited_activity(&self, id: u16) -> Result<bool> {
         let m = self.method(id)?;
         if m.defined()
             || !self
@@ -715,6 +715,7 @@ impl<'a> File<'a> {
             ("setContentView", "(I)V" | "(Landroid/view/View;)V")
                 | ("findViewById", "(I)Landroid/view/View;")
                 | ("getString", "(I)Ljava/lang/String;")
+                | ("startActivity", "(Landroid/content/Intent;)V")
         ))
     }
 }

@@ -225,3 +225,23 @@ Use the same multi-activity diagnostics as Waypoints. Bind only the Home
 save action to the sole text key named body in that activity's private
 preference record. The preview has no write authority. Reflow, returning
 a result and cancelling a preview do not make the draft durable.
+
+## One outgoing plain text offer
+
+Follow [the text handoff contract](text-share-v0.md). Private reply tag 24
+is a single-activity foreground view, with the same statistics and tree
+as tag 15 followed by one length-prefixed UTF-8 string. Use the ordinary
+array encoding, with a minimum of one byte and a maximum of 256. No
+target identifier, HTML flag, grant, source name, trusted title, URI,
+application reference or result callback crosses the channel. Reject
+trailing bytes and attempts to combine this tag with a result timeline.
+
+Catalog index 20 designates Pocket card version 2. Version 1 at index 3
+keeps its original bytes. Both releases retain the same identity, signer
+and maximum rights. A chooser offer must exactly match the stored card
+visible on the saved page of version 2. Bind its Share control to the
+published invocation and epoch. Accept no commit or other side effect
+during the offer. No other response can open this picker. Stop the sender
+before showing the destination. Consume each confirmation once and check
+the stopped lease and process again before creating a document. Re-entry
+delivers an ordinary Resume command with the current orientation.

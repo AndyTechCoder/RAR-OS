@@ -3,7 +3,7 @@ use super::{
     protocol::*,
     storage::{CAPACITY, FILES, Files},
     types::{Cpu, Error, Origin, Result, Rights, Text},
-    view::{Input, Node, Phase, Role, Surface, Timeline},
+    view::{Input, Node, Phase, Role, ShareText, Surface, Timeline},
 };
 
 fn round(message: Message<'_>) {
@@ -190,6 +190,7 @@ fn all_shapes_are_exact_and_truncation_fails() {
                 timeline: Some(timeline),
                 ..stats
             },
+            None,
         ));
     }
     let good = Timeline {
@@ -208,6 +209,7 @@ fn all_shapes_are_exact_and_truncation_fails() {
                     timeline: Some(t),
                     ..stats
                 },
+                None,
             ),
             bytes,
         )
@@ -247,14 +249,45 @@ fn all_shapes_are_exact_and_truncation_fails() {
     }
     let n = write(good, &mut frame).unwrap();
     assert_eq!(frame[20], 22);
-    assert!(matches!(decode(&frame[..n],1),Ok(Message::View(_,s)) if s.timeline==Some(good)));
+    assert!(matches!(decode(&frame[..n],1),Ok(Message::View(_,s,None)) if s.timeline==Some(good)));
     for (offset, byte) in [(0, 0), (0, 25), (5, 1), (8, 0), (10, 1), (12, 4), (12, 1)] {
         let at = HEADER + 40 + offset;
         let old = core::mem::replace(&mut frame[at], byte);
         assert!(decode(&frame[..n], 1).is_err());
         frame[at] = old;
     }
-    round(Message::View(s, stats));
+    let offer = ShareText::new("café\n🌠").unwrap();
+    let msg = Message::View(s.clone(), stats, Some(offer));
+    let n = encode(1, &msg, &mut frame).unwrap();
+    assert_eq!(frame[20], 24);
+    assert!(matches!(decode(&frame[..n],1),Ok(Message::View(_,_,Some(value))) if value==offer));
+    round(msg);
+    for tag in [15, 22, 25] {
+        frame[20] = tag;
+        assert!(decode(&frame[..n], 1).is_err());
+    }
+    frame[20] = 24;
+    let start = n - offer.as_str().len();
+    for bad in [0, 13, 127, 255] {
+        frame[start] = bad;
+        assert!(decode(&frame[..n], 1).is_err());
+    }
+    assert!(
+        encode(
+            1,
+            &Message::View(
+                s.clone(),
+                Stats {
+                    timeline: Some(good),
+                    ..stats
+                },
+                Some(offer)
+            ),
+            &mut frame
+        )
+        .is_err()
+    );
+    round(Message::View(s, stats, None));
     let image = vec![4; SCREEN_BYTES];
     for state in [
         State::Output,

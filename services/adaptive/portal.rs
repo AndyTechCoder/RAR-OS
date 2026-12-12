@@ -567,7 +567,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
                     self.phase = phase;
                     return Ok(Delivery::Hidden(phase));
                 }
-                Message::View(s, stats)
+                Message::View(s, stats, None)
                     if allowed
                         && s.invocation == id
                         && s.epoch == next

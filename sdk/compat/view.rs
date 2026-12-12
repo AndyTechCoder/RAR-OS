@@ -136,6 +136,23 @@ pub fn legible(text: &str) -> bool {
     })
 }
 
+/// The complete outgoing text, without a target identifier or any authority.
+/// The private field makes unvalidated text unrepresentable on either side
+/// of the optional process boundary. Debug prints the byte count only.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ShareText(Text<256>);
+impl ShareText {
+    pub fn new(value: &str) -> Result<Self> {
+        if value.is_empty() || value.len() > 256 || !value.split('\n').all(legible) {
+            return Err(Error::Policy);
+        }
+        Ok(Self(Text::new(value)?))
+    }
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
 impl Surface {
     pub const EMPTY: Self = Self {
         invocation: 0,

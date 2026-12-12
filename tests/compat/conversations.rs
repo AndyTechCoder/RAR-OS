@@ -387,6 +387,7 @@ fn worker_cannot_forge_open_epochs_or_commit_after_close() {
                     translated: 1,
                     ..Stats::default()
                 },
+                None,
             ))
         }
     }
@@ -534,6 +535,7 @@ fn visibility_expiry_between_computation_and_the_frame_is_recoverable() {
                             revision: self.rev,
                             ..Stats::default()
                         },
+                        None,
                     )
                 }
                 3 | 7 => Message::Close(self.id),

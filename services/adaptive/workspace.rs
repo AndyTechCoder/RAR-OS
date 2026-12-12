@@ -359,6 +359,28 @@ impl<'a> Workspace<'a>{
             self.first_visible=start.clamp((at+1).saturating_sub(n),at);
         }
     }
+    /// Insert a separate, locally named document. This operation never
+    /// reuses the current editor buffer, selection, clipboard or history.
+    /// The caller must request a single immediate durable checkpoint.
+    pub fn store_note_copy(&mut self,value:&str,now:u64)->Result<u32,Failure>{
+        self.may_write()?;
+        if self.save_error.is_some(){return Err(Failure::Offline);}
+        if self.dirty()||self.dialog.is_some(){return Err(Failure::Busy);}
+        if value.is_empty() || value.len()>256 || value.chars().any(|c|c!='\n' && c.is_control()){
+            return Err(Failure::Unsupported);
+        }
+        for index in 1..=super::tree::CAP{
+            let mut name=Text::<32>::new();
+            name.push("Shared card")?;
+            if index>1{write!(&mut name," {index}").map_err(|_|Failure::Exhausted)?;}
+            match self.docs.create(ROOT,name.as_str(),value.as_bytes()){
+                Ok(id)=>{self.changed(now);return Ok(id);}
+                Err(FileError::Conflict)=>continue,
+                Err(error)=>return Err(error.into()),
+            }
+        }
+        Err(FileError::Full.into())
+    }
     fn copy_selected(&mut self)->Result<u32,FileError>{
         let source=self.docs.get(self.selected)?;
         let mut base=source.name;
@@ -600,6 +622,53 @@ impl<'a> Workspace<'a>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn approved_copies_keep_editor_history_and_cannot_overwrite_existing_files(){
+        let (mut storage,mut buf)=([0;2048],[0;512]);
+        let mut w=Workspace::sample(47,&mut storage,&mut buf).unwrap();
+        let first=w.note.text().to_owned();
+        w.note.select(0,8).unwrap();
+        w.note.insert("Tuesday",1).unwrap();
+        assert_eq!(w.store_note_copy("busy",2),Err(Failure::Busy));
+        w.save(|_|Ok(())).unwrap();
+        w.note.select(0,7).unwrap();
+        let previous=w.continuity();
+        let selected=w.selected;
+        let id=w.store_note_copy("River\n🌠",3).unwrap();
+        assert_eq!(w.docs.find(ROOT,"Shared card"),Ok(id));
+        assert_eq!(w.store_note_copy("stale",4),Err(Failure::Busy));
+        w.save(|_|Ok(())).unwrap();
+        let second=w.store_note_copy("North",5).unwrap();
+        assert_eq!(w.docs.find(ROOT,"Shared card 2"),Ok(second));
+        assert_eq!(w.docs.get(id).unwrap().data,"River\n🌠".as_bytes());
+        w.save(|_|Ok(())).unwrap();
+        assert_eq!(w.continuity(),previous);
+        assert_eq!(w.selected,selected);
+        assert!(w.note.undo(6));
+        assert_eq!(w.note.text(),first);
+        assert!(w.note.redo(7));
+        assert!(w.note.text().starts_with("Tuesday"));
+    }
+    #[test]
+    fn refused_or_uncertain_note_copy_does_not_retry(){
+        let (mut storage,mut buf)=([0;2048],[0;512]);
+        let mut w=Workspace::sample(1,&mut storage,&mut buf).unwrap();
+        let count=w.docs.count();
+        w.readonly=true;
+        assert_eq!(w.store_note_copy("read only",1),Err(Failure::ReadOnly));
+        w.readonly=false;
+        for bad in ["","\r","\0",&"a".repeat(257)]{
+            assert_eq!(w.store_note_copy(bad,2),Err(Failure::Unsupported));
+        }
+        assert_eq!(count,w.docs.count());
+        let id=w.store_note_copy("unconfirmed",3).unwrap();
+        assert_eq!(w.save(|_|Err(FileError::Uncertain)),Err(Failure::Offline));
+        assert_eq!(w.store_note_copy("again",4),Err(Failure::Offline));
+        assert_eq!(w.save(|_|panic!()),Err(Failure::Offline));
+        assert_eq!(w.autosave(1500,|_|panic!()),Ok(false));
+        assert_eq!(w.docs.get(id).unwrap().data,b"unconfirmed");
+        assert_eq!(count+1,w.docs.count());
+    }
     #[test]
     fn docking_does_not_change_editing_state(){
         let (mut docs,mut buf)=([0;2048],[0;512]);

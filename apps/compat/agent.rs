@@ -162,7 +162,12 @@ impl<C: Channel> Agent<'_, C> {
                         revision: a.revision(),
                         timeline: program.manifest().detail.is_some().then_some(c.timeline),
                     };
-                    self.next(&Message::View(a.view().clone(), stats), invocation, epoch)?
+                    let offer = a.take_share()?;
+                    self.next(
+                        &Message::View(a.view().clone(), stats, offer),
+                        invocation,
+                        epoch,
+                    )?
                 }
                 phase @ (Phase::Paused | Phase::Stopped) => self.next(
                     &Message::Hidden(invocation, epoch, phase),

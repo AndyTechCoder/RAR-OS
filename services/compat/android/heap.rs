@@ -30,17 +30,21 @@ pub struct Notification {
     pub body: Text<192>,
     pub icon: i32,
 }
-/// An intent carries a local class reference or a result, never a
-/// capability or an object handle. Empty key means there is no extra.
+/// A plain message, never a capability. Empty key means no extra.
+/// Local targets and results cannot carry external attributes.
 #[derive(Clone, Copy)]
 pub struct Intent {
     pub target: Option<u16>,
+    pub send: bool,
+    pub plain: bool,
     pub key: Text<64>,
     pub value: Text<384>,
 }
 impl Intent {
     pub const EMPTY: Self = Self {
         target: None,
+        send: false,
+        plain: false,
         key: Text::EMPTY,
         value: Text::EMPTY,
     };
@@ -53,6 +57,7 @@ pub enum Body {
     Activity,
     Class(u16),
     Intent(Intent),
+    Chooser(i32),
     Text(Text<384>, bool),
     Editable(i32),
     View(Widget),
@@ -362,7 +367,7 @@ impl Heap {
         while read < len {
             let id = queue[read];
             match self.body(id)? {
-                Body::Editable(view) => {
+                Body::Editable(view) | Body::Chooser(view) => {
                     let child = *view;
                     self.mark(child, &mut queue, &mut len)?;
                 }
