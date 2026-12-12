@@ -7,12 +7,16 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT))
 import publisher
 import packages
+import axml
+import examples
 
 
 def generate():
     key = publisher.Fixture()
     yield from publisher.vectors(key)
     yield from packages.vectors(key)
+    yield from axml.vectors()
+    yield from examples.vectors(key)
 
 
 def main():

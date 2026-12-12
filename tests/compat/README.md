@@ -28,3 +28,14 @@ and a content digest crossing a 1 MiB boundary. The separate host check
 used OpenSSL to verify the self-signature and detached assertion. The
 signed archive case tests the container. Only a subsequently validated
 manifest and program can form a runnable app.
+
+The original assembler in dalvik.py, the AXML writer in axml.py and
+the position-independent ELF writer in library.py use public formats.
+examples.py declares a walk log that saves distance, a second version with
+a different step and callback label, and a third version with an altered
+native operation. Both 64-bit ABI directories are included in each build.
+The separate Reading List application counts pages and shows a progress
+indicator. These are small independently authored compatibility examples,
+not ports of existing applications. They are never invoked on the host.
+The structure.py oracle uses Python's ZIP reader, host binutils readelf
+and OpenSSL to examine the exact signed bytes.

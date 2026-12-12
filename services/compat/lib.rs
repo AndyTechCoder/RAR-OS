@@ -39,7 +39,10 @@ pub mod archive;
 #[cfg(test)]
 #[path = "../../tests/compat/compression.rs"]
 mod compression;
+pub mod dex;
+pub mod dex_hash;
 #[cfg(test)]
 #[path = "../../tests/compat/identity.rs"]
 mod identity;
 pub mod inflate;
+pub mod manifest;
