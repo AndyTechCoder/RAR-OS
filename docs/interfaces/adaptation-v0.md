@@ -323,7 +323,13 @@ boot image or the running executable. Both choices must be independently
 reproducible. A trusted shutdown at an idle optional service locks the
 session, then sends message tag 19 with no payload from shell to worker.
 Accept it only at the top-level service loop. It is not an application
-command. Reject removal during a live call. The worker exits voluntarily.
+command. Reject removal during a live call. The idle worker replies
+with tag 20 (ready) and waits for tag 21 (release) before exiting.
+Both messages have empty payloads and use the next exact turn, so exit
+cannot clear a queued reply before the supervisor consumes it. Time out
+a missing reply on the existing supervisor deadline. Fail closed on a
+wrong turn, wrong message, disconnect or failed send. Do not unlock,
+replay or offer another launch on this channel.
 Require kernel retirement, dead queues and a cleared exchange before
 returning to native Notes. Keep the deliberate isolation fault as a
 different test.

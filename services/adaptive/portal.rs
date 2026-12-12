@@ -237,8 +237,16 @@ impl<S: Store, C: Channel> Portal<S, C> {
         self.idle()?;
         self.gate.lock();
         self.retired = true;
-        self.channel
+        let reply = self
+            .channel
             .send(&Message::Shutdown)
+            .and_then(|()| match self.channel.receive()? {
+                Message::ShutdownReady => Ok(()),
+                _ => Err(Error::State),
+            });
+        self.channel.forget();
+        reply
+            .and_then(|()| self.channel.send(&Message::ShutdownRelease))
             .inspect_err(|_| self.failed = true)
     }
     pub fn retired(&self) -> bool {

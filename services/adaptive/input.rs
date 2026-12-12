@@ -134,7 +134,10 @@ pub fn contact(w:&mut Workspace<'_>,event:Contact,now:u64)->Result<Dispatch,Fail
                 let result=press.update(w,pos,event.device==TOUCH,up,now)?;
                 if !up{w.captured[slot]=Some(press);}
                 match result{
-                    Gesture::Tap(action)=>return activate(w,action,now,Some((pos.x.into(),pos.y.into()))),
+                    Gesture::Tap(action)=>{
+                        let change=activate(w,action,now,Some((pos.x.into(),pos.y.into())))?;
+                        if change!=Dispatch::Ignored{return Ok(change);}
+                    }
                     Gesture::View=>return Ok(Dispatch::Redraw(Scene::new(w).g.screen)),
                     Gesture::None=>(),
                 }
@@ -170,8 +173,15 @@ pub fn frame(w:&mut Workspace<'_>,frame:Frame<'_>,now:u64)->Result<Dispatch,Fail
             let click=!matches!(frame.event,Event::Pointer(..));
             let mut c=Contact{epoch,display:w.seat.active().id,device:if touch{TOUCH}else{POINTER},
                    slot:0,phase:if click{Phase::Down}else{Phase::Move},position:super::display::Point{x,y}};
-            if click{contact(w,c,now)?;c.phase=Phase::Up;}
-            contact(w,c,now)
+            if !click{return contact(w,c,now);}
+            // A bundled click can move the cursor on Down, then perform
+            // no action on Up. Keep both old and new cursor bounds.
+            let down=contact(w,c,now)?;
+            c.phase=Phase::Up;
+            match contact(w,c,now)?{
+                Dispatch::Ignored=>Ok(down),
+                changed=>Ok(changed),
+            }
         }
         Event::Text(device,text)=>edit(w,epoch,device,text,now),
         Event::Change(change)=>{w.change(epoch,change)?;Ok(Dispatch::Mode)}
@@ -290,6 +300,21 @@ mod tests{
         }
     }
 
+    #[test]
+    fn bundled_click_repaints_blank_destinations_without_pointer_motion(){
+        let (mut docs,mut buf)=([0;4096],[0;4096]);
+        let mut w=Workspace::sample(1,&mut docs,&mut buf).unwrap();
+        let mut cache=Cache::new();
+        let mut pixels=vec![0;640*480];
+        order(&mut w,Event::Change(Change::Dock(EXTERNAL,KEYBOARD|POINTER)),1).unwrap();
+        check_damage(&w,&mut cache,&mut pixels,Dispatch::Mode);
+        for (x,y) in [(2,180),(620,340),(1,1),(639,479)]{
+            let d=order(&mut w,Event::Click(x,y),2).unwrap();
+            assert!(matches!(d,Dispatch::Redraw(_)));
+            check_damage(&w,&mut cache,&mut pixels,d);
+        }
+        assert_eq!(order(&mut w,Event::Click(639,479),3),Ok(Dispatch::Ignored));
+    }
     #[test]
     fn dirty_regions_match_repaint(){
         let (mut docs,mut buf)=([0;4096],[0;4096]);

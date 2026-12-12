@@ -99,6 +99,8 @@ pub enum Message<'a> {
     Command(Command),
     Isolation,
     Shutdown,
+    ShutdownReady,
+    ShutdownRelease,
     Open(Release, Route),
     Check(u64, Rights),
     Commit(u64, u64, Files),
@@ -339,6 +341,8 @@ impl Writer<'_> {
             }
             Isolation => self.u8(3),
             Shutdown => self.u8(19),
+            ShutdownReady => self.u8(20),
+            ShutdownRelease => self.u8(21),
             Open(app, route) => {
                 app.validate()?;
                 self.u8(4)?;
@@ -599,6 +603,8 @@ impl<'a> Reader<'a> {
             2 => Message::Command(self.command()?),
             3 => Message::Isolation,
             19 => Message::Shutdown,
+            20 => Message::ShutdownReady,
+            21 => Message::ShutdownRelease,
             4 => {
                 let app = Release {
                     origin: match self.u8()? {

@@ -307,7 +307,15 @@ pub fn serve<C: Channel>(link: &mut C, buffers: &mut Buffers) -> Result<Step> {
         Message::Isolation => return Ok(Step::Isolation),
         Message::Shutdown => {
             link.forget();
-            return Ok(Step::Shutdown);
+            link.send(&Message::ShutdownReady)?;
+            // Never race kernel queue erasure with delivery of the reply.
+            let released = matches!(link.receive()?, Message::ShutdownRelease);
+            link.forget();
+            return if released {
+                Ok(Step::Shutdown)
+            } else {
+                Err(Error::State)
+            };
         }
         _ => return Err(Error::State),
     };

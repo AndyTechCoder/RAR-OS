@@ -410,7 +410,7 @@ fn run<'a>(
     if detach {
         p.shutdown().unwrap();
         assert!(p.retired() && p.session().is_none());
-        line(b"RAR-CONTINUE:SHUTDOWN");
+        line(b"RAR-CONTINUE:ACK-RELEASE");
     } else {
         p.isolate().unwrap();
     }

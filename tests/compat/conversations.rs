@@ -615,3 +615,83 @@ fn voluntary_shutdown_requires_idle_and_retires_the_whole_session() {
         assert_eq!(p.start(s, Rights::VIEW, 900, 1), Err(Error::Closed));
     });
 }
+
+#[test]
+fn shutdown_never_reopens_a_port_on_missing_wrong_or_failed_reply() {
+    use super::contract::protocol::{Channel, Message};
+    struct Halt {
+        failure: u8,
+        sent: u8,
+    }
+    impl Channel for Halt {
+        fn send(&mut self, message: &Message<'_>) -> Result<()> {
+            assert!(matches!(
+                (self.sent, message),
+                (0, Message::Shutdown) | (1, Message::ShutdownRelease)
+            ));
+            self.sent += 1;
+            if self.failure == self.sent {
+                Err(Error::Closed)
+            } else {
+                Ok(())
+            }
+        }
+        fn receive(&mut self) -> Result<Message<'_>> {
+            assert_eq!(self.sent, 1);
+            match self.failure {
+                1 => panic!("unexpected read"),
+                2 => Ok(Message::ShutdownReady),
+                3 => Err(Error::Interrupted),
+                4 => Ok(Message::Ok),
+                _ => Ok(Message::ShutdownRelease),
+            }
+        }
+    }
+    for (failure, error) in [
+        (1, Error::Closed),
+        (2, Error::Closed),
+        (3, Error::Interrupted),
+        (4, Error::State),
+        (5, Error::State),
+    ] {
+        let gate = Catalog::new(Memory::default(), broker(), 10);
+        let mut p = Portal::new(gate, Halt { failure, sent: 0 });
+        assert_eq!(p.shutdown(), Err(error));
+        assert!(p.retired() && p.failed() && p.session().is_none());
+        assert_eq!(p.shutdown(), Err(Error::Closed));
+        assert_eq!(p.isolate(), Err(Error::Closed));
+    }
+}
+
+#[test]
+fn worker_waits_for_exact_shutdown_release() {
+    use super::contract::protocol::{Channel, Message};
+    struct Halt {
+        turn: u8,
+        disconnect: bool,
+    }
+    impl Channel for Halt {
+        fn send(&mut self, message: &Message<'_>) -> Result<()> {
+            assert_eq!(self.turn, 1);
+            assert!(matches!(message, Message::ShutdownReady));
+            self.turn += 1;
+            Ok(())
+        }
+        fn receive(&mut self) -> Result<Message<'_>> {
+            self.turn += 1;
+            match self.turn {
+                1 => Ok(Message::Shutdown),
+                3 if self.disconnect => Err(Error::Closed),
+                3 => Ok(Message::Shutdown),
+                _ => panic!("unexpected turn"),
+            }
+        }
+    }
+    let mut buf = Buffers::EMPTY;
+    for disconnect in [false, true] {
+        let mut peer = Halt { turn: 0, disconnect };
+        let code = if disconnect { Error::Closed } else { Error::State };
+        assert_eq!(agent::serve(&mut peer, &mut buf).unwrap_err(), code);
+        assert_eq!(peer.turn, 3);
+    }
+}

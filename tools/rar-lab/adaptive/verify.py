@@ -542,7 +542,13 @@ def removal_proof(run,boot,events,episodes,reference):
                 launch==max(times) and max(event,resize,redraw)<6000 and ipc>0 and
                 640*480*4<=scratch<=2097152, "removal cost")
         expect("RAR-CHECK:ROLLBACK")
-        expect("RAR-CONTINUE:SHUTDOWN")
+        original = run["source"] in (
+            "a95a1cadd725ceb2d4b463dcf9aceb5ee00b0327",
+            "a9f29fc3c115b2ff8f7a8c608c08a0f1b94b17b3",
+        )
+        expect("RAR-CONTINUE:SHUTDOWN" if original else "RAR-CONTINUE:ACK-RELEASE")
+        if not original:
+            stage["worker_acknowledged"] = True
         shell,worker = numbers("RAR-SAMPLED:",2)
         require(scratch<=shell<3145728 and 0<worker<3145728,"removal tasks")
         expect("RAR-LAB:RETURN")
