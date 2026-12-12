@@ -9,15 +9,19 @@ mod virtio;
 mod virt_net;
 #[path="../../core/desktop/memory.rs"] mod memory;
 use core::{arch::{asm,global_asm},ptr};
-use shared::{abi::*,elf,self as common};
+use shared::{abi::*,self as common};
 use virt::Hardware;
 
 global_asm!(include_str!("vectors.S"));
 unsafe extern "C" {fn first(frame:u64)->!;}
 static PROGRAM:&[u8]=include_bytes!("/tmp/application.elf");
+#[cfg(rar_compat)]
+static WORKER:Option<&[u8]>=Some(include_bytes!("/tmp/runtime.elf"));
+#[cfg(not(rar_compat))]
+static WORKER:Option<&[u8]>=None;
 static mut STATE:Option<Runtime>=None;
 struct Runtime {
-    cpu:common::Scheduler, image:elf::Image, io:Hardware,
+    cpu:common::Scheduler, images:shared::Images<'static>, io:Hardware,
 }
 
 // Exactly mirrors vectors.S. Restored registers start zero, including floating
@@ -45,13 +49,14 @@ extern "C" fn bad_vector()->!{fatal("EL1-VECTOR")}
 #[unsafe(no_mangle)]
 extern "C" fn rust_entry()->! {
     virt::record("RAR-BOOT:AARCH64");
-    let image=elf::parse(PROGRAM,183).unwrap_or_else(|_|fatal("ELF"));
+    let images=shared::Images::parse(PROGRAM,WORKER,183).unwrap_or_else(|_|fatal("ELF"));
     let io=virt::init();
     for id in 0..common::TASKS {
         // SAFETY: QEMU owns a disposable guest RAM allocation from 0x40000000
         // to 0x50000000. No task is live. Each root covers a disjoint 8 MiB.
         unsafe {
-            mmu::prepare(id, &image,PROGRAM);
+            let (program,image)=images.task(id);
+            mmu::prepare(id,image,program);
             let f=saved(id) as *mut Frame;
             (*f).x[0]=id as u64;
             (*f).sp=TOP;
@@ -59,7 +64,7 @@ extern "C" fn rust_entry()->! {
         }
     }
     unsafe {
-        ptr::addr_of_mut!(STATE).write(Some(Runtime{cpu:common::Scheduler::new(),io,image}));
+        ptr::addr_of_mut!(STATE).write(Some(Runtime{cpu:common::Scheduler::new(),io,images}));
         mmu::enable();
     }
     virt::record("RAR-ADAPTIVE:ARM64");
@@ -92,16 +97,28 @@ extern "C" fn dispatch(irq:u64,address:u64)->u64 {
             unsafe{asm!("mrs {},far_el1",out(reg)far,options(nostack));}
             if id==2 && esr>>26==0x24 && esr&0x3c==4 && far==TOP {
                 virt::record("RAR-ISOLATION:STACK-GUARD");
+            } else if cfg!(rar_compat) && id==shared::APP_SLOT && esr>>26==0x24 &&
+                esr&0xfc==4 && far==EXCHANGE {
+                virt::record("RAR-ISOLATION:APP-STORAGE");
             } else {virt::record("RAR-PANIC:APP-FAULT");}
             r.cpu.retire();
         }
     }
-    if frame.pc%4!=0 || !r.image.executable(frame.pc) || !(STACK..=TOP).contains(&frame.sp) ||
+    if frame.pc%4!=0 || !r.images.executable(id,frame.pc) ||
+       !r.images.executable(id,frame.pc.saturating_add(3)) || !(STACK..=TOP).contains(&frame.sp) ||
        frame.sp%16!=0 {
         r.cpu.retire();
         reschedule=true;
     }
     frame.psr &= 0xf0000000;
+    #[cfg(rar_compat)]
+    if matches!(id,0|shared::APP_SLOT)&&!r.cpu.alive(id){
+        // SAFETY: only the two endpoint roots map this fixed RW/NX span.
+        // The retiring endpoint is still current and interrupts are masked.
+        for offset in (0..APP_BYTES).step_by(8){
+            unsafe{((APP_EXCHANGE+offset) as *mut u64).write_volatile(0);}
+        }
+    }
     r.cpu.reconcile(&mut r.io);
     if !reschedule {return address;}
     let next=loop{

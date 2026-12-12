@@ -78,8 +78,12 @@ impl Board for BootHardware {
 const POOL:u64=0x400000;
 const SAVE:u64=720;
 static PROGRAM:&[u8]=include_bytes!("/tmp/application.elf");
+#[cfg(rar_compat)]
+static WORKER:Option<&[u8]>=Some(include_bytes!("/tmp/runtime.elf"));
+#[cfg(not(rar_compat))]
+static WORKER:Option<&[u8]>=None;
 struct Runtime {
-    pool:u64, cpu:Scheduler, image:elf::Image, io:BootHardware,
+    pool:u64, cpu:Scheduler, images:shared::Images<'static>, io:BootHardware,
 }
 
 static mut STATE:Option<Runtime>=None;
@@ -92,7 +96,7 @@ fn root(pool:u64,id:usize)->u64 { pool+id as u64*STRIDE }
 
 /// Only invoked for the fixed, zeroed Foundation arena. User memory is never
 /// identity mapped in the final roots. Kernel stack ranges exclude both guards.
-unsafe fn prepare(info:&boot::BootInfo, image:&elf::Image, id:usize) {
+unsafe fn prepare(info:&boot::BootInfo, program:&[u8], image:&elf::Image, id:usize) {
     let hw=info.platform;
     let pool=info.arena+POOL;
     let base=root(pool,id);
@@ -114,7 +118,7 @@ unsafe fn prepare(info:&boot::BootInfo, image:&elf::Image, id:usize) {
         let dst=base+IMAGE+(s.start-BASE);
         // SAFETY: validated nonoverlapping file slices fit the private 2 MiB
         // area. No user root is active and the initial arena is zeroed.
-        unsafe{ptr::copy_nonoverlapping(PROGRAM.as_ptr().add(s.offset),dst as *mut u8,s.size);
+        unsafe{ptr::copy_nonoverlapping(program.as_ptr().add(s.offset),dst as *mut u8,s.size);
             tables.map_user(mapping(s.start,dst,s.end-s.start,s.write,s.execute),
                             base+IMAGE,base+USER_STACK,false)}
             .unwrap_or_else(|_| fatal("RAR-PANIC:ELF-MAP"));
@@ -133,6 +137,13 @@ unsafe fn prepare(info:&boot::BootInfo, image:&elf::Image, id:usize) {
         let start=pool+SHARED;
         unsafe{tables.map_user(mapping(EXCHANGE,start,EXCHANGE_SIZE,true,false),start,start+EXCHANGE_SIZE,false)}
             .unwrap_or_else(|_|fatal("RAR-PANIC:TRANSFER-MAP"));
+    }
+    #[cfg(rar_compat)]
+    if matches!(id,0|APP_SLOT) {
+        let start=root(pool,APP_SLOT)+SHARED;
+        assert!(SHARED+APP_BYTES<=BUFFER);
+        unsafe{tables.map_user(mapping(APP_EXCHANGE,start,APP_BYTES,true,false),start,start+APP_BYTES,false)}
+            .unwrap_or_else(|_|fatal("RAR-PANIC:APP-MAP"));
     }
     if id==1 {
         let start=pool+BUFFER;
@@ -160,11 +171,12 @@ pub unsafe fn start(info:&boot::BootInfo)->! {
         mem::size_of::<arch::Trap>()!=208 || POOL+STRIDE*TASKS as u64>boot::ARENA_PAGES as u64*PAGE {
         fatal("RAR-PANIC:LAYOUT");
     }
-    let image=elf::parse(PROGRAM,62).unwrap_or_else(|_|fatal("RAR-PANIC:ELF"));
+    let images=shared::Images::parse(PROGRAM,WORKER,62).unwrap_or_else(|_|fatal("RAR-PANIC:ELF"));
     let pool=info.arena+POOL;
     let mut bootstrap=unsafe{Tables::resume(info.arena,info.table_used)};
     for id in 0..TASKS {
-        unsafe{prepare(info,&image,id);}
+        let (program,image)=images.task(id);
+        unsafe{prepare(info,program,image,id);}
         for offset in (IMAGE..USER_STACK+TOP-STACK).step_by(PAGE as usize) {
             unsafe{bootstrap.unmap(root(pool,id)+offset)}
                 .unwrap_or_else(|_|fatal("RAR-PANIC:RETIRE"));
@@ -173,9 +185,14 @@ pub unsafe fn start(info:&boot::BootInfo)->! {
     for offset in (SHARED..BUFFER+2*PAGE+MAIL_BYTES).step_by(PAGE as usize) {
         unsafe{bootstrap.unmap(pool+offset)}.unwrap_or_else(|_|fatal("RAR-PANIC:TRANSFER-RETIRE"));
     }
+    #[cfg(rar_compat)]
+    for offset in (SHARED..SHARED+APP_BYTES).step_by(PAGE as usize){
+        unsafe{bootstrap.unmap(root(pool,APP_SLOT)+offset)}
+            .unwrap_or_else(|_|fatal("RAR-PANIC:APP-RETIRE"));
+    }
     // No bootstrap writable executable aliases remain. Never re-enter it.
     unsafe{
-        ptr::addr_of_mut!(STATE).write(Some(Runtime{pool,cpu:Scheduler::new(),image,io:info.platform}));
+        ptr::addr_of_mut!(STATE).write(Some(Runtime{pool,cpu:Scheduler::new(),images,io:info.platform}));
         arch::install(info.arena);
         out(0x3f6,2); // nIEN, primary data disk only
     }
@@ -205,17 +222,27 @@ pub extern "sysv64" fn trap(frame:*mut arch::Trap,saved:u64)->u64 {
             unsafe {asm!("mov {},cr2",out(reg)address,options(nostack));}
             if id==2 && f.vector==14 && f.error==4 && address==TOP {
                 record("RAR-ISOLATION:STACK-GUARD");
+            } else if cfg!(rar_compat)&&id==APP_SLOT&&f.vector==14&&f.error==4&&address==EXCHANGE{
+                record("RAR-ISOLATION:APP-STORAGE");
             } else {record("RAR-PANIC:APP-FAULT");}
             r.cpu.retire();
         }
         _ => fatal("RAR-PANIC:VECTOR"),
     }
-    if !r.image.executable(f.rip) || !(STACK..=TOP).contains(&f.rsp) ||
+    if !r.images.executable(id,f.rip) || !(STACK..=TOP).contains(&f.rsp) ||
         [f.ds,f.es,f.fs,f.gs].iter().any(|s| !matches!(s,0|0x1b|0x23)) {
         r.cpu.retire();
         reschedule=true;
     }
     f.flags=(f.flags&0xcd5)|0x202;
+    #[cfg(rar_compat)]
+    if matches!(id,0|shared::APP_SLOT)&&!r.cpu.alive(id){
+        // SAFETY: only the two endpoint roots map this fixed RW/NX span.
+        // The retiring endpoint is still current and interrupts are masked.
+        for offset in (0..APP_BYTES).step_by(8){
+            unsafe{((APP_EXCHANGE+offset) as *mut u64).write_volatile(0);}
+        }
+    }
     r.cpu.reconcile(&mut r.io);
     if !reschedule {return saved;}
     let next=loop{

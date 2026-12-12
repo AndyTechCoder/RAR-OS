@@ -29,3 +29,8 @@ pub const MAIL_BYTES:u64=16384;
 pub const PACKET:u64=0x1e00000;
 pub const CLIENT_MAC:[u8;6]=[2,0x52,0x41,0x52,7,1];
 pub const SERVICE_MAC:[u8;6]=[2,0x52,0x41,0x52,7,2];
+
+#[cfg(rar_compat)]
+pub const APP_EXCHANGE:u64=0x1800000;
+#[cfg(rar_compat)]
+pub const APP_BYTES:u64=65536;

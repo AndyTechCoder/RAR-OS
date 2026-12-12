@@ -30,7 +30,7 @@ impl Image {
     pub fn segments(&self) -> &[Segment] { &self.segments[..self.count] }
 
     pub fn executable(&self, pc: u64) -> bool {
-        self.segments().iter().any(|s| s.execute && (s.start..s.end).contains(&pc))
+        self.segments().iter().any(|s| s.execute && pc.checked_sub(s.start).is_some_and(|offset|offset<s.size as u64))
     }
 }
 
@@ -85,7 +85,8 @@ pub fn parse(bytes: &[u8], machine: u16) -> Result<Image, Error> {
         }
         let segment = Segment { offset:file as usize, size:size as usize, start:base, end,
                                 write:flags==6, execute:flags==5 };
-        valid |= segment.execute && (base..base+size).contains(&entry);
+        valid |= segment.execute && entry>=base &&
+            entry.checked_sub(base).and_then(|v|v.checked_add(if machine==183{4}else{1})).is_some_and(|n|n<=size);
         image.segments[image.count] = segment;
         image.count += 1;
     }
@@ -94,9 +95,9 @@ pub fn parse(bytes: &[u8], machine: u16) -> Result<Image, Error> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    fn file() -> Vec<u8> {
+    pub(crate) fn file() -> Vec<u8> {
         let mut b=vec![0;8192];
         b[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
         for (off,value) in [(16,2u16),(18,183),(20,1),(32,64),(52,64),(54,56),(56,1),
@@ -111,6 +112,9 @@ mod tests {
         let mut b=file();
         let image=parse(&b,183).unwrap();
         assert!(image.executable(BASE));
+        assert!(image.executable(BASE+63));
+        assert!(!image.executable(BASE+64));
+        assert!(!image.executable(BASE+PAGE-1));
         assert_eq!(parse(&b,62),Err(Error::Machine));
         b[24]=1;
         assert_eq!(parse(&b,183),Err(Error::Entry));

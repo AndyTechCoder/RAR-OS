@@ -55,3 +55,30 @@ native builds, display, storage and recovery behavior intact. The
 synthetic install path accepts no credential or host pathname. Test
 the independent channels, permission failures, budget exhaustion, fault
 recovery, idle behavior and native-only operation on each board.
+
+## Selected task and memory layout
+
+The branch-only compiler flag rar_compat selects five slots. Four slots
+retain the same native workspace image. Slot 4 loads a separate RAR ELF
+from the pinned builder. Validate each image independently and use the
+chosen image for both copying and trap return. Only a file-backed address
+in that slot's executable segment is a valid saved program counter.
+No user image can supply either path. The native-only build accepts no
+runtime image and has no slot 4. Its allocator and authority remain fixed.
+
+Map exactly 65536 bytes of the proposed exchange at 0x1800000,
+starting at offset 0x640000 in slot 4. It ends before that slot's unused
+sector page. All user mappings are private except the separately approved
+directed regions. Both endpoints see normal read-write, non-executable
+data. No other task can address it. Zero the region before scheduling,
+remove x86 bootstrap aliases and erase both endpoints' shared bytes with
+volatile writes before switching off either retired root. The processor
+is single-core. Interrupts are masked during retirement. The ARM pool
+ends at 0x43800000, below pixels and DMA. The optional x86 arena is
+11264 pages including foundation data.
+
+The optional isolation test intentionally reads the absent native storage
+exchange from slot 4 at the end of a session. Only a user read translation
+fault on that exact address reports the expected isolation event. Other
+faults retain their original error behavior. Require release of mailboxes,
+wiped shared data, a responsive native shell and no repeatable activation.

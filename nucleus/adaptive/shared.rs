@@ -10,7 +10,36 @@ pub mod elf;
 #[path="wire_gate.rs"] pub mod wire_gate;
 use abi::*;
 
-pub const TASKS: usize = 4;
+pub const TASKS: usize = if cfg!(rar_compat) {5} else {4};
+pub const APP_SLOT:usize=4;
+pub fn application_peer(from:usize,to:u64)->bool{
+    cfg!(rar_compat) && matches!((from,to),(0,4)|(4,0))
+}
+
+/// The loader and return gate share one selection. The supervisor sees
+/// only statically linked RAR executables, never an installed application.
+pub struct Images<'a>{
+    bytes:[&'a[u8];TASKS],
+    plans:[elf::Image;TASKS],
+}
+impl<'a> Images<'a>{
+    pub fn parse(workspace:&'a[u8],worker:Option<&'a[u8]>,machine:u16)->Result<Self,elf::Error>{
+        let primary=elf::parse(workspace,machine)?;
+        let mut bytes=[workspace;TASKS];
+        let mut plans=[primary;TASKS];
+        if worker.is_some()!=cfg!(rar_compat){return Err(elf::Error::Unsupported);}
+        if let Some(data)=worker{
+            if data==workspace{return Err(elf::Error::Unsupported);}
+            *plans.get_mut(APP_SLOT).ok_or(elf::Error::Bounds)?=elf::parse(data,machine)?;
+            *bytes.get_mut(APP_SLOT).ok_or(elf::Error::Bounds)?=data;
+        }
+        Ok(Self{bytes,plans})
+    }
+    pub fn task(&self,id:usize)->(&'a[u8],&elf::Image){(self.bytes[id],&self.plans[id])}
+    pub fn executable(&self,id:usize,address:u64)->bool{
+        self.plans.get(id).is_some_and(|image|image.executable(address))
+    }
+}
 pub const STRIDE: u64 = 8 * 1024 * 1024;
 pub const IMAGE: u64 = 0x100000;
 pub const USER_STACK: u64 = 0x300000;
@@ -95,6 +124,7 @@ impl Scheduler {
         self.idle=self.idle.saturating_add(1);
     }
     pub fn running(&self)->bool{self.live!=0}
+    pub fn alive(&self,id:usize)->bool{id<TASKS && self.live&(1<<id)!=0}
     pub fn next(&mut self) -> Option<usize> {
         for _ in 0..TASKS {
             self.current = (self.current + 1) % TASKS;
@@ -122,7 +152,7 @@ impl Scheduler {
             PREEMPTIONS => self.preemptions[from],
             LIVE if from == 0 => u64::from(self.live),
             EXIT => { self.retire(); 0 }
-            SEND | RECV if matches!((from,a), (0,1|3)|(1|3,0)) => {
+            SEND | RECV if matches!((from,a), (0,1|3)|(1|3,0)) || application_peer(from,a) => {
                 let to=a as usize;
                 if self.live & (1<<to) == 0 {return DEAD;}
                 if op == SEND {
@@ -161,6 +191,74 @@ mod tests {
         fn disk(&mut self,_:u64,_:u64)->u64{42}
     }
     #[test]
+    fn program_selection_and_independent_return_gate(){
+        let workspace=elf::tests::file();
+        let mut other=workspace.clone();
+        let start=elf::BASE+2*elf::PAGE;
+        for offset in [24,80]{
+            other[offset..offset+8].copy_from_slice(&start.to_le_bytes());
+        }
+        assert!(Images::parse(&workspace,Some(&workspace),183).is_err());
+        assert!(Images::parse(&workspace,Some(&other[..120]),183).is_err());
+        assert!(Images::parse(&workspace,Some(&other),62).is_err());
+        assert_eq!(Images::parse(&workspace,None,183).is_ok(),!cfg!(rar_compat));
+        assert_eq!(Images::parse(&workspace,Some(&other),183).is_ok(),cfg!(rar_compat));
+        let selected=Images::parse(&workspace,cfg!(rar_compat).then_some(&other[..]),183).unwrap();
+        for id in 0..TASKS{
+            let (source,image)=selected.task(id);
+            assert_eq!(source,if id==APP_SLOT{&other}else{&workspace});
+            assert_eq!(selected.executable(id,elf::BASE),id!=APP_SLOT);
+            assert_eq!(selected.executable(id,start),id==APP_SLOT);
+            assert!(selected.executable(id,image.entry+63));
+            assert!(!selected.executable(id,image.entry+64));
+        }
+        assert!(!selected.executable(TASKS,elf::BASE));
+        assert!(!selected.executable(usize::MAX,start));
+        other[96]=3;
+        assert_eq!(elf::parse(&other,183),Err(elf::Error::Entry));
+    }
+    #[test]
+    fn optional_channel_owner_wakeup_and_purge(){
+        let mut io=Probe(0);
+        for owner in [0,APP_SLOT]{
+            let mut s=Scheduler::new();
+            for id in 0..TASKS{
+                s.current=id;
+                for op in [SEND,RECV]{
+                    if !application_peer(id,4){
+                        assert_eq!(s.call(op,4,0,&mut io),DENIED);
+                    }
+                    if id==APP_SLOT{
+                        for target in [1,2,3,4,5,u64::MAX]{
+                            assert_eq!(s.call(op,target,0,&mut io),DENIED);
+                        }
+                    }
+                }
+            }
+            if !cfg!(rar_compat){continue;}
+            for op in [INPUT,OUTPUT,DISPLAY,MODE,LIVE,IDLE,DISK,LINK,WIRE]{
+                assert_eq!(s.call(op,0,0,&mut io),DENIED);
+            }
+            assert_eq!(s.call(PARK,99,0,&mut io),0);
+            s.current=0;
+            for n in 0..4 { assert_eq!(s.call(SEND,4,n,&mut io),0); }
+            assert_eq!(s.call(SEND,4,4,&mut io),RETRY);
+            assert_eq!(*s.wake.last().unwrap(),0);
+            s.current=APP_SLOT;
+            assert_eq!(s.call(RECV,0,0,&mut io),0);
+            assert_eq!(s.call(SEND,0,5,&mut io),0);
+            s.current=owner;
+            s.retire();
+            assert!(!s.alive(owner));
+            assert!(!s.alive(usize::MAX));
+            s.current=APP_SLOT-owner;
+            assert!(s.alive(s.current));
+            for op in [SEND,RECV]{assert_eq!(s.call(op,owner as u64,0,&mut io),DEAD);}
+            assert!(s.queues.iter().flatten().all(|q|q.count==0&&q.words==[0;4]));
+        }
+        assert_eq!(io.0,0);
+    }
+    #[test]
     fn bounded_channels_revocation_and_preemption() {
         let mut io=Probe(0);
         let mut s=Scheduler::new();
@@ -174,11 +272,11 @@ mod tests {
         for n in 0..3 {assert_eq!(s.call(RECV,0,0,&mut io),n);}
         assert_eq!(s.call(SEND,0,55,&mut io),0);
         s.retire();
-        for n in [2,3,0] {assert_eq!(s.next(),Some(n));}
+        for n in (2..TASKS).chain([0]) {assert_eq!(s.next(),Some(n));}
         assert_eq!(s.call(PREEMPTIONS,0,0,&mut io),1);
         assert_eq!(s.call(SEND,1,0,&mut io),DEAD);
         assert_eq!(s.call(RECV,1,0,&mut io),DEAD);
-        for _ in 0..3 {s.retire(); s.next();}
+        for _ in 1..TASKS {s.retire(); s.next();}
         assert_eq!(s.next(),None);
     }
     #[test]
@@ -186,7 +284,7 @@ mod tests {
         let mut io=Probe(0);
         let mut s=Scheduler::new();
         for delay in [0,251,u64::MAX] {assert_eq!(s.call(PARK,delay,0,&mut io),DENIED);}
-        for i in 0..4 {
+        for i in 0..TASKS as u64 {
             assert_eq!(s.call(PARK,2+i,0,&mut io),0);
             s.next();
         }

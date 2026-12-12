@@ -68,7 +68,8 @@ pub unsafe fn prepare(id:usize, image:&elf::Image, program:&[u8]) {
     let end=ptr::addr_of!(__image_end) as u64;
     assert!(TEXT<text_end && text_end<=ro_end && ro_end<=end && end<=0x40800000);
     let root=base(id);
-    // SAFETY: this board dedicates 32 MiB to four disjoint task arenas.
+    // SAFETY: the fixed task pool ends before display or DMA. No root is active.
+    assert!(POOL+TASKS as u64*STRIDE<=virt::PIXELS);
     unsafe{ptr::write_bytes(root as *mut u8,0,STRIDE as usize);}
     let mut t=Tables{root,next:root+PAGE};
     unsafe{
@@ -102,6 +103,11 @@ pub unsafe fn prepare(id:usize, image:&elf::Image, program:&[u8]) {
         if id==3 { t.add(PACKET,POOL+BUFFER+PAGE,PAGE,NORMAL|EL0|NX); }
         if id<=1 { t.add(EXCHANGE,POOL+SHARED,EXCHANGE_SIZE,NORMAL|EL0|NX); }
         if id==1 { t.add(SECTOR,POOL+BUFFER,PAGE,NORMAL|EL0|NX); }
+        #[cfg(rar_compat)]
+        if matches!(id,0|APP_SLOT){
+            assert!(SHARED+APP_BYTES<=BUFFER);
+            t.add(APP_EXCHANGE,base(APP_SLOT)+SHARED,APP_BYTES,NORMAL|EL0|NX);
+        }
         if id==0 {
             t.add(FRAMEBUFFER,virt::PIXELS,virt::SCREEN_SIZE,NORMAL|EL0|NX);
         }
