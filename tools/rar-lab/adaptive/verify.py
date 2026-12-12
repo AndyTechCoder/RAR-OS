@@ -877,6 +877,83 @@ def removal_proof(run,boot,events,episodes,reference):
         expect("RAR-APP:STORAGE-OK")
     require(next(sequence,None) is None,"extra removal event")
     return dict(stage,artifact_sha256=artifact,documents_sha256=docs,apps_sha256=apps)
+
+
+# Independently pin the entire ordered offline argv. Private Ethernet adds
+# a reviewed five-argument suffix and moves fixed paths into one of two
+# private directories. paired_inventory checks the descriptor and NIC.
+BOARD_ARGV = {
+    "arm64": "8a9b70ee0deaae64b9d5fcf1e2c4cb56a3cefbb3bee1aea986ff151ada3bc72a",
+    "arm64-seat": "0f932d8b8f534934475ffaefd780c8de2782d24615a3910bad1aa2f2fa0366c9",
+    "x86_64": "401ed8142c6a05e485af0f61f260c422fffc817e581c1a0e322c6e57ca7db7df",
+}
+
+
+def board_inventory(arch, args, seat, link=None):
+    require(arch in ("arm64","x86_64") and type(args) is list and 1 <= len(args) <= 64 and
+            all(type(v) is str and len(v)<=256 and v.isascii() for v in args), "board command")
+    if link is not None:
+        require(not seat and link in (0,1), "board profile")
+        prefix = f"/tmp/peer{link}/"
+        original = args[:-5]
+        args = [v.replace(prefix, "/tmp/") for v in original]
+        require([v.replace("/tmp/", prefix) for v in args] == original, "private paths")
+    key = "arm64-seat" if seat and arch=="arm64" else arch
+    require(sha(json.dumps(args, separators=(",",":")).encode()) == BOARD_ARGV[key], "board argv")
+
+
+def seat_reference(run, raw):
+    require(type(raw) is bytes and len(raw)<=2048 and raw.endswith(b"\n"), "seat reference")
+    lines=raw.decode("ascii").split("\n")
+    require(len(lines)==17 and lines[:2]==["SOURCE "+run["source"],"DESKTOP "+run["nonce"]]
+            and lines[15:]==["PAINTED 41",""], "seat source or counts")
+    hashes=[]
+    for i,line in enumerate(lines[2:13]+lines[14:15]):
+        digest=re.fullmatch(f"RASTER {i} "+r"([0-9a-f]{64})",line)
+        require(digest is not None,"seat reference raster")
+        hashes.append(digest[1])
+    tree=re.fullmatch(r"SNAPSHOT ([0-9a-f]{64})",lines[13])
+    require(tree is not None and len(hashes)==12,"seat reference tree")
+    return hashes,tree[1]
+
+
+def seat_evidence(boot, events, episodes, reference):
+    hashes,tree=reference
+    labels=["compact","docked","typed","selected","focus","target","cancelled","saved",
+            "held","resumed","autosave","reopen"]
+    indexes=[11] if episodes else list(range(11))
+    require(len(boot["frames"])==len(indexes),"seat captures")
+    for i,frame in zip(indexes,boot["frames"],strict=True):
+        ppm=base64.b64decode(frame,validate=True)
+        raster(ppm,640 if 1<=i<=8 else 320)
+        require(sha(ppm)==hashes[i],"seat screen mismatch")
+    evidence=dict(compared=True,tree_sha256=tree,captures=[labels[i] for i in indexes])
+    trace=events[events.index("RAR-APP:IPC-OK")+1:-1]
+    expected=[f"RAR-LAB:VOLUME-{i}" for i in range(4)]
+    proof="RAR-WORK:SNAPSHOT="+tree
+    times=boot["elapsed_ms"]
+    if episodes:
+        require(boot["disk"]==episodes[0]["disk"] and len(times)==7,"seat reader")
+        require(trace==expected+[proof,"RAR-LAB:REOPEN"],"seat readback")
+        return dict(evidence,read_only=True)
+    require(boot["disk"]!=sha(bytes(8388608)) and len(times)==84,"seat storage")
+    expected+=["RAR-LAB:TOUCH","RAR-LAB:COMPOSE","RAR-LAB:COMPACT"]+["RAR-LAB:INPUT"]*72
+    require(trace[:len(expected)]==expected and len(trace)==len(expected)+6,
+            "seat observations")
+    end=trace[len(expected):]
+    require(end[1:]==["RAR-LAB:UNDOCK","RAR-SEAT:RETIRED","RAR-LAB:RESUME",proof,"RAR-LAB:STORED"],
+            "seat transitions")
+    row=re.fullmatch(r"RAR-SEAT:TIMES=72,41,1,"+r"([0-9]{1,4}),"*6+r"([0-9]{1,4})",end[0])
+    require(row is not None,"seat counters")
+    peak,empty,idle,span,lower,p95,maximum=map(int,row.groups())
+    require(1<=peak<=32 and empty+12+72+1<=8192 and 0<idle<=span<3600 and span>=12 and
+            0<=lower<=p95<=maximum<3600 and 650<=times[-2]-times[-3]<=10000,
+            "seat timing or resource bounds")
+    return dict(evidence, reports=72, redraws=41, desktop_saves=1, peak_reports=peak,
+                empty_polls=empty, idle_ticks=idle, observed_ticks=span, lower_median_ticks=lower,
+                p95_ticks=p95, maximum_ticks=maximum)
+
+
 def verify(directory, app_fixture=None, native_reference=None):
     run = json.loads((directory / "run.json").read_bytes())
     require(run["passed"] is True, "failed run")
@@ -892,9 +969,10 @@ def verify(directory, app_fixture=None, native_reference=None):
     cards = run["scenario"] in ("cards_arm64","cards_x64")
     sends = run["scenario"] in ("send_arm64","send_x64")
     applications = routes or cards or sends or run["scenario"] in ("apps_arm64","apps_x64")
+    seat = run["scenario"]=="seat"
     clients = run["scenario"]=="clients"
     removal = clients or run["scenario"]=="removal"
-    require(pair or applications or removal or run["scenario"] in ("session","boot","workspace","persistence","recovery"),
+    require(pair or applications or removal or seat or run["scenario"] in ("session","boot","workspace","persistence","recovery"),
             "unknown scenario")
     require(run["arch"] in ("arm64","x86_64") and
             all(re.fullmatch("[0-9a-f]{40}",run[k]) for k in ("source","controller")),"profile")
@@ -977,7 +1055,13 @@ def verify(directory, app_fixture=None, native_reference=None):
         require(a["output"] == launch["input"], "launch input")
     boots = json.loads(out)
     tokens = [run["nonce"]]
-    if applications or pair or removal or run["scenario"] in ("persistence","session","recovery"):
+    if seat:
+        if native_reference is None:
+            with (directory/"reference.txt").open("rb") as src:
+                native_reference=src.read(2049)
+        reference=seat_reference(run,native_reference)
+        require(run["nonce"]!=run["second"],"seat nonce reuse")
+    if applications or pair or removal or seat or run["scenario"] in ("persistence","session","recovery"):
         tokens.append(run["second"])
     if pair or removal:
         tokens.append(run["third"])
@@ -987,7 +1071,11 @@ def verify(directory, app_fixture=None, native_reference=None):
         boot_identity(boot, len(episodes)+1)
         serial = base64.b64decode(boot["serial"], validate=True)
         events = transcript(serial, run["peer"] if pair and episodes else run["arch"], token)
+        board_inventory(run["peer"] if pair and episodes else run["arch"],boot["argv"],seat,
+                        len(episodes) if pair and len(episodes)<2 else None)
         extra = {}
+        if seat:
+            extra["devices"]=seat_evidence(boot,events,episodes,reference)
         if applications:
             extra["applications"]=optional(run,boot,events,episodes,
                                            reference[len(episodes)+1],scope["send_frames" if sends else "postcard_frames" if cards else "route_frames" if routes else "app_frames"])

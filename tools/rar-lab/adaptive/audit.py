@@ -121,7 +121,7 @@ def profile(r, pin, rev):
           "run pin or status")
     arch, scenario = r["arch"], r["scenario"]
     check(arch in ("arm64", "x86_64") and
-          scenario in ("boot", "workspace", "session", "persistence", "recovery", "removal", "clients", *APPS, *PAIRS), "scenario")
+          scenario in ("boot", "workspace", "session", "persistence", "recovery", "removal", "clients", "seat", *APPS, *PAIRS), "scenario")
     pair = scenario in PAIRS
     challenges = [r["nonce"], r["second"]]
     volumes = [r["volume"]]
@@ -160,6 +160,8 @@ def program(r, scripts, record, primary_length):
                 args.append(True)
             if mode == "clients":
                 args.extend([False,True])
+            if mode == "seat":
+                args.extend([False,False,True])
         return header + "build(" + ",".join(map(repr, args)) + ")"
     if mode in ("removal","clients"):
         hashes = tuple(r["records"][n]["output"] for n in (0, 2))
@@ -174,6 +176,8 @@ def program(r, scripts, record, primary_length):
         if r.get("paired_review") == 1:
             args.append(mode)
         return header + scripts["pair.py"] + "\npair(" + ", ".join(map(repr, args)) + ")"
+    if mode == "seat":
+        header += scripts["seat.py"] + "\n"
     if mode in APPS:
         header += scripts["sends.py" if mode in SENDS else "postcards.py" if mode in CARDS else "routes.py" if mode in ROUTES else "app_frames.py"] + "\n"
     return header + "launch(" + ",".join(map(repr, args)) + ")"
@@ -204,6 +208,10 @@ class Audit:
         check(r["images"] == self.images and r["runner"]["system"] == "Linux", "lab identity")
         audit = {"controller_sha256": self.controller, "input_tar_sha256": self.source_hash,
                  "journal_sha256": digest(journal), "phases": {}}
+        if scenario == "seat":
+            script = git("cat-file","blob",self.pin+":"+LAB+"seat.py")
+            self.scripts["seat.py"] = script.decode()
+            audit["gestures_sha256"] = digest(script)
         if scenario in SENDS:
             self.scripts["sends.py"] = git("cat-file","blob",self.pin+":"+LAB+"sends.py").decode()
         if scenario in CARDS:
@@ -259,7 +267,7 @@ class Audit:
             audit["readback_renderer_sha256"] = digest(git("cat-file","blob",renderer+":"+LAB+"nearby.rs"))
             if self.pin==FIRST_REVIEW:
                 check(audit["readback_renderer_sha256"]==FIRST_RENDERER,"initial renderer drift")
-        if reviewed_pair or scenario in (*APPS, "removal", "clients", "session"):
+        if reviewed_pair or scenario in (*APPS, "removal", "clients", "session", "seat"):
             native_reference = read(path/"reference.txt", 1024 if scenario == "session" else 4096)
         elif scenario in ("workspace","recovery"):
             native_reference = read(path/"reference.ppm", 2*MIB)

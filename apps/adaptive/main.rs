@@ -62,6 +62,8 @@ fn panic(_: &core::panic::PanicInfo)->! {
 
 fn worker(id:u64)->! {
     // All workers must be unable to name the display or consume shell input.
+    #[cfg(rar_seat)]
+    for op in 0..=3{assert_eq!(call(SEAT,op,0),DENIED);}
     assert_eq!(call(DISPLAY,0,0),DENIED);
     assert_eq!(call(MODE,320,0),DENIED);
     assert_eq!(call(IDLE,0,0),DENIED);
@@ -136,7 +138,13 @@ pub extern "C" fn _start(id:u64)->! {
     line(b"RAR-APP:IPC-OK");
     #[cfg(rar_pad)]
     assert!(if cfg!(rar_compat){matches!(mode,b'E'|b'e')}else{mode==b'N'});
+    #[cfg(rar_seat)]
+    assert!(matches!(mode,b'M'|b'm'));
     match mode {
+        #[cfg(rar_seat)]
+        b'M'=>video::seat::run(value),
+        #[cfg(rar_seat)]
+        b'm'=>video::seat::reader(),
         #[cfg(rar_compat)]
         b'G'|b'X'|b'g'|b'x'|b'E'|b'e'|b'I'|b'i'|b'K'|b'k'|b'F'|b'f'|b'O'|b'o'|b'Q'|b'q'|b'Z'|b'z'=>optional::session(mode,value),
         #[cfg(not(rar_compat))]

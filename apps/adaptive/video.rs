@@ -6,6 +6,7 @@ use crate::{native::{abi::*,call,line,read,ticks}, services::{
 }};
 use core::fmt::Write;
 
+#[cfg(rar_seat)] #[path="seat.rs"] pub mod seat;
 pub const MAX_PIXELS:usize=640*480;
 pub fn mode(width:u16){
     let packed=u64::from(width)|(1u64<<32);
@@ -14,7 +15,7 @@ pub fn mode(width:u16){
     assert_eq!(call(DISPLAY,0,0),packed);
 }
 
-#[cfg(rar_compat)]
+#[cfg(any(rar_compat,rar_seat))]
 pub fn switch(blank:&[u32],width:u16){
     // Both modes use the same fixed mapping. Overwrite the full span
     // before a new stride could expose an earlier user's pixels.

@@ -5,7 +5,7 @@ import unittest
 
 HERE = Path(__file__).parent
 scope = {"__name__": "data_only"}
-for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "sends", "pair", "removal", "controller", "verify"):
+for name in ("guard", "build", "launch", "app_frames", "routes", "postcards", "sends", "seat", "pair", "removal", "controller", "verify"):
     path = HERE / (name + ".py")
     exec(compile(path.read_text(), str(path), "exec"), scope)
 
@@ -60,7 +60,7 @@ class Lab(unittest.TestCase):
 
     def test_reviewed_capture_limits_match_the_input_fixtures(self):
         limits=scope["CAPTURES"]
-        self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair",
+        self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair","seat",
                                       "recovery","apps_arm64","apps_x64","removal","clients",
                                       "routes_arm64","routes_x64","cards_arm64","cards_x64","send_arm64","send_x64",
                                       "offline","decline",
@@ -340,6 +340,114 @@ class Lab(unittest.TestCase):
         self.assertEqual(sorted(capture),[3,5,14,35,36,38])
         payloads = (HERE.parents[2] / "tests/adaptive/session.hex").read_text().splitlines()
         self.assertEqual([frame.hex() for frame in frames], payloads)
+
+    def test_disposable_device_inventory_excludes_extra_arguments(self):
+        validate=scope["board_inventory"]
+        for arch in ("arm64","x86_64"):
+            args=scope["profile"](arch)
+            validate(arch,args,False)
+            if arch=="arm64":
+                with self.assertRaises(ValueError):
+                    validate(arch,args,True)
+                args=args+["-device","virtio-keyboard-device","-device","virtio-mouse-device"]
+                with self.assertRaises(ValueError):
+                    validate(arch,args,False)
+            validate(arch,args,True)
+            for changed in (args[:-1],args+["extra"],args+[None],args[::-1]):
+                with self.assertRaises(ValueError):
+                    validate(arch,changed,True)
+            for i in (0,1):
+                peer=scope["pair_args"](arch,i,13)
+                validate(arch,peer,False,i)
+                with self.assertRaises(ValueError):
+                    validate(arch,peer,False,1-i)
+                with self.assertRaises(ValueError):
+                    validate(arch,peer,True,i)
+                with self.assertRaises(ValueError):
+                    validate(arch,scope["profile"](arch)+peer[-5:],False,i)
+
+    def test_keyboard_actions_are_closed_and_match_the_physical_replay(self):
+        frames=scope["seat_frames"]
+        commands,names,fixture=frames(b"feedc0de")
+        self.assertEqual(fixture,(HERE.parents[2]/"tests/adaptive/seat.txt").read_text())
+        self.assertEqual(scope["CAPTURES"]["seat"],(11,1))
+        self.assertEqual(list(names),[0,34,38,42,59,63,67,72])
+        self.assertEqual(len(commands),72)
+        self.assertEqual([len(seq) for seq in commands[4:10]],[6,0,0,0,0,0])
+        self.assertEqual(max(len(seq) for seq in commands),6)
+        self.assertEqual(len([seq for seq in commands if seq]),67)
+        self.assertEqual(sum(map(len,commands)),72)
+        self.assertEqual(commands[-1],[{"type":"btn","data":{"button":"left","down":True}}])
+        pos={"x":320,"y":240}
+        body=[]
+        for seq in commands:
+            for event in seq:
+                kind,data=event["type"],event["data"]
+                self.assertIn(kind,("key","rel","btn"))
+                if kind=="rel":
+                    self.assertIn(data["axis"],pos)
+                    self.assertTrue(1<=abs(data["value"])<=32)
+                    pos[data["axis"]]+=data["value"]
+                if kind=="key":
+                    self.assertEqual(data["key"]["type"],"qcode")
+                    if data["down"]:
+                        body.append(data["key"]["data"])
+                if kind=="btn":
+                    self.assertEqual(data["button"],"left")
+        self.assertEqual(pos,{"x":584,"y":64})
+        self.assertEqual(body[9:17],list("b9840b9e"))
+        for value in (b"00000000",b"ffffffff",b"92aa6400"):
+            changed,snapshots,_=frames(value)
+            self.assertEqual(names,snapshots)
+            self.assertEqual(changed[:18]+changed[34:],commands[:18]+commands[34:])
+            self.assertNotEqual(changed[18:34],commands[18:34])
+        for value in (b"",0,[],b"feedc0de\n",b"FEEDC0DE","feedc0de",b"1234567.",b"123456789"):
+            with self.assertRaises(ValueError):
+                frames(value)
+
+    def test_seat_requires_every_observation_and_exact_fresh_disk(self):
+        import base64
+        run=dict(source="1"*40,nonce="abcde123")
+        tree="f"*64
+        def ppm(w):
+            return f"P6\n{w} 480\n255\n".encode()+bytes(range(256))*(w*480*3//256)
+        a,b=ppm(320),ppm(640)
+        images=[a]+[b]*8+[a,a,a]
+        hashes=[scope["sha"](v) for v in images]
+        rows=[f"RASTER {i} {h}" for i,h in enumerate(hashes)]
+        rows.insert(11,"SNAPSHOT "+tree)
+        raw=("\n".join(["SOURCE "+run["source"],"DESKTOP "+run["nonce"],*rows,"PAINTED 41"])+"\n").encode()
+        read=scope["seat_reference"]
+        self.assertEqual(read(run,raw),(hashes,tree))
+        for bad in (raw[:-1],raw+b"x",raw.replace(b"41\n",b"40\n"),
+                    raw.replace(b"RASTER 4 ",b"RASTER 5 "),raw.replace(b"abcde123",b"12345678")):
+            with self.assertRaises(ValueError):
+                read(run,bad)
+        frames=[base64.b64encode(i).decode() for i in images]
+        boot=dict(frames=frames[:-1],disk="9"*64,elapsed_ms=[0]*82+[750,760])
+        metrics="RAR-SEAT:TIMES=72,41,1,6,68,12,12,0,1,4"
+        proof="RAR-WORK:SNAPSHOT="+tree
+        start=["RAR-APP:IPC-OK"]+[f"RAR-LAB:VOLUME-{i}" for i in range(4)]
+        trace=(start+["RAR-LAB:TOUCH","RAR-LAB:COMPOSE","RAR-LAB:COMPACT"]+
+               ["RAR-LAB:INPUT"]*72+[metrics,"RAR-LAB:UNDOCK","RAR-SEAT:RETIRED",
+                    "RAR-LAB:RESUME",proof,"RAR-LAB:STORED","RAR-LAB:COMPLETE"])
+        check=scope["seat_evidence"]
+        summary=check(boot,trace,[],(hashes,tree))
+        self.assertEqual(summary["maximum_ticks"],4)
+        for wrong in (trace[:-1],trace[:9]+trace[10:],trace[:-5]+trace[-4:],
+                      [s.replace("41,1,6","41,1,33") for s in trace],
+                      [s.replace("0,1,4","0,5,4") for s in trace]):
+            with self.assertRaises(ValueError):
+                check(boot,wrong,[],(hashes,tree))
+        with self.assertRaises(ValueError):
+            check(dict(boot,frames=frames[1:]),trace,[],(hashes,tree))
+        second=dict(boot,frames=frames[-1:],elapsed_ms=[0]*7)
+        end=start+[proof,"RAR-LAB:REOPEN","RAR-LAB:COMPLETE"]
+        self.assertTrue(check(second,end,[boot],(hashes,tree))["read_only"])
+        with self.assertRaises(ValueError):
+            check(dict(second,disk="0"*64),end,[boot],(hashes,tree))
+        with self.assertRaises(ValueError):
+            check(second,end,[boot],(hashes,"b"*64))
 
     def test_profiles(self):
         for arch in ("arm64", "x86_64"):

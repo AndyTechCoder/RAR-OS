@@ -1,14 +1,14 @@
 //! Byte-level replay of the synthetic connector fixture. The test only
 //! uses public actions. Reopen from newly parsed document bytes.
 use super::{connector, input::{self,Dispatch},tree::Tree,ui::{App,Theme}, workspace::Workspace};
-fn hex(data:&[u8])->String{
+pub(super) fn hex(data:&[u8])->String{
     super::sha256::sha256(data).unwrap().iter().map(|b|format!("{b:02x}")).collect()
 }
 
 // Compose a clean display from state. Produce physical pixels via
 // the same display contract, without retaining an earlier frame or using
 // the guest painter, its damage decision, video adapter or block backend.
-fn capture(w:&Workspace<'_>,step:usize){
+pub(super) fn capture(w:&Workspace<'_>,step:usize){
     let global=super::layout::Scene::new(w).g.screen;
     let display=w.seat.active();
     let mut pixels=vec![u32::MAX;usize::from(display.width)*usize::from(display.height)];

@@ -125,6 +125,10 @@ def boot(arch, scenario, nonce, episode, volume):
         shutil.copyfile("/tmp/input.bin", "/tmp/boot.bin")
         shutil.copyfile("/usr/share/OVMF/OVMF_VARS.fd", "/tmp/vars.fd")
     args = profile(arch)
+    if scenario == "seat" and arch == "arm64":
+        # q35 already has its own emulated i8042. The other board uses
+        # exactly two modern MMIO devices. Never open a host input backend.
+        args += ["-device", "virtio-keyboard-device", "-device", "virtio-mouse-device"]
     # A guest can only solicit the next fixed lab event, once and in order.
     # No host paths, filenames, guest commands or shell are accepted.
     routes = scenario in ("routes_arm64","routes_x64")
@@ -135,6 +139,7 @@ def boot(arch, scenario, nonce, episode, volume):
     detach = clients or scenario == "removal"
     mode = {"removal": {1:b"E",2:b"N",3:b"e"}.get(episode),
             "clients": {1:b"E",2:b"N",3:b"e"}.get(episode),
+            "seat": b"M" if episode == 1 else b"m",
             "send_arm64": b"Q" if episode == 1 else b"q",
             "send_x64": b"Z" if episode == 1 else b"z",
             "cards_arm64": b"F" if episode == 1 else b"f",
@@ -146,7 +151,7 @@ def boot(arch, scenario, nonce, episode, volume):
             "recovery": b"D" if episode == 1 else b"V",
             "session": b"J" if episode == 1 else b"A", "paired_read": b"T", "empty_read": b"t"}[scenario]
     exchanges = [(b"RAR-LAB:READY", nonce + b"\n" + mode)]
-    if optional or detach or scenario in ("persistence", "workspace", "session", "paired_read", "empty_read", "recovery"):
+    if optional or detach or scenario in ("persistence", "workspace", "session", "paired_read", "empty_read", "recovery", "seat"):
         for i in range(4):
             exchanges.append((f"RAR-LAB:VOLUME-{i}".encode(), volume[i*8:i*8+8] + b"\n"))
     if scenario == "recovery":
@@ -164,6 +169,22 @@ def boot(arch, scenario, nonce, episode, volume):
             (b"RAR-LAB:RESUME", b"S\x03"),
         ])
     step = 0
+    if mode == b"M":
+        commands, snapshots, _ = seat_frames(nonce)
+        check(len(commands) == 72 and len(snapshots) == 8, "seat actions")
+        exchanges.extend([
+            (b"RAR-LAB:TOUCH", b"T\x01\x15\x01\xd0\x00"),
+            (b"RAR-LAB:COMPOSE", b"I\x01\x05Desk "),
+            (b"RAR-LAB:COMPACT", bytes([ord("D"),1,2,128,2,224,1,6])),
+        ])
+        exchanges.extend((b"RAR-LAB:INPUT", events) for events in commands)
+        exchanges.extend([
+            (b"RAR-LAB:UNDOCK", b"U\x02\x02\x01"),
+            (b"RAR-LAB:RESUME", b"I\x03\x03 \xc2\xb7"),
+            (b"RAR-LAB:STORED", b"Y"),
+        ])
+    if mode == b"m":
+        exchanges.append((b"RAR-LAB:REOPEN", b"Y"))
     if mode == b"J":
         frames, snapshots = session_frames(nonce)
         exchanges.extend((b"RAR-LAB:NEXT", payload) for payload in frames)
@@ -219,6 +240,19 @@ def boot(arch, scenario, nonce, episode, volume):
                         result["frames"].append(capture(len(result["frames"])))
                     if scenario == "recovery" and trigger == b"RAR-LAB:RECOVERY-VIEW":
                         result["frames"].append(capture(episode))
+                    if mode == b"M" and trigger == b"RAR-LAB:INPUT":
+                        if step in snapshots:
+                            result["frames"].append(capture(len(result["frames"])))
+                        if reply:
+                            seat_submit(reply)
+                        # Later reports in a burst have already been sent.
+                        # No report contents or indices travel over UART.
+                        step += 1
+                        continue
+                    if mode in (b"M", b"m") and trigger in (
+                            b"RAR-LAB:COMPACT", b"RAR-LAB:UNDOCK", b"RAR-LAB:RESUME",
+                            b"RAR-LAB:STORED", b"RAR-LAB:REOPEN"):
+                        result["frames"].append(capture((episode-1)*20+len(result["frames"])))
                     if mode == b"J" and trigger == b"RAR-LAB:NEXT":
                         if step == 2:
                             # Let the automatic save run without sending another key.
@@ -263,7 +297,7 @@ def launch(arch, scenario, expected, nonce, second, volume):
     check(re.fullmatch("[0-9a-f]{32}", volume), "volume fixture")
     resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024**2,) * 2)
     check(re.fullmatch("[0-9a-f]{8}", second) and second != nonce, "second challenge")
-    check(scenario in ("boot", "workspace", "persistence", "session", "recovery", "apps_arm64", "apps_x64",
+    check(scenario in ("boot", "workspace", "persistence", "session", "recovery", "seat", "apps_arm64", "apps_x64",
                        "routes_arm64", "routes_x64", "cards_arm64", "cards_x64",
                        "send_arm64", "send_x64"), "fixed scenario")
     check(re.fullmatch("[0-9a-f]{8}", nonce), "nonce")
@@ -274,7 +308,7 @@ def launch(arch, scenario, expected, nonce, second, volume):
     with open("/tmp/data.bin", "xb") as f:
         f.truncate(8388608)
     results = [boot(arch, scenario, nonce.encode(), 1, volume.encode())]
-    if scenario in ("persistence","session","recovery","apps_arm64","apps_x64",
+    if scenario in ("persistence","session","recovery","seat","apps_arm64","apps_x64",
                     "routes_arm64","routes_x64","cards_arm64","cards_x64",
                     "send_arm64","send_x64") and results[0]["complete"]:
         results.append(boot(arch, scenario, second.encode(), 2, volume.encode()))

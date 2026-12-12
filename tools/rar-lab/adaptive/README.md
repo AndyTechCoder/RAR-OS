@@ -423,3 +423,37 @@ compare the actual screen bytes and model and area summaries each time.
 Starting with the reviewed 70e5c20 launcher the shell uses size
 optimization for every compatibility profile. The optional executable
 continues to use optimization level 2.
+
+### Docked keyboard and mouse
+
+Use the separately reviewed seat profile from one matching launcher
+revision. It enables rar_seat only. ARM64 adds one virtio-keyboard-device
+and one virtio-mouse-device after the existing block device. q35 uses
+the built-in i8042. Do not attach host devices or change the display
+backend. Both images boot offline twice on one disposable data disk.
+
+Mode M starts in Notes and uses touch to place the caret and type Desk
+and a space. On dock, poll the devices at 100 Hz during twelve idle
+intervals. Use only the controller's fixed QMP events for desktop input.
+The 72 report observations cover both Shift keys, Backspace, arrows,
+selection, Tab, Escape, a six-key-event burst and a text challenge
+derived separately from the startup nonce. The pointer moves 264 pixels
+right and 176 up to Save. Cancel by moving away, return, click once, type
+an exclamation mark and undock with a press still held. Confirm the gate
+has retired. Resume touch input, wait for the automatic save and verify
+the third committed generation. Mode m starts a new read-only reader.
+No desktop inputs or first-boot challenge travel to that guest.
+
+The reviewed seat.py generates the physical action list independently
+of the guest. Test its feedc0de rendering against tests/adaptive/seat.txt.
+Compile services/adaptive/lib.rs in the host test container with
+--cfg rar_seat and the session replay test settings. Run just
+seat::keyboard_and_mouse_replay with uncaptured output, setting
+RAR_SEAT_REPLAY to one through eight comma-separated first nonces.
+For each reference.txt keep SOURCE and the full revision followed by
+DESKTOP and the nonce, RASTER 0 through 10, SNAPSHOT, RASTER 11 and
+PAINTED 41. Use single spaces and LF. Capture hashes use complete P6
+bytes, including the header. Require all twelve views, the two snapshot
+hashes, unchanged reader disk, event counts and timing bounds in the
+offline audit. Time from the successful input poll through presentation
+is distinct from wall time and time waiting for device reports.

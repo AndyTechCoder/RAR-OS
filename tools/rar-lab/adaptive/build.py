@@ -80,7 +80,7 @@ def image_usage(data, arch):
     return dict(file=len(data), mapped=end-entry, sha256=digest(data), **allocated)
 
 
-def build(arch, packer, optional=False, interrupted=False, clients=False):
+def build(arch, packer, optional=False, interrupted=False, clients=False, seat=False):
     resource.setrlimit(resource.RLIMIT_AS, (256 * 1024**2, 2147483648))
     src = sys.stdin.buffer.read(16777217)
     check(0 < len(src) <= 16777216, "source cap")
@@ -101,7 +101,10 @@ def build(arch, packer, optional=False, interrupted=False, clients=False):
               "-Clinker=/usr/local/rustup/toolchains/1.95.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld", "-Cdebuginfo=0", "-Cstrip=symbols", "-Cno-redzone=yes",
               "-Coverflow-checks=yes", "--remap-path-prefix=/tmp=rar"]
     check(type(optional) is bool and type(interrupted) is bool and type(clients) is bool
+          and type(seat) is bool and not (seat and (optional or clients or interrupted))
           and not ((optional or clients) and interrupted), "profile")
+    if seat:
+        common += ["--cfg", "rar_seat"]
     if interrupted:
         common += ["--cfg", "rar_interrupted"]
     if clients:

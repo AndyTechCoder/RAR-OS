@@ -1,0 +1,73 @@
+docked make shift
+- make r
+- break r
+- break shift
+- make a
+- break a
+- make r
+- break r
+- make x
+- break x
+- make backspace
+- break backspace
+- make spc
+- break spc
+- make 7
+- break 7
+- make spc
+- break spc
+- make b
+- break b
+- make 9
+- break 9
+- make 8
+- break 8
+- make 4
+- break 4
+- make 0
+- break 0
+- make b
+- break b
+- make 9
+- break 9
+- make e
+- break e
+typed make shift_r
+- make left
+- break left
+- break shift_r
+selected make right
+- break right
+- make tab
+- break tab
+focus make esc
+- break esc
+- move x 32
+- move x 32
+- move x 32
+- move x 32
+- move x 32
+- move x 32
+- move x 32
+- move x 32
+- move x 8
+- move y -32
+- move y -32
+- move y -32
+- move y -32
+- move y -32
+- move y -16
+target press
+- move x -32
+- move y 16
+- release
+cancelled move x 32
+- move y -16
+- press
+- release
+saved make shift
+- make 1
+- break 1
+- break shift
+- press
+held stop

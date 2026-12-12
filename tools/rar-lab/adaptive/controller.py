@@ -24,6 +24,7 @@ MIB = 1024 * 1024
 # cannot add an extra capture or choose an alternative input script.
 CAPTURES = {
     "clients": (8, 11, 5),
+    "seat": (11, 1),
     "boot": (0,), "workspace": (3,), "persistence": (0, 0),
     "session": (6, 0), "recovery": (1, 1),
     "localtimeout": (2, 2, 0), "offertimeout": (2, 5, 0),
@@ -220,13 +221,14 @@ def main(controller, source, arch, scenario):
         sends = scenario in ("send_arm64","send_x64")
         clients = scenario == "clients"
         optional = routes or cards or sends or clients or scenario in ("apps_arm64", "apps_x64", "removal")
-        extra = ",False,True" if clients else ",True" if scenario == "recovery" else ""
+        extra = (",False,False,True" if scenario == "seat" else
+                 ",False,True" if clients else ",True" if scenario == "recovery" else "")
         images_out = [execute(pin, images, "build", f"build({arch!r},{packer!r},{optional!r}{extra})", src, directory,
                               "build-" + suffix, records) for suffix in ("a", "b")]
         blob = images_out[0]
         require(blob == images_out[1] and 1024 <= len(blob) <= 16 * MIB, "reproducibility")
         call = f"launch({arch!r},{scenario!r},{sha(blob)!r},{nonce!r},{second!r},{volume!r})"
-        tokens = [nonce, second] if scenario in ("persistence", "session", "recovery") or optional else [nonce]
+        tokens = [nonce, second] if scenario in ("persistence", "session", "recovery", "seat") or optional else [nonce]
         if clients or scenario == "removal":
             third = secrets.token_hex(4)
             tokens = [nonce, second, third]
@@ -241,6 +243,8 @@ def main(controller, source, arch, scenario):
             call = trusted(pin, "removal.py") + "\n" + (
                 f"removal({arch!r}, {len(blob)}, {(sha(blob),sha(other))!r}, {tokens!r}, {volume!r}{profile})")
             blob += other
+        elif scenario == "seat":
+            call = trusted(pin, "seat.py") + "\n" + call
         elif optional:
             name = "sends.py" if sends else "postcards.py" if cards else "routes.py" if routes else "app_frames.py"
             call = trusted(pin, name) + "\n" + call
