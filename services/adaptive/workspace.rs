@@ -84,7 +84,7 @@ impl<'a> Workspace<'a>{
         let id=t.create(folder,"Coast path",
             b"Saturday morning\nRoute  \nMeet by the jetty at nine.\nBring a flask and the red map.\n\nWalk north along the cliffs.\nTake the lower trail home.")?;
         t.create(folder,"Packing list",b"Windbreaker\nSketchbook\nWater bottle\nBinoculars")?;
-        t.create(folder,"Reading table",b"The sea in winter\nCollected essays")?;
+        t.create(folder,"Books",b"The sea in winter\nCollected essays")?;
         t.create(folder,"Garden",b"Move the herbs to the sunny window.")?;
         let mut w=Self::new(session,t,scratch,id,false)?;
         w.gallery=id;
@@ -132,7 +132,7 @@ impl<'a> Workspace<'a>{
         Ok(true)
     }
     fn normal_focus(&self)->Focus {
-        match self.app{App::Notes=>Focus::Editor,App::Terminal=>Focus::Command,_=>Focus::Control(0)}
+        match self.app{App::Notes=>Focus::Editor,App::Terminal=>Focus::Command,_=>Focus::Control(self.app.index())}
     }
     pub fn switch(&mut self,target:App)->Result<(),Failure>{
         if self.dialog.is_some(){return Err(Failure::Busy);}

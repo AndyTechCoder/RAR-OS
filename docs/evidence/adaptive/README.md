@@ -53,3 +53,13 @@ matched the first challenge and checked the whole-disk digest stayed the
 same on reopen. The medium and key are disposable lab data. These timings
 include firmware and the exchange with the controller and cannot be used
 to estimate physical media latency. Fault cut tests remain host tests.
+
+[Notes autosave transcripts](autosave.json) at 0d30c16cd9784eab023154ed2d1a4276b35bd4dc
+with independently reviewed controller fb530373f0c725b5ae777c852cb6588a4a18ef56
+and the same bootstrap digest. The new storage gates enforce the full ATA
+command sequence and recheck virtio configuration on completion. The native
+editor refused an early save and later committed a changed draft on the
+hardware tick. The new process checked the exact name, bytes and revision 3.
+Elapsed from last seed request to completion was 797 ms on ARM and 776 ms
+on x86, including two commits and the 75 tick debounce. These are individual
+emulator observations, not latency distributions.

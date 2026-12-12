@@ -15,6 +15,7 @@
 #[cfg(target_arch="x86_64")]
 pub use services::{sha256,aead as chacha20poly1305};
 mod storage;
+mod video;
 use native::{abi::*,call,exit,line,read,ticks,yield_now};
 
 #[panic_handler]
@@ -26,6 +27,7 @@ fn panic(_: &core::panic::PanicInfo)->! {
 fn worker(id:u64)->! {
     // All workers must be unable to name the display or consume shell input.
     assert_eq!(call(DISPLAY,0,0),DENIED);
+    assert_eq!(call(MODE,320,0),DENIED);
     assert_eq!(call(INPUT,0,0),DENIED);
     assert_eq!(call(SEND,2,0),DENIED);
     if id==2 {
@@ -90,6 +92,7 @@ pub extern "C" fn _start(id:u64)->! {
     line(b"RAR-APP:IPC-OK");
     match mode {
         b'B'=>(),
+        b'W'=>video::journey(value),
         b'P'|b'R'=>storage::journey(mode,&text[14..]),
         _=>panic!(),
     }

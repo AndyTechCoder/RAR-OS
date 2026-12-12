@@ -243,3 +243,15 @@ pub fn journey(mode:u8,challenge:&[u8]) {
     send(1,STOP);
 }
 use crate::services::{display::TOUCH, workspace::Workspace,tree::{ROOT,Error as FileError}};
+
+/// Only this blank, disposable lab medium uses the session reference as
+/// part of a public seed. A real mount must use the identity/key service.
+pub fn start_session(reference:u32){
+    let mut fixture=[0;32];
+    fixture[..4].copy_from_slice(&reference.to_le_bytes());
+    fixture[4..14].copy_from_slice(b"workspace0");
+    outbox(&fixture);
+    send(1,CREATE);
+    assert_eq!(receive(1),1);
+}
+pub fn finish_session(){send(1,STOP);}

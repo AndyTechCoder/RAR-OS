@@ -1,0 +1,179 @@
+//! Small ordered software compositor. All drawing is clipped to the logical
+//! damage region. Only the board-specific presenter addresses a framebuffer.
+#![forbid(unsafe_code)]
+use super::{editor::{cluster_len,extending}, font::{Cache,Face,EDGE},ui::{Ink,Rect}};
+
+#[inline]
+pub fn mix(a:Ink,b:Ink,amount:u32)->Ink{
+    let t=amount.min(255);
+    if t==0{return a;}
+    if t==255{return b;}
+    let s=256-t;
+    ((((a&0xff00ff)*s+(b&0xff00ff)*t)>>8)&0xff00ff)
+        | ((((a&0xff00)*s+(b&0xff00)*t)>>8)&0xff00)
+}
+
+pub struct Canvas<'a>{
+    pixels:&'a mut[u32], stride:usize, cache:&'a mut Cache, clip:Rect,
+}
+impl<'a> Canvas<'a>{
+    pub fn new(pixels:&'a mut[u32],width:u16,height:u16,cache:&'a mut Cache)->Option<Self>{
+        if width==0||height==0||pixels.len()<usize::from(width)*usize::from(height){return None;}
+        Some(Self{pixels,stride:width.into(),cache,clip:Rect::new(0,0,width.into(),height.into())})
+    }
+    pub fn limit(&self)->Rect{self.clip}
+    pub fn clip(&mut self,region:Rect,draw:impl FnOnce(&mut Self)){
+        let old=self.clip;
+        self.clip=old.clip(region);
+        if !self.clip.empty(){draw(self);}
+        self.clip=old;
+    }
+    pub fn pixel(&mut self,x:i32,y:i32,ink:Ink,alpha:u32){
+        if !self.clip.contains(x,y){return;}
+        let p=&mut self.pixels[y as usize*self.stride+x as usize];
+        *p=mix(*p,ink,alpha);
+    }
+    pub fn fill(&mut self,r:Rect,color:Ink){
+        let area=r.clip(self.clip);
+        if area.empty(){return;}
+        for y in area.y..area.bottom(){
+            let at=y as usize*self.stride+area.x as usize;
+            self.pixels[at..at+area.w as usize].fill(color);
+        }
+    }
+    pub fn rounded(&mut self,r:Rect,radius:i32,ink:Ink){
+        if radius<=0{self.fill(r,ink);return;}
+        self.shade(r,radius,255,|_,_|ink);
+    }
+    pub fn shade(&mut self,r:Rect,radius:i32,opacity:u32,mut f:impl FnMut(i32,i32)->Ink){
+        let area=r.clip(self.clip);
+        if area.empty() || r.w>65535 || r.h>65535{return;}
+        let radius=radius.clamp(0,r.w.min(r.h)/2).min(8191);
+        for y in area.y..area.bottom(){
+            let v=y-r.y;
+            let dy=2*(radius-v.min(r.h-v-1))-1;
+            let start=y as usize*self.stride;
+            for x in area.x..area.right(){
+                let u=x-r.x;
+                let dx=2*(radius-u.min(r.w-u-1))-1;
+                let mut a=opacity;
+                if dx>0 && dy>0 {
+                    let dist=dx*dx+dy*dy;
+                    if dist>(2*radius+1).pow(2){continue;}
+                    // Linear coverage of a single pixel at the circular edge.
+                    let coverage=(((2*radius+1).pow(2)-dist)*255/(8*radius)).clamp(0,255);
+                    a=a.min(255)*coverage as u32/255;
+                }
+                let p=&mut self.pixels[start+x as usize];
+                *p=mix(*p,f(u,v),a);
+            }
+        }
+    }
+    pub fn disc(&mut self,x:i32,y:i32,r:i32,ink:Ink){
+        if !(1..=8191).contains(&r){return;}
+        self.rounded(Rect::new(x.saturating_sub(r),y.saturating_sub(r),2*r,2*r),r,ink);
+    }
+    pub fn line(&mut self,a:(i32,i32),b:(i32,i32),weight:i32,ink:Ink){
+        let ((x,y),(xx,yy))=(a,b);
+        if [x,y,xx,yy].iter().any(|v|!(-32768..=32767).contains(v))||!(1..=64).contains(&weight){return;}
+        let dx=i64::from(xx-x);
+        let dy=i64::from(yy-y);
+        let sq=dx*dx+dy*dy;
+        let area=Rect::new(x.min(xx)-weight,y.min(yy)-weight,(x-xx).abs()+weight*2+1,(y-yy).abs()+weight*2+1).clip(self.clip);
+        let reach=i64::from((weight+1)*8);
+        for row in area.y..area.bottom(){
+            for col in area.x..area.right(){
+                let px=i64::from(col-x);
+                let py=i64::from(row-y);
+                let dot=px*dx+py*dy;
+                let dist=if dot<=0 {(px*px+py*py)*256}
+                else if dot>=sq{((px-dx)*(px-dx)+(py-dy)*(py-dy))*256}
+                else {
+                    let cross=i128::from(px*dy-py*dx);
+                    (cross*cross*256/i128::from(sq))as i64
+                };
+                if dist<reach*reach{self.pixel(col,row,ink,((reach-dist.isqrt())*16)as u32);}
+            }
+        }
+    }
+    pub fn path(&mut self,origin:(i32,i32),points:&[(i32,i32)],weight:i32,ink:Ink){
+        let tr=|(x,y):(i32,i32)|(origin.0.saturating_add(x),origin.1.saturating_add(y));
+        for pair in points.windows(2){self.line(tr(pair[0]),tr(pair[1]),weight,ink);}
+    }
+    pub fn text(&mut self,x:i32,y:i32,text:&str,face:Face,ink:Ink)->i32{
+        if y.saturating_add(EDGE as i32)<self.clip.y || y>self.clip.bottom(){return x;}
+        let mut tail=text;
+        let mut start=x;
+        while let Some(c)=tail.chars().next(){
+            if start>self.clip.right() || c=='\n'{break;}
+            let n=cluster_len(tail);
+            let mark=tail[..n].chars().nth(1).filter(|c|extending(*c)).unwrap_or(' ');
+            if !c.is_whitespace() && start.saturating_add(EDGE as i32)>=self.clip.x{
+                let glyph=self.cache.glyph(face,c,mark);
+                let left=start-1;
+                let top=y-1;
+                let area=Rect::new(left,top,glyph.width as i32,glyph.height as i32).clip(self.clip);
+                for yy in area.y..area.bottom(){
+                    let row=(yy-top)as usize*EDGE;
+                    let dest=yy as usize*self.stride;
+                    for xx in area.x..area.right(){
+                        let alpha=glyph.mask[row+(xx-left)as usize];
+                        if alpha!=0{
+                            let p=&mut self.pixels[dest+xx as usize];
+                            *p=mix(*p,ink,u32::from(alpha));
+                        }
+                    }
+                }
+            }
+            start=start.saturating_add(face.advance(c));
+            tail=&tail[n..];
+        }
+        start
+    }
+    pub fn label(&mut self,r:Rect,text:&str,face:Face,ink:Ink,center:bool){
+        let mut remaining=text;
+        let mut used=0;
+        while let Some(c)=remaining.chars().next(){
+            if c=='\n'||used+face.advance(c)>r.w {break;}
+            used+=face.advance(c);
+            remaining=&remaining[cluster_len(remaining)..];
+        }
+        let truncated=!remaining.is_empty();
+        let dots=if truncated{face.advance('…')}else{0};
+        let prefix=if truncated{
+            &text[..face.hit(text,(r.w-dots-face.height()/2).max(0))]
+        }else{text};
+        let w=if truncated{face.measure(prefix)+dots}else{used};
+        let x=if center{r.x.saturating_add((r.w-w)/2)}else{r.x};
+        let y=r.y.saturating_add((r.h-face.height())/2);
+        self.clip(r,|c|{
+            let end=c.text(x,y,prefix,face,ink);
+            if truncated{c.text(end,y,"…",face,ink);}
+        });
+    }
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn clips_nested_irregular_damage_and_backing_tail(){
+        let mut frame=[0;200];
+        let mut cache=Cache::new();
+        let mut c=Canvas::new(&mut frame,12,12,&mut cache).unwrap();
+        c.clip(Rect::new(3,3,6,6),|c|{
+            c.rounded(Rect::new(-8,-8,40,40),4,0x765432);
+            c.text(-10,-4,"Test",Face::strong(14),0xffffff);
+            c.line((-8,-2),(24,17),2,0xffff);
+        });
+        for (i,p) in frame.into_iter().enumerate(){
+            assert_eq!(p!=0,(3..9).contains(&(i/12))&&(3..9).contains(&(i%12)));
+        }
+        assert!(Canvas::new(&mut frame,500,500,&mut cache).is_none());
+    }
+    #[test]
+    fn endpoints_and_alpha_are_per_channel(){
+        assert_eq!(mix(0xffffff,0x101010,128),0x878787);
+        assert_eq!(mix(0xff00ff,0xffff00,0),0xff00ff);
+        assert_eq!(mix(0xff00ff,0xffff00,300),0xffff00);
+    }
+}
