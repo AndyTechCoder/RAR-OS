@@ -1,0 +1,490 @@
+//! State shared by the four native clients. Geometry, font and colors live
+//! entirely in presentation. A display transition never reopens a document.
+#![forbid(unsafe_code)]
+use super::{
+    display::{Change,Contact,Display,Error as SeatError,Phase,Point,Seat,KEYBOARD,POINTER,TOUCH},
+    editor::{Editor,Movement,Position,SAVE_AFTER,MAX_DIRTY},
+    terminal::{Effect,Terminal,Text}, tree::{Error as FileError,Tree,ROOT},
+    ui::{Action,App,Preferences,Theme},
+};
+use core::fmt::Write;
+
+pub const PANEL:Display=Display{id:1,width:320,height:480,scale:100};
+pub const EXTERNAL:Display=Display{id:2,width:640,height:480,scale:100};
+
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub enum Failure { File(FileError), Device(SeatError), ReadOnly, Busy, Unsupported, Exhausted, Offline }
+impl From<FileError> for Failure{fn from(value:FileError)->Self{Self::File(value)}}
+impl From<SeatError> for Failure{fn from(value:SeatError)->Self{Self::Device(value)}}
+
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub enum Life{Foreground,Background,Suspended,Closed}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub struct Instance{pub id:u64,pub status:Life}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub enum Focus{Editor,Command,Dialog,Control(usize)}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub enum Dialog { NewNote,Folder,Rename }
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub struct Continuity{
+    pub session:u64, pub app:App, pub instance:Instance, pub focus:Focus,
+    pub note:u32, pub revision:u32, pub pos:Position, pub unsaved:bool,
+}
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub enum Resulting{Changed,Unchanged,Save,PlaceCaret}
+
+pub struct Workspace<'a>{
+    docs:Tree<'a>,
+    pub seat:Seat,
+    pub note:Editor<'a>,
+    pub terminal:Terminal,
+    pub preferences:Preferences,
+    pub folder:u32,
+    pub selected:u32,
+    pub first_visible:usize,
+    pub trash:bool,
+    pub dialog:Option<Dialog>,
+    pub field:Text<62>,
+    pub keyboard:bool,
+    pub shift:bool,
+    pub cursor:Option<Point>,
+    pub focus:Focus,
+    pub error:Option<Failure>,
+    pub gallery:u32,
+    session:u64,
+    app:App,
+    instances:[Instance;4],
+    next_instance:u64,
+    readonly:bool,
+    changes:Option<(u64,u64)>,
+    last_theme:Theme,
+    note_folder:u32,
+}
+impl<'a> Workspace<'a>{
+    pub fn new(session:u64,docs:Tree<'a>,scratch:&'a mut[u8],id:u32,readonly:bool)->Result<Self,Failure>{
+        let mut note=Editor::new(scratch);
+        note.open(&docs,id)?;
+        let folder=docs.get(id)?.parent;
+        let preferences=match docs.preferences() {
+            Some(item)=>Preferences::decode(item.data).ok_or(Failure::Unsupported)?,
+            None=>Preferences::STANDARD,
+        };
+        let mut instances=[Instance{id:0,status:Life::Closed};4];
+        instances[0]=Instance{id:1,status:Life::Foreground};
+        Ok(Self{session,docs,note,seat:Seat::new(PANEL,TOUCH)?,terminal:Terminal::new(),
+                preferences,folder,selected:id,first_visible:0,trash:false,dialog:None,
+                field:Text::new(),keyboard:false,shift:false,cursor:None,focus:Focus::Editor,
+                error:None,gallery:0,app:App::Notes,instances,next_instance:2,readonly,
+                changes:None,last_theme:Theme::Paper,note_folder:folder})
+    }
+
+    pub fn sample(session:u64,storage:&'a mut[u8],scratch:&'a mut[u8])->Result<Self,Failure>{
+        let mut t=Tree::fresh(storage)?;
+        let folder=t.mkdir(ROOT,"Journal")?;
+        let id=t.create(folder,"Coast path",
+            b"Saturday morning\nRoute  \nMeet by the jetty at nine.\nBring a flask and the red map.\n\nWalk north along the cliffs.\nTake the lower trail home.")?;
+        t.create(folder,"Packing list",b"Windbreaker\nSketchbook\nWater bottle\nBinoculars")?;
+        t.create(folder,"Reading table",b"The sea in winter\nCollected essays")?;
+        t.create(folder,"Garden",b"Move the herbs to the sunny window.")?;
+        let mut w=Self::new(session,t,scratch,id,false)?;
+        w.gallery=id;
+        w.note.scroll(1);
+        Ok(w)
+    }
+
+    pub fn docs(&self)->&Tree<'a>{&self.docs}
+    pub fn app(&self)->App{self.app}
+    pub fn instance(&self,app:App)->Instance{self.instances[app.index()]}
+    pub fn read_only(&self)->bool{self.readonly}
+    pub fn dirty(&self)->bool{self.changes.is_some()||self.note.dirty()}
+    pub fn continuity(&self)->Continuity {
+        Continuity{session:self.session,app:self.app,instance:self.instance(self.app),
+            focus:self.focus,note:self.note.document(),revision:self.note.version(),
+            pos:self.note.position(),unsaved:self.dirty()}
+    }
+    pub fn note_folder(&self)->u32{self.note_folder}
+    pub fn title(&self)->&str{self.docs.get(self.note.document()).map_or("Unavailable",|i|i.name)}
+    pub fn directory(&self)->&str{
+        if self.trash{"Trash"}else{self.docs.get(self.folder).map_or("On this device",|i|i.name)}
+    }
+    pub fn due(&self,now:u64)->bool{
+        !self.readonly && (self.note.due(now)||self.changes.is_some_and(|(first,last)|
+            now.saturating_sub(last)>=SAVE_AFTER||now.saturating_sub(first)>=MAX_DIRTY))
+    }
+    fn changed(&mut self,now:u64){
+        self.changes=Some((self.changes.map_or(now,|v|v.0),now));
+    }
+    fn may_write(&self)->Result<(),Failure>{if self.readonly{Err(Failure::ReadOnly)}else{Ok(())}}
+    pub fn save(&mut self,commit:impl FnOnce(&Tree<'_>)->Result<(),FileError>)->Result<(),Failure>{
+        self.may_write()?;
+        if let Err(e)=self.note.save(&mut self.docs,commit){
+            let reason=Failure::File(e);
+            self.error=Some(reason);
+            return Err(reason);
+        }
+        self.changes=None;
+        self.error=None;
+        Ok(())
+    }
+    pub fn autosave(&mut self,now:u64,commit:impl FnOnce(&Tree<'_>)->Result<(),FileError>)->Result<bool,Failure>{
+        if !self.due(now){return Ok(false);}
+        self.save(commit)?;
+        Ok(true)
+    }
+    fn normal_focus(&self)->Focus {
+        match self.app{App::Notes=>Focus::Editor,App::Terminal=>Focus::Command,_=>Focus::Control(0)}
+    }
+    pub fn switch(&mut self,target:App)->Result<(),Failure>{
+        if self.dialog.is_some(){return Err(Failure::Busy);}
+        if self.app==target{return Ok(());}
+        let dst=&mut self.instances[target.index()];
+        if dst.status==Life::Closed {
+            let id=self.next_instance;
+            self.next_instance=id.checked_add(1).ok_or(Failure::Exhausted)?;
+            dst.id=id;
+        }
+        dst.status=Life::Foreground;
+        self.instances[self.app.index()].status=Life::Background;
+        self.app=target;
+        self.focus=self.normal_focus();
+        self.keyboard=false;
+        Ok(())
+    }
+    pub fn suspend(&mut self,app:App)->Result<(),Failure>{
+        let i=&mut self.instances[app.index()];
+        if i.status!=Life::Background{return Err(Failure::Busy);}
+        i.status=Life::Suspended;
+        Ok(())
+    }
+    pub fn close(&mut self,app:App)->Result<(),Failure>{
+        if self.app==app || self.dirty(){return Err(Failure::Busy);}
+        self.instances[app.index()].status=Life::Closed;
+        if app==App::Terminal {self.terminal=Terminal::new();}
+        Ok(())
+    }
+    pub fn change(&mut self,epoch:u64,change:Change)->Result<(),Failure>{
+        self.seat.change(epoch,change)?;
+        self.cursor=None;
+        if self.seat.inputs()&TOUCH==0{self.keyboard=false;}
+        Ok(())
+    }
+    pub fn contact(&mut self,c:Contact)->Result<Option<Point>,Failure>{
+        let p=self.seat.contact(c)?;
+        if c.device==POINTER{self.cursor=p;}
+        if c.phase==Phase::Up{Ok(p)}else{Ok(None)}
+    }
+    pub fn commit_text(&mut self,epoch:u64,device:u8,text:&str,now:u64)->Result<(),Failure>{
+        if epoch!=self.seat.epoch(){return Err(SeatError::Stale.into());}
+        if self.seat.inputs()&device==0 || !matches!(device,KEYBOARD|TOUCH){
+            return Err(SeatError::Input.into());
+        }
+        if text.chars().any(|c|c.is_control() && !(self.focus==Focus::Editor && matches!(c,'\n'|'\t'))){
+            return Err(FileError::Invalid.into());
+        }
+        match (self.app,self.focus){
+            (_,Focus::Dialog) if self.dialog.is_some()=>self.field.push(text)?,
+            (App::Terminal,Focus::Command)=>self.terminal.input.push(text)?,
+            (App::Notes,Focus::Editor)=>{
+                self.may_write()?;
+                if self.docs.get(self.note.document()).is_err(){return Err(Failure::ReadOnly);}
+                self.note.insert(text,now)?;
+            }
+            _=>return Err(Failure::Busy),
+        }
+        Ok(())
+    }
+    pub fn navigate(&mut self,epoch:u64,m:Movement,extend:bool)->Result<(),Failure>{
+        if epoch!=self.seat.epoch(){return Err(SeatError::Stale.into());}
+        if self.seat.inputs()&KEYBOARD==0 || self.focus!=Focus::Editor{return Err(SeatError::Input.into());}
+        self.note.navigate(m,extend);
+        Ok(())
+    }
+    fn open(&mut self,id:u32)->Result<(),Failure>{
+        if self.dialog.is_some(){return Err(Failure::Busy);}
+        let item=self.docs.get(id)?;
+        if item.directory {
+            self.folder=id;
+            self.first_visible=0;
+            self.trash=false;
+            self.selected=ROOT;
+            self.switch(App::Files)?;
+        } else {
+            if id!=self.note.document() || (!self.note.dirty() && item.version!=self.note.version()){
+                self.note.open(&self.docs,id)?;
+                self.note_folder=item.parent;
+            }
+            self.selected=id;
+            self.switch(App::Notes)?;
+            self.focus=Focus::Editor;
+        }
+        Ok(())
+    }
+    pub fn command(&mut self,line:&str,now:u64)->Result<(),Failure>{
+        if self.app!=App::Terminal || self.dialog.is_some(){return Err(Failure::Busy);}
+        let writable=!self.readonly&&!self.note.dirty();
+        let effect=self.terminal.execute(&mut self.docs,line,writable)?;
+        self.after_command(effect,now)
+    }
+    fn after_command(&mut self,effect:Effect,now:u64)->Result<(),Failure>{
+        match effect{
+            Effect::View=>(),
+            Effect::Open(id)=>self.open(id)?,
+            Effect::Modified(id)=>{
+                self.changed(now);
+                if self.docs.list(self.folder).is_err(){self.folder=ROOT;self.selected=ROOT;}
+                if self.docs.list(self.note_folder).is_err(){self.note_folder=ROOT;}
+                if id==self.note.document() && self.docs.get(id).is_ok(){
+                    self.note.open(&self.docs,id)?;
+                    self.note_folder=self.docs.get(id)?.parent;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn begin(&mut self,dialog:Dialog)->Result<(),Failure>{
+        self.may_write()?;
+        if self.note.dirty()||self.dialog.is_some(){return Err(Failure::Busy);}
+        self.field.clear();
+        if dialog==Dialog::Rename{self.field.push(self.docs.get(self.selected)?.name)?;}
+        self.focus=Focus::Dialog;
+        self.dialog=Some(dialog);
+        self.keyboard=self.seat.inputs()&TOUCH!=0;
+        Ok(())
+    }
+    fn dismiss(&mut self){
+        self.dialog=None;
+        self.field.clear();
+        self.focus=self.normal_focus();
+        self.keyboard=false;
+    }
+    fn confirm(&mut self,dialog:Dialog,now:u64)->Result<(),Failure>{
+        self.may_write()?;
+        let name=self.field.as_str();
+        let dir=if self.app==App::Notes{self.note_folder}else{self.folder};
+        let id=match dialog{
+            Dialog::NewNote=>self.docs.create(dir,name,b"")?,
+            Dialog::Folder=>self.docs.mkdir(dir,name)?,
+            Dialog::Rename=>{
+                let id=self.selected;
+                let parent=self.docs.get(id)?.parent;
+                self.docs.rename(id,parent,name)?;
+                if id==self.note.document(){self.note.open(&self.docs,id)?;}
+                id
+            }
+        };
+        self.dismiss();
+        self.selected=id;
+        self.changed(now);
+        if dialog==Dialog::NewNote{self.open(id)?;}
+        Ok(())
+    }
+    fn preferences(&mut self,p:Preferences,now:u64)->Result<(),Failure>{
+        self.may_write()?;
+        self.docs.set_preferences(p.encode())?;
+        self.preferences=p;
+        self.changed(now);
+        Ok(())
+    }
+    pub fn perform(&mut self,action:Action,now:u64)->Result<Resulting,Failure>{
+        let result=self.apply(action,now);
+        self.error=result.as_ref().err().copied();
+        result
+    }
+    fn apply(&mut self,action:Action,now:u64)->Result<Resulting,Failure>{
+        use Action::*;
+        if self.dialog.is_some() && !matches!(action,Key(_)|Erase|Submit|Dismiss|Back|Keyboard){
+            return Err(Failure::Busy);
+        }
+        match action{
+            Switch(app)=>self.switch(app)?,
+            Open(id)=>self.open(id)?,
+            Select(id) if self.app==App::Files=>{self.docs.get(id)?;self.selected=id;}
+            New=>self.begin(Dialog::NewNote)?,
+            NewFolder if self.app==App::Files=>self.begin(Dialog::Folder)?,
+            Rename if self.app==App::Files=>self.begin(Dialog::Rename)?,
+            Dismiss=>self.dismiss(),
+            Submit=>{
+                if let Some(dialog)=self.dialog {self.confirm(dialog,now)?;}
+                else if self.app==App::Terminal {
+                    let effect=self.terminal.submit(&mut self.docs,!self.readonly&&!self.note.dirty())?;
+                    self.after_command(effect,now)?;
+                }else if self.app==App::Notes {
+                    let source=if self.seat.inputs()&KEYBOARD!=0{KEYBOARD}else{TOUCH};
+                    self.commit_text(self.seat.epoch(),source,"\n",now)?;
+                }else{return Err(Failure::Unsupported);}
+            }
+            Back if self.dialog.is_some()=>self.dismiss(),
+            Back if self.keyboard=>self.keyboard=false,
+            Back if self.app==App::Files=>{
+                if self.trash{self.trash=false;}
+                else if self.folder!=ROOT{self.folder=self.docs.get(self.folder)?.parent;}
+                self.selected=ROOT;
+                self.first_visible=0;
+            }
+            Back=>self.switch(App::Notes)?,
+            ToggleTrash if self.app==App::Files=>{
+                self.trash=!self.trash;self.first_visible=0;self.selected=ROOT;
+            }
+            Copy|Trash|Restore(_) if self.app==App::Files=>{
+                self.may_write()?;
+                if self.note.dirty(){return Err(Failure::Busy);}
+                match action{
+                    Copy=>{
+                        let source=self.docs.get(self.selected)?;
+                        let mut name=Text::<62>::new();
+                        write!(&mut name,"{} copy",source.name).map_err(|_|FileError::Full)?;
+                        self.selected=self.docs.copy(source.id,source.parent,name.as_str())?;
+                    }
+                    Trash=>{
+                        self.docs.trash(self.selected)?;
+                        self.selected=ROOT;
+                    }
+                    Restore(id)=>{self.docs.restore(id)?;}
+                    _=>unreachable!(),
+                }
+                self.changed(now);
+            }
+            ToggleTheme|ToggleContrast|ToggleSize|ToggleMotion|ToggleArt if self.app==App::Settings=>{
+                let mut p=self.preferences;
+                let mut prior=self.last_theme;
+                match action{
+                    ToggleTheme=>p.theme=if p.theme==Theme::Paper{Theme::Ink}else{Theme::Paper},
+                    ToggleContrast if p.theme==Theme::Contrast=>p.theme=prior,
+                    ToggleContrast=>{prior=p.theme;p.theme=Theme::Contrast;}
+                    ToggleSize=>p.large_text=!p.large_text,
+                    ToggleMotion=>p.reduced_motion=!p.reduced_motion,
+                    ToggleArt=>p.show_art=!p.show_art,
+                    _=>unreachable!(),
+                }
+                self.preferences(p,now)?;
+                self.last_theme=prior;
+            }
+            Up|Down if self.app==App::Notes=>self.note.scroll(if action==Up{-1}else{1}),
+            Up|Down if self.app==App::Files=>{
+                let count=if self.trash{self.docs.trash_items().count()}else{self.docs.list(self.folder)?.count()};
+                self.first_visible=if action==Up {self.first_visible.saturating_sub(1)}
+                                   else{(self.first_visible+1).min(count.saturating_sub(1))};
+            }
+            Undo|Redo if self.app==App::Notes=>{
+                self.may_write()?;
+                let changed=if action==Undo{self.note.undo(now)}else{self.note.redo(now)};
+                if !changed{return Ok(Resulting::Unchanged);}
+            }
+            Edit if self.app==App::Notes=>{self.focus=Focus::Editor;return Ok(Resulting::PlaceCaret);}
+            FocusCommand if self.app==App::Terminal=>self.focus=Focus::Command,
+            Keyboard if self.seat.inputs()&TOUCH!=0=>self.keyboard=!self.keyboard,
+            Key(c)=>{
+                if c=='⇧'{self.shift=!self.shift;}
+                else {
+                    let key=if self.shift {c.to_ascii_uppercase()}else{c};
+                    self.commit_text(self.seat.epoch(),TOUCH,key.encode_utf8(&mut[0;4]),now)?;
+                    self.shift=false;
+                }
+            }
+            Erase=>match self.focus{
+                Focus::Editor=>{self.may_write()?;self.note.delete(true,now)?;}
+                Focus::Command=>self.terminal.input.pop(),
+                Focus::Dialog=>self.field.pop(),
+                _=>return Err(Failure::Busy),
+            }
+            Save=>{self.may_write()?;return Ok(Resulting::Save);}
+            None=>return Ok(Resulting::Unchanged),
+            _=>return Err(Failure::Unsupported),
+        }
+        Ok(Resulting::Changed)
+    }
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn docking_does_not_change_editing_state(){
+        let (mut docs,mut buf)=([0;2048],[0;512]);
+        let mut w=Workspace::sample(47,&mut docs,&mut buf).unwrap();
+        w.note.select(19,22).unwrap();
+        w.commit_text(1,TOUCH,"é",3).unwrap();
+        w.note.select(19,21).unwrap();
+        let old=w.continuity();
+        assert_ne!(old.pos.top,0);
+        let text=w.note.text().to_owned();
+        w.change(1,Change::Dock(EXTERNAL,KEYBOARD|POINTER)).unwrap();
+        assert_eq!(w.continuity(),old);
+        assert!(w.commit_text(1,TOUCH,"X",4).is_err());
+        assert!(w.commit_text(2,TOUCH,"X",4).is_err());
+        assert_eq!(w.note.text(),text);
+        w.commit_text(2,KEYBOARD,"λ",5).unwrap();
+        let second=w.continuity();
+        w.change(2,Change::Undock(2,TOUCH)).unwrap();
+        assert_eq!(w.continuity(),second);
+        assert!(w.note.text().contains("λ"));
+        assert!(!w.autosave(79,|_|panic!()).unwrap());
+        assert!(w.autosave(80,|_|Ok(())).unwrap());
+        assert_eq!(w.docs().get(old.note).unwrap().data,w.note.text().as_bytes());
+    }
+    #[test]
+    fn lifecycle_keeps_a_failed_save_open(){
+        let (mut docs,mut buf)=([0;2048],[0;512]);
+        let mut w=Workspace::sample(47,&mut docs,&mut buf).unwrap();
+        let old=w.instance(App::Notes);
+        w.commit_text(1,TOUCH,"!",3).unwrap();
+        assert!(w.autosave(90,|_|Err(FileError::Corrupt)).is_err());
+        w.switch(App::Files).unwrap();
+        w.suspend(App::Notes).unwrap();
+        assert_eq!(w.close(App::Notes),Err(Failure::Busy));
+        assert_eq!(w.perform(Action::Trash,4),Err(Failure::Busy));
+        w.switch(App::Terminal).unwrap();
+        assert!(w.command("write 'Journal/Coast path' 'overwritten'",5).is_err());
+        w.switch(App::Notes).unwrap();
+        assert_eq!(w.instance(App::Notes),old);
+        assert!(w.note.dirty());
+        w.save(|_|Ok(())).unwrap();
+        w.switch(App::Files).unwrap();
+        w.close(App::Notes).unwrap();
+        w.switch(App::Notes).unwrap();
+        assert!(w.instance(App::Notes).id>old.id);
+    }
+    #[test]
+    fn settings_are_reversible_and_private(){
+        let (mut storage,mut buf)=([0;2048],[0;512]);
+        let mut w=Workspace::sample(12,&mut storage,&mut buf).unwrap();
+        w.switch(App::Settings).unwrap();
+        for action in [Action::ToggleTheme,Action::ToggleContrast,Action::ToggleMotion,Action::ToggleSize]{
+            w.perform(action,1).unwrap();
+        }
+        w.perform(Action::ToggleContrast,1).unwrap();
+        assert_eq!(w.preferences.theme,Theme::Ink);
+        w.switch(App::Terminal).unwrap();
+        for cmd in ["touch .preferences","cat .preferences","trash .preferences","mv Journal .preferences"]{
+            assert!(w.command(cmd,3).is_err());
+        }
+        let prefs=w.preferences;
+        w.save(|_|Ok(())).unwrap();
+        let n=w.docs().snapshot().len();
+        let id=w.note.document();
+        drop(w);
+        let t=Tree::open(&mut storage,n).unwrap();
+        let mut w=Workspace::new(13,t,&mut buf,id,true).unwrap();
+        assert_eq!(w.preferences,prefs);
+        assert_eq!(w.commit_text(1,TOUCH,"x",7),Err(Failure::ReadOnly));
+        assert_eq!(w.perform(Action::New,7),Err(Failure::ReadOnly));
+    }
+    #[test]
+    fn files_terminal_and_notes_share_one_revision(){
+        let (mut docs,mut buf)=([0;2048],[0;512]);
+        let mut w=Workspace::sample(10,&mut docs,&mut buf).unwrap();
+        w.switch(App::Files).unwrap();
+        w.perform(Action::New,1).unwrap();
+        w.commit_text(1,TOUCH,"Book",2).unwrap();
+        w.perform(Action::Submit,3).unwrap();
+        w.commit_text(1,TOUCH,"Page 1",5).unwrap();
+        w.save(|_|Ok(())).unwrap();
+        w.switch(App::Terminal).unwrap();
+        w.command("cat Journal/Book",6).unwrap();
+        assert_eq!(w.terminal.output.as_str(),"Page 1");
+        w.command("write Journal/Book 'Page 2'",7).unwrap();
+        w.command("open Journal/Book",8).unwrap();
+        assert_eq!(w.note.text(),"Page 2");
+        assert_eq!(w.app(),App::Notes);
+    }
+}

@@ -5,7 +5,7 @@
 pub mod abi;
 #[path="../../core/adaptive/elf.rs"]
 pub mod elf;
-#[cfg(any(test,target_arch="x86_64"))] pub mod ata_policy;
+#[cfg(any(test,target_arch="x86_64"))] #[path="ata_policy.rs"] pub mod ata_policy;
 use abi::*;
 
 pub const TASKS: usize = 4;

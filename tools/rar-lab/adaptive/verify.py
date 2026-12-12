@@ -60,7 +60,13 @@ def verify(directory):
         if run["scenario"] == "persistence":
             expected = [f"RAR-LAB:VOLUME-{i}" for i in range(4)]
             if not episodes:
-                expected += ["RAR-DATA:COMMIT-1", "RAR-DATA:COMMIT-2"]
+                expected += ["RAR-DATA:COMMIT-1"]
+                if run["source"] != "bec49aed997d96b16f673282b88d7e760521f536":
+                    expected += ["RAR-DATA:AUTOSAVED"]
+                    times = boot["elapsed_ms"]
+                    require(len(times) == 6 and 650 <= times[-1] - times[-2] <= 10000,
+                            "timed autosave")
+                expected += ["RAR-DATA:COMMIT-2"]
             else:
                 expected += ["RAR-DATA:PRIOR=" + run["nonce"]]
                 require(boot["disk"] == episodes[0]["disk"], "readback modified disk")

@@ -61,3 +61,13 @@ A single surviving bank, even with an all-zero peer header, mounts read-only.
 An empty bank cannot distinguish an interrupted write from rollback. A new
 volume commits its first two revisions in one writer session. Durable rollback
 protection against replacement of both banks requires an independent counter.
+
+The root reserves the name `.preferences` for exactly one optional four-byte
+file. This record never appears in path resolution, public item reads or
+directory listings. Only the settings service can create or mutate it. The
+first byte selects version 1. Theme 0–2 is followed by flags for large text,
+reduced motion and covers, then one reserved zero byte. Unknown settings
+versions and reserved bits are rejected. The editor uses a separate UTF-8
+buffer with a byte-offset selection and scroll anchor. Save after 750 ms
+of inactivity or five seconds of continuous edits. Updates use the loaded
+revision and stay marked unsaved through a failed write or failed flush.

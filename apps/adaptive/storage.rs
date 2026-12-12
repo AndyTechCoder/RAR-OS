@@ -166,11 +166,11 @@ pub fn service()->! {
 
 static mut STAGING:[u8;MAX]=[0;MAX];
 
-fn save(t:&Tree<'_>){
+pub fn save(t:&Tree<'_>)->Result<(),FileError>{
     let snapshot=t.snapshot();
     outbox(snapshot);
     send(1,SAVE+snapshot.len()as u32);
-    assert_eq!(receive(1)as usize,snapshot.len());
+    if receive(1)as usize==snapshot.len(){Ok(())}else{Err(FileError::Corrupt)}
 }
 
 /// Independent lab user journey. The second guest knows no old in-memory
@@ -198,8 +198,8 @@ pub fn journey(mode:u8,challenge:&[u8]) {
         let mut t=Tree::fresh(storage).unwrap();
         let docs=t.mkdir(0,"Documents").unwrap();
         let plan=t.create(docs,"Outline",b"Planning session").unwrap();
-        let draft=t.create(docs,"Draft",challenge).unwrap();
-        save(&t);
+        let draft=t.create(docs,"Draft",b"").unwrap();
+        save(&t).unwrap();
         line(b"RAR-DATA:COMMIT-1");
         let archive=t.mkdir(0,"Archive").unwrap();
         let copy=t.copy(plan,archive,"Prior").unwrap();
@@ -208,7 +208,19 @@ pub fn journey(mode:u8,challenge:&[u8]) {
         t.rename(draft,docs,"Session").unwrap();
         let value=[b'x';16384];
         t.write(plan,1,&value).unwrap();
-        save(&t);
+        let mut editing=[0;65536];
+        let mut w=Workspace::new(1,t,&mut editing,draft,false).unwrap();
+        let start=ticks();
+        w.commit_text(1,TOUCH,core::str::from_utf8(challenge).unwrap(),start).unwrap();
+        assert!(!w.autosave(start,save).unwrap());
+        loop {
+            let now=ticks();
+            assert!(now-start<500);
+            if w.autosave(now,save).unwrap(){break;}
+            yield_now();
+        }
+        assert!(!w.dirty());
+        line(b"RAR-DATA:AUTOSAVED");
         line(b"RAR-DATA:COMMIT-2");
     } else {
         assert_eq!(mode,b'R');
@@ -220,7 +232,9 @@ pub fn journey(mode:u8,challenge:&[u8]) {
         assert_eq!(t.count(),5);
         assert_eq!(t.get(t.resolve(ROOT,"Archive/Prior").unwrap()).unwrap().data,b"Planning session");
         assert_eq!(t.get(t.resolve(ROOT,"Documents/Outline").unwrap()).unwrap().data,&[b'x';16384]);
-        let value=t.get(t.resolve(ROOT,"Documents/Session").unwrap()).unwrap().data;
+        let loaded=t.get(t.resolve(ROOT,"Documents/Session").unwrap()).unwrap();
+        assert_eq!(loaded.version,3);
+        let value=loaded.data;
         assert!(value.len()==8 && value.iter().all(u8::is_ascii_hexdigit));
         let mut proof=*b"RAR-DATA:PRIOR=00000000";
         proof[15..].copy_from_slice(value);
@@ -228,4 +242,4 @@ pub fn journey(mode:u8,challenge:&[u8]) {
     }
     send(1,STOP);
 }
-use crate::services::tree::ROOT;
+use crate::services::{display::TOUCH, workspace::Workspace,tree::{ROOT,Error as FileError}};

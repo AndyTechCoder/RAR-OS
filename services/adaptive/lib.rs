@@ -5,3 +5,9 @@
 #[path="../../core/crypto/sha256.rs"] pub mod sha256;
 pub mod tree;
 pub mod volume;
+#[path="../../core/adaptive/display.rs"] pub mod display;
+pub mod editor;
+pub mod terminal;
+#[path="../../sdk/adaptive/ui.rs"] pub mod ui;
+pub mod workspace;
+pub mod connector;

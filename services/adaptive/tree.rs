@@ -10,6 +10,7 @@ pub const CAP:usize=128;
 pub const FILE_MAX:usize=256*1024;
 pub const MAX:usize=1024*1024;
 pub const ROOT:u32=0;
+const PREFERENCES:&str=".preferences";
 const DIR:u8=1;
 const TRASH:u8=2;
 
@@ -76,6 +77,8 @@ impl<'a> Tree<'a> {
         let tree=Self{storage,offsets,len,used};
         for i in 0..len {
             let item=tree.at(i);
+            if item.parent==ROOT && item.name==PREFERENCES &&
+                (item.directory||item.trashed||item.data.len()!=4){return Err(Error::Corrupt);}
             tree.ancestry(item.parent,item.id,false).map_err(|_|Error::Corrupt)?;
             if !item.trashed && tree.taken(item.parent,item.name,item.id) {return Err(Error::Corrupt);}
         }
@@ -121,7 +124,7 @@ impl<'a> Tree<'a> {
     }
 
     fn destination(&self,parent:u32,name:&str,except:u32)->Result<(),Error>{
-        if !valid(name) {return Err(Error::Invalid);}
+        if !valid(name) || parent==ROOT && name==PREFERENCES {return Err(Error::Invalid);}
         self.ancestry(parent,except,true)?;
         if self.taken(parent,name,except) {return Err(Error::Conflict);}
         Ok(())
@@ -129,14 +132,14 @@ impl<'a> Tree<'a> {
 
     pub fn get(&self,id:u32)->Result<Item<'_>,Error>{
         let item=self.at(self.pos(id)?);
-        if item.trashed {return Err(Error::Missing);}
+        if item.trashed || item.parent==ROOT && item.name==PREFERENCES {return Err(Error::Missing);}
         self.ancestry(item.parent,id,true)?;
         Ok(item)
     }
 
     pub fn list(&self,parent:u32)->Result<impl Iterator<Item=Item<'_>>,Error>{
         self.ancestry(parent,ROOT,true)?;
-        Ok((0..self.len).map(|i|self.at(i)).filter(move |item|item.parent==parent&&!item.trashed))
+        Ok((0..self.len).map(|i|self.at(i)).filter(move |item|item.parent==parent&&!item.trashed&&!(parent==ROOT&&item.name==PREFERENCES)))
     }
 
     pub fn trash_items(&self)->impl Iterator<Item=Item<'_>>{
@@ -170,6 +173,27 @@ impl<'a> Tree<'a> {
 
     fn reserve(&mut self,parent:u32,name:&str,flags:u8,size:usize)->Result<u32,Error>{
         self.destination(parent,name,ROOT)?;
+        self.append(parent,name,flags,size)
+    }
+
+    pub(super) fn preferences(&self)->Option<Item<'_>>{
+        (0..self.len).map(|i|self.at(i)).find(|e|e.parent==ROOT && e.name==PREFERENCES)
+    }
+
+    pub(super) fn set_preferences(&mut self,bytes:[u8;4])->Result<(),Error>{
+        if let Some(item)=self.preferences(){
+            let i=self.pos(item.id)?;
+            self.bump(i)?;
+            let start=self.offsets[i]+RECORD;
+            self.storage[start..start+4].copy_from_slice(&bytes);
+        } else {
+            self.append(ROOT,PREFERENCES,0,4)?;
+            self.storage[self.used-4..self.used].copy_from_slice(&bytes);
+        }
+        Ok(())
+    }
+
+    fn append(&mut self,parent:u32,name:&str,flags:u8,size:usize)->Result<u32,Error>{
         if self.len==CAP || size>FILE_MAX || RECORD+size>self.available(){return Err(Error::Full);}
         let id=number(self.storage,8);
         let next=id.checked_add(1).ok_or(Error::Full)?;
