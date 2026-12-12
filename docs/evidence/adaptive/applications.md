@@ -355,3 +355,28 @@ One tick is 10 ms. Guest scheduling, timer phase and host contention
 vary. These are individual lab observations for the existing catalog,
 before adding Sum to the launcher. The interleaved host timings have
 a narrower scope and more repetitions.
+
+## Expanded application library
+
+[Guest replay at f00249038ae2](compiled-library.json) used the approved
+a95a1cadd725 controller. The previous applications script on ARM64
+with ARM64 programs and x86-64 with x86-64 programs exercised four
+boots. All 52 readbacks, four model digests and redraw totals matched.
+The native picker now offers a view switch and an additional installed
+program. These particular guest actions still open the previous set.
+
+The host conversation exercised both routes of the compiler-built Sum
+program on both target ISAs. It submitted hello, observed 4F9F2CAB and
+a byte count of five, upgraded the release with explicit consent and
+compared the new output against independent arithmetic. It accepted
+touch and keyboard entry across docking and scaling. The same suite
+covers the compact library height boundary, focus when a row drops
+out of the shorter list, and profile selection. All 283 combined checks
+and the specification checks passed at f00249038ae2.
+
+Independent review cleared the existing guest paths. It also identified
+an EOF shortcut that could hide an unsubmitted local line. The shell
+now ignores EOF while the user still has a draft. The regression checks
+that even the exchange count stays unchanged. A follow-up for the
+expanded guest test requires the semantic record to distinguish list
+and grid, keyboard selection and the exact release under review.

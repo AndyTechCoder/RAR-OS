@@ -796,7 +796,9 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
                         self.reveal = false;
                         self.scroll = (self.scroll + if key == 16 { -48 } else { 48 }).max(0);
                     }
-                    18 if self.portal.picture()?.state() == Some(State::Input) => {
+                    18 if self.draft.is_empty()
+                        && self.portal.picture()?.state() == Some(State::Input) =>
+                    {
                         self.invoke(Action::Eof)?
                     }
                     _ => (),

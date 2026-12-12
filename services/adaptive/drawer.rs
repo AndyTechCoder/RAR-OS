@@ -388,7 +388,8 @@ impl Drawer {
                     );
                 }
                 Target::Browse => {
-                    let button = Rect::new(r.x, r.bottom() - 34, r.w, 30);
+                    let width = if self.all_apps { 80 } else { r.w };
+                    let button = Rect::new(r.right() - width, r.bottom() - 34, width, 30);
                     c.rounded(button, 15, if selected { p.accent } else { p.selected });
                     let tone = if selected { p.paper } else { p.accent };
                     let (x, y) = (button.x + 17, button.center().1);
@@ -405,11 +406,7 @@ impl Drawer {
                     }
                     c.label(
                         Rect::new(button.x + 29, button.y, button.w - 32, button.h),
-                        if self.all_apps {
-                            "Top apps"
-                        } else {
-                            "All apps"
-                        },
+                        if self.all_apps { "List" } else { "All apps" },
                         Face::strong(13),
                         tone,
                         true,

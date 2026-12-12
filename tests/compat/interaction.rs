@@ -1075,6 +1075,14 @@ fn all_apps_opens_an_unmodified_compiled_program_and_reviews_its_update() {
                 d.step(Event::Key(8));
                 assert_eq!(d.client.page(), Page::Application);
                 assert_eq!(d.client.draft(), "h");
+                let exchanges = d.client.portal.exchanges();
+                d.step(Event::Key(18));
+                assert_eq!(d.client.draft(), "h");
+                assert_eq!(d.client.portal.exchanges(), exchanges);
+                assert_eq!(
+                    d.client.portal.picture().unwrap().state(),
+                    Some(State::Input)
+                );
                 d.step(Event::Text(KEYBOARD, "ello"));
                 d.step(Event::Key(1));
                 let picture = d.client.portal.picture().unwrap();
@@ -1161,7 +1169,10 @@ fn shorter_display_reveals_keyboard_selection_and_switching_profile_resets_the_g
             d.pick(Target::Toggle(Rights::PROCESS));
             d.pick(Target::Confirm);
             assert_eq!(d.client.active().unwrap().item, Item::Family);
-            assert_eq!(d.client.portal.picture().unwrap().state(), Some(State::Exit(0)));
+            assert_eq!(
+                d.client.portal.picture().unwrap().state(),
+                Some(State::Exit(0))
+            );
             d.close();
             d.pick(Target::Profiles);
             d.pick(Target::Choose(Profile::Personal));
