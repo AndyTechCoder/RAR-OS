@@ -12,9 +12,12 @@ impl Pair{
     /// Provision in trusted policy code. Never use a human password here.
     pub fn new(identity:[u8;16],mut external_psk:Hash)->Result<Self>{
         let valid=identity.iter().all(|b|b.is_ascii_alphanumeric())&&!keys::equal(&external_psk,&[0;32]);
+        if !valid{
+            keys::clear(&mut external_psk);
+            return Err(Error::Identity);
+        }
         let early=keys::extract(&[0;32],&external_psk);
         keys::clear(&mut external_psk);
-        if !valid{return Err(Error::Identity);}
         Ok(Self{identity,early})
     }
 }
@@ -231,5 +234,57 @@ impl Handshake{
         }
         self.state=Some(s);
         Ok(sent)
+    }
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn pair()->Pair{Pair::new(*b"Device01Service2",[19;32]).unwrap()}
+    #[test]
+    fn authenticated_wrong_protocol_or_finished_cannot_release_traffic(){
+        for alter_protocol in [true,false]{
+            let mut first=[0;512];
+            let (mut client,n)=Handshake::client(pair(),[21;32],&mut first).unwrap();
+            let mut server=State::new(pair(),[22;32],true).unwrap();
+            let ch=&first[5..n];
+            let (peer,session)=hello::parse_client(ch,&server.pair,&server.pair.early).unwrap();
+            server.hash(ch).unwrap();
+            let mut body=[0;512];
+            let mut record=[0;512];
+            let n=hello::server(&server.random,&agreement::public(&server.scalar),session,&mut body).unwrap();
+            server.hash(&body[..n]).unwrap();
+            server.negotiate(&peer).unwrap();
+            let n=plain(&body[..n],&mut record).unwrap();
+            assert_eq!(client.receive(&mut record[..n],&mut []),Ok(0));
+            let n=hello::encrypted(&mut body).unwrap();
+            if alter_protocol{body[n-1]=b'2';}
+            server.hash(&body[..n]).unwrap();
+            let n=server.remote.as_mut().unwrap().seal(HS,&body[..n],&mut record).unwrap();
+            let result=client.receive(&mut record[..n],&mut []);
+            if alter_protocol{
+                assert_eq!(result,Err(Error::Unsupported));
+            }else{
+                assert_eq!(result,Ok(0));
+                let mut fake=[0;36];
+                fake[..4].copy_from_slice(&[FINISHED,0,0,32]);
+                fake[4..].copy_from_slice(&server.proof(true).unwrap());
+                fake[27]^=1;
+                let n=server.remote.as_mut().unwrap().seal(HS,&fake,&mut record).unwrap();
+                assert_eq!(client.receive(&mut record[..n],&mut body),Err(Error::Authentication));
+            }
+            assert!(!client.ready());
+            assert!(client.finish().is_err());
+        }
+    }
+    #[test]
+    fn every_fragment_costs_a_record(){
+        let mut server=Handshake::server(pair(),[2;32]).unwrap();
+        let mut fragment=[HS,3,3,0,1,1];
+        for i in 0..64{
+            fragment[5]=match i{0=>CH,2=>3,_=>0};
+            assert_eq!(server.receive(&mut fragment,&mut []),Ok(0));
+        }
+        assert_eq!(server.receive(&mut fragment,&mut []),Err(Error::Exhausted));
     }
 }

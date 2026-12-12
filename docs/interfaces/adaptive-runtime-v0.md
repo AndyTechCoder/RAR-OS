@@ -115,7 +115,7 @@ Only P provisions the blank disk and writes. R mounts and checks content
 without provisioning. The sector service accepts one bounded request from
 the shell at a time. After the IPC probe, commands 1 and 2 provision and
 mount. Subsequent commands 0x10000000 | length commit an entire verified
-tree (1 MiB maximum). Responses are byte lengths or zero on failure. The
+tree (1 MiB maximum). Responses are byte lengths or a fixed high-bit failure class. The
 service stops on protocol or IO failure and never retries a write. Keys
 from the P/R pair cannot authorize any other disk, boot or account.
 

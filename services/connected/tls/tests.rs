@@ -152,3 +152,30 @@ fn oversize_reassembly_and_repeated_dummy_messages_fail_closed(){
         assert_eq!(record_len(&bytes),Err(Error::Bounds));
     }
 }
+
+#[test]
+fn crossing_requests_and_stale_epoch_data(){
+    let (mut a,mut b)=handshake();
+    let mut left=[0;64];
+    let mut right=[0;64];
+    let n=a.key_update(true,&mut left).unwrap();
+    let m=b.key_update(true,&mut right).unwrap();
+    let mut stale=left;
+    assert_eq!(b.receive(&mut left[..n]),Ok(Incoming::KeyUpdate{reply_required:true}));
+    assert_eq!(a.receive(&mut right[..m]),Ok(Incoming::KeyUpdate{reply_required:true}));
+    let len=a.key_update(false,&mut left).unwrap();
+    let m=b.key_update(false,&mut right).unwrap();
+    assert_eq!(b.receive(&mut left[..len]),Ok(Incoming::KeyUpdate{reply_required:false}));
+    assert_eq!(a.receive(&mut right[..m]),Ok(Incoming::KeyUpdate{reply_required:false}));
+    let len=a.write(b"next",&mut left).unwrap();
+    assert_eq!(b.receive(&mut left[..len]),Ok(Incoming::Data(b"next")));
+    assert_eq!(b.receive(&mut stale[..n]),Err(Error::Authentication));
+}
+#[test]
+fn only_short_data_output_can_be_retried(){
+    let (mut a,mut b)=handshake();
+    assert_eq!(a.write(&[0;MAX_DATA+1],&mut []),Err(Error::Bounds));
+    assert_eq!(a.close(&mut [0;24]),Err(Error::State));
+    assert_eq!(b.key_update(false,&mut []),Err(Error::Bounds));
+    assert_eq!(b.close(&mut [0;24]),Err(Error::State));
+}

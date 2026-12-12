@@ -75,11 +75,20 @@ impl Traffic{
 struct Duplex{tx:Traffic,rx:Traffic,send_closed:bool,receive_closed:bool,reply:bool}
 pub struct Channel{inner:Option<Duplex>}
 
-#[derive(Debug,PartialEq,Eq)]
+#[derive(PartialEq,Eq)]
 pub enum Incoming<'a>{
     Data(&'a[u8]),
     KeyUpdate{reply_required:bool},
     Close,
+}
+impl core::fmt::Debug for Incoming<'_>{
+    fn fmt(&self,f:&mut core::fmt::Formatter<'_>)->core::fmt::Result{
+        f.write_str(match self{
+            Self::Data(_)=>"Data(redacted)",
+            Self::KeyUpdate{..}=>"KeyUpdate",
+            Self::Close=>"Close",
+        })
+    }
 }
 impl Channel{
     pub(super) fn new(tx:Traffic,rx:Traffic)->Self{
@@ -109,9 +118,14 @@ impl Channel{
         Ok(event)
     }
     fn send(&mut self,kind:u8,data:&[u8],out:&mut[u8])->Result<usize>{
-        if data.len()>MAX_DATA||out.len()<data.len()+22{return Err(Error::Bounds);}
         let mut inner=self.inner.take().ok_or(Error::State)?;
         if inner.send_closed||inner.reply&&kind!=HS{return Err(Error::State);}
+        if kind==HS&&inner.tx.epoch>=MAX_EPOCH{return Err(Error::Exhausted);}
+        if data.len()>MAX_DATA{return Err(Error::Bounds);}
+        if out.len()<data.len()+22{
+            if kind==DATA{self.inner=Some(inner);}
+            return Err(Error::Bounds);
+        }
         let n=inner.tx.seal(kind,data,out)?;
         if kind==HS{
             inner.tx.update()?;
@@ -155,7 +169,9 @@ mod tests{
         assert_eq!(a.write(b"x",&mut record),Err(Error::Exhausted));
         assert_eq!(a.write(b"",&mut record),Err(Error::State));
         b.inner.as_mut().unwrap().tx.epoch=MAX_EPOCH;
+        let before=record;
         assert_eq!(b.key_update(false,&mut record),Err(Error::Exhausted));
+        assert_eq!(record,before);
         assert_eq!(b.close(&mut record),Err(Error::State));
     }
     #[test]
