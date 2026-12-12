@@ -269,3 +269,14 @@ This revision confirms dispatch and retirement. A protocol error could
 also exit the worker without a distinct reply. This is removal by boot
 configuration with retained data. It does not erase private data or
 modify the active boot image.
+
+[Shutdown acknowledgement rerun](removal-ack.json) at 1b45cbe6b710 uses
+the same reviewed a95a1ca controller. Each of the four full-image boots
+also requires the worker's typed reply before final release and kernel
+retirement. All six boots and eight builds passed again with fresh input.
+Both native-only boots kept the private area byte-identical. All 30
+readbacks matched, including the cross-display selection and fresh edit.
+A missing reply, wrong reply, failed dispatch, failed release, repeated
+request and disconnect are covered separately in the host harness. The
+same revision fixes bundled pointer clicks on inactive areas. The host
+compares both cursor positions with a full redraw at all four edges.
