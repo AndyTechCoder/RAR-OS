@@ -67,7 +67,7 @@ def capture(frame):
     return base64.b64encode(ppm).decode("ascii")
 
 
-def boot(arch, scenario, nonce, episode):
+def boot(arch, scenario, nonce, episode, volume):
     if arch == "x86_64":
         shutil.copyfile("/tmp/input.bin", "/tmp/boot.bin")
         shutil.copyfile("/usr/share/OVMF/OVMF_VARS.fd", "/tmp/vars.fd")
@@ -76,6 +76,9 @@ def boot(arch, scenario, nonce, episode):
     # No host paths, filenames, guest commands or shell are accepted.
     mode = {"boot": b"B", "workspace": b"W", "persistence": b"P" if episode == 1 else b"R"}[scenario]
     exchanges = [(b"RAR-LAB:READY", nonce + b"\n" + mode)]
+    if scenario == "persistence":
+        for i in range(4):
+            exchanges.append((f"RAR-LAB:VOLUME-{i}".encode(), volume[i*8:i*8+8] + b"\n"))
     if scenario == "workspace":
         exchanges.extend([(b"RAR-LAB:COMPACT", b"D"), (b"RAR-LAB:WIDE", b"U"),
                           (b"RAR-LAB:RESUME", b"S")])
@@ -111,7 +114,7 @@ def boot(arch, scenario, nonce, episode):
                     if reply is None:
                         result["complete"] = True
                         return result
-                    if trigger != b"RAR-LAB:READY":
+                    if scenario == "workspace" and trigger != b"RAR-LAB:READY":
                         result["frames"].append(capture(len(result["frames"])))
                     proc.stdin.write(reply)
                     proc.stdin.flush()
@@ -140,7 +143,8 @@ def boot(arch, scenario, nonce, episode):
             result["seconds"] = round(time.monotonic() - start, 3)
 
 
-def launch(arch, scenario, expected, nonce, second):
+def launch(arch, scenario, expected, nonce, second, volume):
+    check(re.fullmatch("[0-9a-f]{32}", volume), "volume fixture")
     resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024**2,) * 2)
     check(re.fullmatch("[0-9a-f]{8}", second) and second != nonce, "second challenge")
     check(scenario in ("boot", "workspace", "persistence"), "fixed scenario")
@@ -151,7 +155,7 @@ def launch(arch, scenario, expected, nonce, second):
         f.write(blob)
     with open("/tmp/data.bin", "xb") as f:
         f.truncate(8388608)
-    results = [boot(arch, scenario, nonce.encode(), 1)]
+    results = [boot(arch, scenario, nonce.encode(), 1, volume.encode())]
     if scenario == "persistence" and results[0]["complete"]:
-        results.append(boot(arch, scenario, second.encode(), 2))
+        results.append(boot(arch, scenario, second.encode(), 2, volume.encode()))
     print(json.dumps(results))

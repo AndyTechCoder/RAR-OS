@@ -5,6 +5,7 @@
 #[allow(dead_code)]
 #[path="../platform/model.rs"] mod model;
 mod shared;
+mod ide;
 
 use crate::{boot, fatal, input, model::Mapping, out, paging::Tables, record};
 use core::{arch::asm, mem, ptr};
@@ -33,6 +34,7 @@ impl Board for BootHardware {
         }
         fatal("RAR-PANIC:UART")
     }
+    fn disk(&mut self,a:u64,b:u64)->u64 {ide::transfer(a,b).unwrap_or(DENIED)}
     fn display(&self)->u64 { self.pitch | self.format<<32 }
 }
 
@@ -83,6 +85,16 @@ unsafe fn prepare(info:&boot::BootInfo, image:&elf::Image, id:usize) {
     let stack=base+USER_STACK;
     unsafe{tables.map_user(mapping(STACK,stack,TOP-STACK,true,false),stack,stack+TOP-STACK,false)}
         .unwrap_or_else(|_| fatal("RAR-PANIC:STACK-MAP"));
+    if id<=1 {
+        let start=pool+SHARED;
+        unsafe{tables.map_user(mapping(EXCHANGE,start,EXCHANGE_SIZE,true,false),start,start+EXCHANGE_SIZE,false)}
+            .unwrap_or_else(|_|fatal("RAR-PANIC:TRANSFER-MAP"));
+    }
+    if id==1 {
+        let start=pool+BUFFER;
+        unsafe{tables.map_user(mapping(SECTOR,start,PAGE,true,false),start,start+PAGE,false)}
+            .unwrap_or_else(|_|fatal("RAR-PANIC:SECTOR-MAP"));
+    }
     if id==0 {
         unsafe{tables.map_user(mapping(FRAMEBUFFER,hw.framebuffer,hw.framebuffer_bytes,true,false),
                                hw.framebuffer,hw.framebuffer+hw.framebuffer_bytes,true)}
@@ -114,10 +126,14 @@ pub unsafe fn start(info:&boot::BootInfo)->! {
                 .unwrap_or_else(|_|fatal("RAR-PANIC:RETIRE"));
         }
     }
+    for offset in (SHARED..BUFFER+PAGE).step_by(PAGE as usize) {
+        unsafe{bootstrap.unmap(pool+offset)}.unwrap_or_else(|_|fatal("RAR-PANIC:TRANSFER-RETIRE"));
+    }
     // No bootstrap writable executable aliases remain. Never re-enter it.
     unsafe{
         ptr::addr_of_mut!(STATE).write(Some(Runtime{pool,cpu:Scheduler::new(),image,io:info.platform}));
         arch::install(info.arena);
+        out(0x3f6,2); // nIEN, primary data disk only
     }
     record("RAR-ADAPTIVE:X86-64");
     unsafe{arch::activate(pool,pool+KERNEL_TOP); arch::first(pool+KERNEL_TOP-SAVE)}

@@ -5,6 +5,7 @@
 mod shared;
 mod mmu;
 mod virt;
+mod virtio;
 #[path="../../core/desktop/memory.rs"] mod memory;
 use core::{arch::{asm,global_asm},ptr};
 use shared::{abi::*,elf,self as common};

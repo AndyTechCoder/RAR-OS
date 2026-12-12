@@ -15,3 +15,7 @@ pub const DEAD: u64 = DENIED - 2;
 pub const FRAMEBUFFER: u64 = 0x1000000;
 pub const STACK: u64 = 0xa00000;
 pub const TOP: u64 = 0xd00000;
+pub const DISK:u64=10;
+pub const EXCHANGE:u64=0x1a00000;
+pub const EXCHANGE_SIZE:u64=1024*1024;
+pub const SECTOR:u64=0x1c00000;

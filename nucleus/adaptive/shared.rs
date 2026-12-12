@@ -13,11 +13,14 @@ pub const IMAGE: u64 = 0x100000;
 pub const USER_STACK: u64 = 0x300000;
 pub const KERNEL_STACK: u64 = 0x610000;
 pub const KERNEL_TOP: u64 = 0x630000;
+pub const SHARED: u64 = 0x640000;
+pub const BUFFER: u64 = 0x740000;
 
 pub trait Board {
     fn input(&mut self) -> Option<u8>;
     fn output(&mut self, value: u8);
     fn display(&self) -> u64;
+    fn disk(&mut self, _a:u64, _b:u64) -> u64 { DENIED }
 }
 
 #[derive(Clone,Copy)]
@@ -106,6 +109,7 @@ impl Scheduler {
                 0
             }
             DISPLAY if from==0 => io.display(),
+            DISK if from==1 => io.disk(a,b),
             _ => DENIED,
         }
     }
@@ -119,6 +123,7 @@ mod tests {
         fn input(&mut self)->Option<u8> { self.0+=1; Some(10) }
         fn output(&mut self,_:u8){self.0+=1;}
         fn display(&self)->u64{640}
+        fn disk(&mut self,_:u64,_:u64)->u64{42}
     }
     #[test]
     fn bounded_channels_revocation_and_preemption() {
@@ -151,9 +156,11 @@ mod tests {
                 assert_eq!(s.call(op,65,0,&mut io),DENIED);
             }
             assert_eq!(s.call(SEND,2,40,&mut io),DENIED);
+            assert_eq!(s.call(DISK,0,0,&mut io),if s.current==1 {42} else {DENIED});
         }
         assert_eq!(io.0,0);
         s.next();
+        assert_eq!(s.call(DISK,0,0,&mut io),DENIED);
         for _ in 0..4096 { assert_eq!(s.call(OUTPUT,65,0,&mut io),0); }
         assert_eq!(s.call(OUTPUT,65,0,&mut io),DENIED);
         assert_eq!(io.0,4096);

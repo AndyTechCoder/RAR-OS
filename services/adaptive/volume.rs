@@ -129,6 +129,9 @@ impl Volume {
         if let [Some(a),Some(b)]=choices {
             if a.generation!=b.generation+1 || a.transaction<=b.transaction {return Err(Error::Corrupt);}
         }
+        // An erased newer header is indistinguishable from an unused bank.
+        // Never resume writes across that ambiguity.
+        if choices[1].is_none() {read_only=true;}
         let last_transaction=choices[0].map_or(0,|h|h.transaction);
         for h in choices.into_iter().flatten(){
             if h.size>scratch.len() || scratch.len()>MAX {return Err(Error::Capacity);}
@@ -152,7 +155,6 @@ impl Volume {
         if transaction<=self.last_transaction {return Err(Error::Stale);}
         let generation=self.generation().checked_add(1).ok_or(Error::Capacity)?;
         let h=Header::from_tree(tree,generation,transaction)?;
-        let header=h.header(&self.key)?;
         if Self::headers(disk)?!=self.headers {
             self.read_only=true;
             return Err(Error::Stale);
@@ -166,6 +168,7 @@ impl Volume {
         }
         self.read_only=true;
         self.last_transaction=transaction;
+        let header=h.header(&self.key)?;
         let base=bank(generation);
         disk.write(base,&ZERO).map_err(|_|Error::Uncertain)?;
         disk.flush().map_err(|_|Error::Uncertain)?;
@@ -285,6 +288,15 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn zero_newest_header_is_not_a_writable_mount(){
+        let (mut disk,_)=seeded();
+        disk.pages.insert(BANK,ZERO);
+        let mut scratch=[0;2000];
+        let (after,_)=Volume::mount(&mut disk,KEY,&mut scratch).unwrap();
+        assert_eq!(after.generation(),1);
+        assert!(after.read_only());
     }
     #[test]
     fn stale_writer_and_cross_bank_replay() {

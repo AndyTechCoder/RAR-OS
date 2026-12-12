@@ -1,0 +1,231 @@
+//! User-mode document service and requestor. The fixed IPC window transfers
+//! one snapshot. Payloads are copied before validation and never executed.
+use crate::native::{abi::*,call,exit,line,read,ticks,yield_now};
+use crate::services::{sha256::sha256,tree::{Tree,MAX},volume::{Block,Error,Sector,Volume}};
+
+fn send(to:u64,word:u32){
+    if call(SEND,to,word.into())!=0 {exit();}
+}
+fn receive(from:u64)->u32 {
+    let end=ticks()+2000;
+    loop {
+        match call(RECV,from,0) {
+            RETRY if ticks()<end=>yield_now(),
+            value=>return u32::try_from(value).unwrap(),
+        }
+    }
+}
+
+fn outbox(bytes:&[u8]){
+    assert!(bytes.len()<=EXCHANGE_SIZE as usize);
+    // SAFETY: mapped solely in the two roles. No references into this
+    // untrusted IPC page escape. Volatile avoids assumptions about a peer.
+    for (i,&v) in bytes.iter().enumerate(){unsafe{(EXCHANGE as *mut u8).add(i).write_volatile(v);}}
+}
+fn inbox(bytes:&mut[u8]){
+    assert!(bytes.len()<=EXCHANGE_SIZE as usize);
+    for (i,v) in bytes.iter_mut().enumerate(){*v=unsafe{(EXCHANGE as *const u8).add(i).read_volatile()};}
+}
+
+#[cfg(target_arch="x86_64")]
+mod ata {
+    use super::*;
+    use crate::pio::{Command,Device,Identity,Io,Register};
+    pub struct Bus(usize);
+
+    fn reg(op:u64,byte:u8)->Result<(),()> {
+        if call(DISK,op,byte.into())==0 {Ok(())}else{Err(())}
+    }
+
+    impl Io for Bus {
+        fn status(&mut self)->Result<u8,()>{u8::try_from(call(DISK,1,0)).map_err(|_|())}
+        fn register(&mut self,r:Register,v:u8)->Result<(),()> {
+            reg(match r {Register::Count=>2,Register::LbaLow=>3,Register::LbaMid=>4,
+                         Register::LbaHigh=>5,Register::Head=>6},v)
+        }
+        fn command(&mut self,c:Command)->Result<(),()> {
+            self.0=0;
+            reg(7,match c {Command::Identify=>0xec,Command::Read=>0x20,Command::Write=>0x30,
+                           Command::Flush=>0xe7})
+        }
+        fn read_word(&mut self)->Result<u16,()>{
+            if self.0==0 {reg(8,0)?;}
+            if self.0>=256 {return Err(());}
+            // SAFETY: sole owner, sector transfer finished before first read.
+            let value=unsafe{(SECTOR as *const u16).add(self.0).read_volatile()};
+            self.0+=1;
+            Ok(value)
+        }
+        fn write_word(&mut self,value:u16)->Result<(),()>{
+            if self.0>=256 {return Err(());}
+            // SAFETY: no device DMA to this page, 256 aligned words.
+            unsafe{(SECTOR as *mut u16).add(self.0).write_volatile(value);}
+            self.0+=1;
+            if self.0==256 {reg(9,0)?;}
+            Ok(())
+        }
+        fn yield_cpu(&mut self)->Result<(),()>{yield_now();Ok(())}
+    }
+
+    pub struct Media(Device<Bus>);
+    impl Media {
+        pub fn open()->Result<Self,Error>{
+            let mut identity=Identity{sectors:16384,serial:[b' ';20],model:[b' ';40]};
+            let serial=b"RAR-LAB-DATA-01";
+            let model=b"QEMU HARDDISK";
+            identity.serial[..serial.len()].copy_from_slice(serial);
+            identity.model[..model.len()].copy_from_slice(model);
+            Device::identify(Bus(0),identity).map(Self).map_err(|_|Error::Io)
+        }
+    }
+    impl Block for Media {
+        fn read(&mut self,lba:u32,out:&mut Sector)->Result<(),Error>{
+            *out=self.0.read512(lba).map_err(|_|Error::Io)?;
+            Ok(())
+        }
+        fn write(&mut self,lba:u32,data:&Sector)->Result<(),Error>{
+            self.0.write512(lba,data).map_err(|_|Error::Io)
+        }
+        fn flush(&mut self)->Result<(),Error>{self.0.flush().map_err(|_|Error::Io)}
+    }
+}
+
+#[cfg(target_arch="aarch64")]
+mod mmio {
+    use super::*;
+    pub struct Media;
+    impl Media {
+        pub fn open()->Result<Self,Error>{Ok(Self)}
+        fn operation(&self,op:u64,lba:u32)->Result<(),Error>{
+            if call(DISK,op,lba.into())!=0 {return Err(Error::Io);}
+            Ok(())
+        }
+    }
+    impl Block for Media {
+        fn read(&mut self,lba:u32,out:&mut Sector)->Result<(),Error>{
+            self.operation(0,lba)?;
+            // SAFETY: fixed mapping exists only in this task, never DMA.
+            unsafe{core::ptr::copy_nonoverlapping(SECTOR as *const u8,out.as_mut_ptr(),512);}
+            Ok(())
+        }
+        fn write(&mut self,lba:u32,data:&Sector)->Result<(),Error>{
+            unsafe{core::ptr::copy_nonoverlapping(data.as_ptr(),SECTOR as *mut u8,512);}
+            self.operation(1,lba)
+        }
+        fn flush(&mut self)->Result<(),Error>{self.operation(2,0)}
+    }
+}
+#[cfg(target_arch="aarch64")] use mmio::Media;
+#[cfg(target_arch="x86_64")] use ata::Media;
+
+const CREATE:u32=1;
+const MOUNT:u32=2;
+const SAVE:u32=0x10000000;
+const STOP:u32=3;
+
+fn serve()->Result<(),Error>{
+    let request=receive(0);
+    let mut seed=[0;32];
+    inbox(&mut seed);
+    let key=sha256(&seed).map_err(|_|Error::Invalid)?;
+    let mut medium=Media::open()?;
+    // This task owns its entire static scratch in its private address space.
+    let scratch=unsafe{&mut *core::ptr::addr_of_mut!(STAGING)};
+    let mut volume=match request {
+        CREATE=>{
+            let vol=Volume::provision_lab(&mut medium,key)?;
+            send(0,1);
+            vol
+        }
+        MOUNT=>{
+            let (vol,size)=Volume::mount(&mut medium,key,scratch)?;
+            if vol.read_only() || vol.generation()!=2 {return Err(Error::Corrupt);}
+            outbox(&scratch[..size]);
+            send(0,size as u32);
+            return Ok(());
+        }
+        _=>return Err(Error::Invalid),
+    };
+    for transaction in 1..=2 {
+        let size=receive(0).checked_sub(SAVE).ok_or(Error::Invalid)? as usize;
+        let bytes=scratch.get_mut(..size).ok_or(Error::Capacity)?;
+        inbox(bytes);
+        let tree=Tree::open(bytes,size).map_err(|_|Error::Corrupt)?;
+        volume.commit(&mut medium,&tree,transaction)?;
+        send(0,size as u32);
+    }
+    Ok(())
+}
+
+pub fn service()->! {
+    // Stay alive after publishing the last response. Exit revokes mailboxes.
+    if serve().is_err() {send(0,0);}
+    let _=receive(0);
+    exit()
+}
+
+static mut STAGING:[u8;MAX]=[0;MAX];
+
+fn save(t:&Tree<'_>){
+    let snapshot=t.snapshot();
+    outbox(snapshot);
+    send(1,SAVE+snapshot.len()as u32);
+    assert_eq!(receive(1)as usize,snapshot.len());
+}
+
+/// Independent lab user journey. The second guest knows no old in-memory
+/// state and receives a new serial challenge and the same public volume seed.
+pub fn journey(mode:u8,challenge:&[u8]) {
+    assert_eq!(call(DISK,0,0),DENIED);
+    let mut seed=[0;32];
+    for i in 0..4 {
+        let mut trigger=*b"RAR-LAB:VOLUME-0";
+        trigger[15]+=i as u8;
+        line(&trigger);
+        let deadline=ticks()+500;
+        for v in &mut seed[8*i..8*i+8] {
+            *v=read(deadline).unwrap();
+            assert!(v.is_ascii_hexdigit());
+        }
+        assert_eq!(read(deadline),Some(b'\n'));
+    }
+    outbox(&seed);
+    // Separate static object in each task's own address space. Called once.
+    let storage=unsafe{&mut *core::ptr::addr_of_mut!(STAGING)};
+    if mode==b'P' {
+        send(1,CREATE);
+        assert_eq!(receive(1),1);
+        let mut t=Tree::fresh(storage).unwrap();
+        let docs=t.mkdir(0,"Documents").unwrap();
+        let plan=t.create(docs,"Outline",b"Planning session").unwrap();
+        let draft=t.create(docs,"Draft",challenge).unwrap();
+        save(&t);
+        line(b"RAR-DATA:COMMIT-1");
+        let archive=t.mkdir(0,"Archive").unwrap();
+        let copy=t.copy(plan,archive,"Prior").unwrap();
+        t.trash(copy).unwrap();
+        t.restore(copy).unwrap();
+        t.rename(draft,docs,"Session").unwrap();
+        let value=[b'x';16384];
+        t.write(plan,1,&value).unwrap();
+        save(&t);
+        line(b"RAR-DATA:COMMIT-2");
+    } else {
+        assert_eq!(mode,b'R');
+        send(1,MOUNT);
+        let size=receive(1) as usize;
+        assert!(size>16384 && size<=MAX);
+        inbox(&mut storage[..size]);
+        let t=Tree::open(storage,size).unwrap();
+        assert_eq!(t.count(),5);
+        assert_eq!(t.get(t.resolve(ROOT,"Archive/Prior").unwrap()).unwrap().data,b"Planning session");
+        assert_eq!(t.get(t.resolve(ROOT,"Documents/Outline").unwrap()).unwrap().data,&[b'x';16384]);
+        let value=t.get(t.resolve(ROOT,"Documents/Session").unwrap()).unwrap().data;
+        assert!(value.len()==8 && value.iter().all(u8::is_ascii_hexdigit));
+        let mut proof=*b"RAR-DATA:PRIOR=00000000";
+        proof[15..].copy_from_slice(value);
+        line(&proof);
+    }
+    send(1,STOP);
+}
+use crate::services::tree::ROOT;

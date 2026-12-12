@@ -25,12 +25,17 @@ pub fn record(message:&str) {
     for b in message.bytes().chain([10]) {transmit(b);}
 }
 
-pub struct Hardware;
+pub const BLOCK:u64=0x0a000000;
+pub const DMA:u64=0x46000000;
+pub struct Hardware {disk:crate::virtio::Disk}
 impl Board for Hardware {
     fn input(&mut self)->Option<u8> {
         if read(UART+0x18)&16==0 {Some(read(UART) as u8)} else {None}
     }
     fn output(&mut self,byte:u8) {transmit(byte);}
+    fn disk(&mut self,a:u64,b:u64)->u64 {
+        self.disk.transfer(a,b).unwrap_or(crate::shared::abi::DENIED)
+    }
     fn display(&self)->u64 {640 | (1u64<<32)}
 }
 
@@ -78,7 +83,7 @@ pub fn init()->Hardware {
     write(UART+0x2c,0x70);
     write(UART+0x30,0x301);
     framebuffer();
-    Hardware
+    Hardware{disk:crate::virtio::Disk::new()}
 }
 
 fn arm_timer() {

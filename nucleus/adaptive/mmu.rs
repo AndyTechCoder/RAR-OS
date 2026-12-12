@@ -95,6 +95,10 @@ pub unsafe fn prepare(id:usize, image:&elf::Image, program:&[u8]) {
             t.add(s.start,dst,s.end-s.start,flags);
         }
         t.add(STACK,root+USER_STACK,TOP-STACK,NORMAL|EL0|NX);
+        t.kernel(virt::BLOCK,virt::BLOCK+0x4000,DEVICE|NX);
+        t.kernel(virt::DMA,virt::DMA+0x5000,NORMAL|NX);
+        if id<=1 { t.add(EXCHANGE,POOL+SHARED,EXCHANGE_SIZE,NORMAL|EL0|NX); }
+        if id==1 { t.add(SECTOR,POOL+BUFFER,PAGE,NORMAL|EL0|NX); }
         if id==0 {
             t.add(FRAMEBUFFER,virt::PIXELS,virt::SCREEN_SIZE,NORMAL|EL0|NX);
         }

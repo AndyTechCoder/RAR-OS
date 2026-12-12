@@ -187,12 +187,13 @@ def main(controller, source, arch, scenario):
     require(images["build"]["id"] != images["launch"]["id"], "image separation")
     nonce = secrets.token_hex(4)
     second = secrets.token_hex(4)
+    volume = secrets.token_hex(16)
     require(nonce != second, "challenge collision")
     directory = WORK / (rev[:12] + "-" + arch + "-" + scenario + "-" + nonce)
     directory.mkdir(mode=0o700, parents=True, exist_ok=False)
     print(directory, flush=True)
     records = []
-    summary = dict(source=rev, controller=pin, arch=arch, scenario=scenario, nonce=nonce, second=second,
+    summary = dict(source=rev, controller=pin, arch=arch, scenario=scenario, nonce=nonce, second=second, volume=volume,
                    images=images, runner=platform.uname()._asdict(),
                    os=platform.freedesktop_os_release()["PRETTY_NAME"],
                    docker=command([*DOCKER, "version", "--format", "{{.Server.Version}}"]).decode().strip(),
@@ -204,7 +205,7 @@ def main(controller, source, arch, scenario):
                               "build-" + suffix, records) for suffix in ("a", "b")]
         blob = images_out[0]
         require(blob == images_out[1] and 1024 <= len(blob) <= 16 * MIB, "reproducibility")
-        call = f"launch({arch!r},{scenario!r},{sha(blob)!r},{nonce!r},{second!r})"
+        call = f"launch({arch!r},{scenario!r},{sha(blob)!r},{nonce!r},{second!r},{volume!r})"
         result = execute(pin, images, "launch", call, blob, directory, "launch", records)
         boots = json.loads(result)
         require(len(boots) == (2 if scenario == "persistence" else 1), "boot count")

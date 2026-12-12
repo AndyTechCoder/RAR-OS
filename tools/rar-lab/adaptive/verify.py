@@ -57,6 +57,15 @@ def verify(directory):
         events = transcript(serial, run["arch"], token)
         if run["scenario"] == "boot":
             require(events[-2] == "RAR-APP:IPC-OK" and not boot["frames"], "unexpected boot events")
+        if run["scenario"] == "persistence":
+            expected = [f"RAR-LAB:VOLUME-{i}" for i in range(4)]
+            if not episodes:
+                expected += ["RAR-DATA:COMMIT-1", "RAR-DATA:COMMIT-2"]
+            else:
+                expected += ["RAR-DATA:PRIOR=" + run["nonce"]]
+                require(boot["disk"] == episodes[0]["disk"], "readback modified disk")
+            require(events[events.index("RAR-APP:IPC-OK")+1:-1] == expected, "volume proof")
+            require(boot["disk"] != sha(bytes(8388608)), "blank disk")
         episodes.append(dict(events=events, elapsed_ms=boot["elapsed_ms"], disk=boot["disk"],
                              serial_sha256=sha(serial), status=boot["status"],
                              frames=[sha(base64.b64decode(v, validate=True)) for v in boot["frames"]]))

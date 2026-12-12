@@ -56,3 +56,8 @@ tree. Corruption leaves the previous intact snapshot available read-only, or
 an explicit error if neither survives. No merge or automatic repair. Old
 plaintext does not enter other owners' workspaces. Migration requires an
 independent signed reader and write to another volume.
+
+A single surviving bank, even with an all-zero peer header, mounts read-only.
+An empty bank cannot distinguish an interrupted write from rollback. A new
+volume commits its first two revisions in one writer session. Durable rollback
+protection against replacement of both banks requires an independent counter.

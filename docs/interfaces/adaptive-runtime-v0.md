@@ -86,3 +86,35 @@ stack alignment, execution outside the image and W+X pages. A deliberate
 read above one worker stack must raise a lower-EL translation fault and the
 other two workers have to obtain a hardware tick and process fresh IPC.
 No general board discovery or permission to flash a device follows.
+
+## Data service • fixed synthetic disk only
+
+Operation 10 is reserved for the document service (role 1), which cannot
+access the framebuffer or input. Only roles 0 and 1 map a common 1 MiB
+exchange window at 0x1a00000. Only role 1 maps a 512-byte transfer area on
+the page at 0x1c00000. The kernel uses the latter address exclusively, with
+no caller-selected memory, MMIO or port number. A single CPU and the private
+IPC ordering transfer ownership. The service treats all exchange bytes as
+untrusted and copies to private memory before parsing. No native package or
+foreign worker receives an implicit disk grant.
+
+ARM uses read, write and flush operations 0,1,2 with a sector below 16384
+(zero for flush). The approved virtio MMIO block function has a private
+split ring, one outstanding request and fixed descriptor addresses. The
+device can DMA only through a trusted QEMU implementation. No physical
+device, device passthrough or guest-provided descriptor chains are supported.
+Changes of device identity, feature rejection, timeout or protocol failure
+disable the adapter. x86 uses the existing bounded PIO state machine and
+a fixed primary-master port adapter. Suboperations 1–9 are alternate status,
+sector count, LBA low, mid and high, head, command, sector in and sector out.
+No reset, DMA, slave selection, other port or other drive is available.
+
+A P/R pair uses the same fresh, public 128-bit test fixture supplied in four
+8-character lines after VOLUME-0 through VOLUME-3. It is not a real key.
+Only P provisions the blank disk and writes. R mounts and checks content
+without provisioning. The sector service accepts one bounded request from
+the shell at a time. After the IPC probe, commands 1 and 2 provision and
+mount. Subsequent commands 0x10000000 | length commit an entire verified
+tree (1 MiB maximum). Responses are byte lengths or zero on failure. The
+service stops on protocol or IO failure and never retries a write. Keys
+from the P/R pair cannot authorize any other disk, boot or account.

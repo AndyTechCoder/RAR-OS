@@ -85,3 +85,9 @@ Each x86 episode starts with a fresh byte copy of the input image in bounded
 build and is deliberately absent. Firmware variables also reset each episode.
 The read-only container root remains enforced. Only data.bin is carried
 between fresh boots inside a single persistence test.
+
+For persistence, the reviewed controller generates an independent 128-bit test
+fixture for the new synthetic volume, delivered in four fixed chunks over UART.
+The second guest must read the first guest's challenge from a named document,
+check the saved files and return without changing the device digest. The test
+keeps no keys or user content from outside the lab.

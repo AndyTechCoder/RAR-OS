@@ -4,6 +4,17 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #[path="../../core/desktop/memory.rs"] mod memory;
 #[path="../../sdk/adaptive/native.rs"] mod native;
+#[allow(dead_code,unused_attributes)]
+#[path="../../services/adaptive/lib.rs"] mod services;
+#[cfg(target_arch="x86_64")]
+#[allow(dead_code)]
+#[path="../../services/modern/pio.rs"] mod pio;
+#[cfg(target_arch="x86_64")]
+#[allow(dead_code)]
+#[path="../../services/modern/vault.rs"] mod vault;
+#[cfg(target_arch="x86_64")]
+pub use services::{sha256,aead as chacha20poly1305};
+mod storage;
 use native::{abi::*,call,exit,line,read,ticks,yield_now};
 
 #[panic_handler]
@@ -33,6 +44,7 @@ fn worker(id:u64)->! {
         if let Ok(value)=u32::try_from(call(RECV,0,0)){
             let answer=value.rotate_left(id as u32)^0x52415200;
             assert_eq!(call(SEND,0,answer.into()),0);
+            if id==1 {storage::service();}
             count+=1;
             if count==2 {exit();}
         }
@@ -68,7 +80,7 @@ pub extern "C" fn _start(id:u64)->! {
         assert!(b.is_ascii_hexdigit());
     }
     assert_eq!(read(deadline),Some(b'\n'));
-    assert_eq!(read(deadline),Some(b'B'));
+    let mode=read(deadline).unwrap();
     let value=u32::from_str_radix(core::str::from_utf8(&text[14..]).unwrap(),16).unwrap();
     probe(1,value);
     probe(3,!value);
@@ -76,6 +88,11 @@ pub extern "C" fn _start(id:u64)->! {
     assert_eq!(call(SEND,2,0),DENIED);
     line(&text);
     line(b"RAR-APP:IPC-OK");
+    match mode {
+        b'B'=>(),
+        b'P'|b'R'=>storage::journey(mode,&text[14..]),
+        _=>panic!(),
+    }
     line(b"RAR-LAB:COMPLETE");
     exit()
 }
