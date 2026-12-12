@@ -10,6 +10,7 @@ use super::{
 };
 use core::fmt::Write;
 
+pub const COPY_BYTES:usize=4096;
 pub const PANEL:Display=Display{id:1,width:320,height:480,scale:100};
 pub const EXTERNAL:Display=Display{id:2,width:640,height:480,scale:100};
 
@@ -38,6 +39,8 @@ pub struct Workspace<'a>{
     docs:Tree<'a>,
     pub seat:Seat,
     pub note:Editor<'a>,
+    copy:Text<COPY_BYTES>,
+    copied_from:u32,
     pub terminal:Terminal,
     pub preferences:Preferences,
     pub folder:u32,
@@ -75,7 +78,7 @@ impl<'a> Workspace<'a>{
         };
         let mut instances=[Instance{id:0,status:Life::Closed};4];
         instances[0]=Instance{id:1,status:Life::Foreground};
-        Ok(Self{session,docs,note,seat:Seat::new(PANEL,TOUCH)?,terminal:Terminal::new(),
+        Ok(Self{session,docs,note,copy:Text::new(),copied_from:ROOT,seat:Seat::new(PANEL,TOUCH)?,terminal:Terminal::new(),
                 preferences,folder,selected:id,first_visible:0,trash:false,dialog:None,
                 field:Text::new(),keyboard:false,keys:Keys::Letters,cursor:None,captured:[None;11],focus:Focus::Editor,
                 error:None,save_error:None,gallery:0,app_library:false,app:App::Notes,instances,next_instance:2,readonly,
@@ -100,6 +103,17 @@ impl<'a> Workspace<'a>{
     pub fn app(&self)->App{self.app}
     pub fn instance(&self,app:App)->Instance{self.instances[app.index()]}
     pub fn read_only(&self)->bool{self.readonly}
+    fn clear_copy(&mut self){
+        self.copy.clear();
+        self.copied_from=ROOT;
+    }
+    pub fn has_copy(&self)->bool{
+        self.app==App::Notes&&self.copied_from==self.note.document()&&
+            !self.copy.as_str().is_empty()&&self.note_available()
+    }
+    pub fn can_paste(&self)->bool{
+        self.has_copy()&&self.may_edit().is_ok()&&self.note.fits(self.copy.as_str().len())
+    }
     pub fn note_available(&self)->bool {
         self.docs.get(self.note.document()).is_ok_and(|item|item.version==self.note.version())
     }
@@ -115,6 +129,7 @@ impl<'a> Workspace<'a>{
             self.note_folder=doc.parent;
             if doc.version!=self.note.version(){
                 self.note.open(&self.docs,doc.id)?;
+                self.clear_copy();
             }
         }
         let count=if self.trash{self.docs.trash_items().count()}else{self.docs.list(self.folder)?.count()};
@@ -176,6 +191,7 @@ impl<'a> Workspace<'a>{
         }
         dst.status=Life::Foreground;
         self.instances[self.app.index()].status=Life::Background;
+        self.clear_copy();
         self.app=target;
         self.focus=self.normal_focus();
         self.keyboard=false;self.keys=Keys::Letters;
@@ -206,6 +222,7 @@ impl<'a> Workspace<'a>{
         Ok(())
     }
     pub fn leave_surface(&mut self){
+        self.clear_copy();
         self.seat.cancel_contacts();
         self.captured.fill(None);
         self.cursor=None;
@@ -255,6 +272,7 @@ impl<'a> Workspace<'a>{
             if id!=self.note.document() || (!self.note.dirty() && item.version!=self.note.version()){
                 self.note.open(&self.docs,id)?;
                 self.note_folder=item.parent;
+                self.clear_copy();
             }
             self.selected=id;
             self.switch(App::Notes)?;
@@ -355,7 +373,7 @@ impl<'a> Workspace<'a>{
                 let id=self.selected;
                 let parent=self.docs.get(id)?.parent;
                 self.docs.rename(id,parent,name)?;
-                if id==self.note.document(){self.note.open(&self.docs,id)?;}
+                if id==self.note.document(){self.note.open(&self.docs,id)?;self.clear_copy();}
                 id
             }
         };
@@ -470,6 +488,36 @@ impl<'a> Workspace<'a>{
             Recall if self.app==App::Terminal&&self.terminal.can_recall()=>{
                 self.terminal.recall();
                 self.focus=Focus::Command;
+            }
+            CutText|CopyText if self.app==App::Notes && self.note_available()=>{
+                let pos=self.note.position();
+                let selection=pos.selection();
+                if selection.is_empty(){return Err(Failure::Busy);}
+                let mut item=Text::<COPY_BYTES>::new();
+                item.push(&self.note.text()[selection])?;
+                if action==CutText{
+                    self.may_edit()?;
+                    self.note.delete(false,now)?;
+                }else{
+                    self.note.select(pos.caret,pos.caret)?;
+                }
+                self.copy=item;
+                self.copied_from=self.note.document();
+                self.focus=Focus::Editor;
+            }
+            PasteText if self.has_copy()=>{
+                self.may_edit()?;
+                self.note.insert(self.copy.as_str(),now)?;
+                self.focus=Focus::Editor;
+            }
+            SelectText if self.app==App::Notes && self.note_available()=>{
+                self.note.select(0,self.note.text().len())?;
+                self.focus=Focus::Editor;
+            }
+            EndSelection if self.app==App::Notes=>{
+                let at=self.note.position().caret;
+                self.note.select(at,at)?;
+                self.focus=Focus::Editor;
             }
             Undo|Redo if self.app==App::Notes=>{
                 self.may_edit()?;

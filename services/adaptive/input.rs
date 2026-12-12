@@ -10,7 +10,7 @@ use super::{
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Key {
     Tab(bool), Enter, Escape, Backspace, Undo, Redo, Save, New, Switch(App),
-    Move(Movement,bool), Scroll(bool), Recall, Delete, SelectAll,
+    Move(Movement,bool), Scroll(bool), Recall, Delete, SelectAll, Cut, Copy, Paste,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Dispatch { Redraw(Rect), Edit([Rect;4]), Mode, Save, Finish, Applications, Ignored }
@@ -39,12 +39,15 @@ fn edit(w:&mut Workspace<'_>,epoch:u64,device:u8,text:&str,now:u64)->Result<Disp
         return Ok(Dispatch::Redraw(Scene::new(w).g.screen));
     }
     let old=w.note.position();
+    let paste=w.can_paste();
     let controls=(!w.note.dirty(),w.note.can_undo(),w.note.can_redo());
     let first=Scene::new(w).rows().enumerate().find(|(_,row)|row.end>=old.selection().start);
     w.commit_text(epoch,device,text,now)?;
     reveal(w)?;
     let scene=Scene::new(w);
     let g=scene.g;
+    // Clearing the selection also restores the header and title controls.
+    if !old.selection().is_empty()||paste!=w.can_paste(){return Ok(Dispatch::Redraw(g.screen));}
     let mut damage=[Rect::default();4];
     let new=w.note.position();
     let mut body=g.body;
@@ -97,7 +100,8 @@ fn activate(w:&mut Workspace<'_>,action:Action,now:u64,point:Option<(i32,i32)>)-
         _=>(),
     }
     if w.focus==Focus::Editor&&matches!(action,Action::Key(_)|Action::Erase|Action::Submit|
-                                        Action::Undo|Action::Redo|Action::Keyboard){
+                                        Action::Undo|Action::Redo|Action::Keyboard|Action::CutText|
+                                        Action::CopyText|Action::PasteText|Action::EndSelection){
         reveal(w)?;
     }
     Ok(Dispatch::Redraw(Scene::new(w).g.screen))
@@ -184,7 +188,7 @@ pub fn frame(w:&mut Workspace<'_>,frame:Frame<'_>,now:u64)->Result<Dispatch,Fail
                 6=>Key::Undo,7=>Key::Redo,8=>Key::Save,9=>Key::New,10..=15|21..=26=>Key::Move(
                     [Movement::Left,Movement::Right,Movement::Up,Movement::Down,Movement::Start,Movement::End]
                     [usize::from(code-if code>=21{21}else{10})],code>=21),
-                27=>Key::SelectAll,
+                27=>Key::SelectAll,28=>Key::Cut,29=>Key::Copy,30=>Key::Paste,
                 16=>Key::Scroll(true),17=>Key::Scroll(false),18=>Key::Delete,19=>Key::Recall,
                 31..=34=>Key::Switch(App::ALL[usize::from(code-31)]),
                 _=>return Err(Failure::Unsupported),
@@ -227,15 +231,19 @@ pub fn key(w:&mut Workspace<'_>,epoch:u64,k:Key,now:u64)->Result<Dispatch,Failur
         Key::Backspace=>Action::Erase,
         Key::Undo=>Action::Undo, Key::Redo=>Action::Redo, Key::Save=>Action::Save,
         Key::New=>Action::New,Key::Switch(a)=>Action::Switch(a),
-        Key::SelectAll if w.app()==App::Notes && w.focus==Focus::Editor && w.note_available()=>{
-            w.note.select(0,w.note.text().len())?;
-            return Ok(Dispatch::Redraw(Scene::new(w).g.screen));
-        }
+        Key::SelectAll if w.focus==Focus::Editor=>Action::SelectText,
+        Key::Cut if w.focus==Focus::Editor=>Action::CutText,
+        Key::Copy if w.focus==Focus::Editor=>Action::CopyText,
+        Key::Paste if w.focus==Focus::Editor=>Action::PasteText,
         Key::Move(m,extend)=>{
-            let prior=w.note.position().top;
+            let previous=w.note.position();
+            let prior=previous.top;
             w.navigate(epoch,m,extend)?;
             reveal(w)?;
             let g=Scene::new(w).g;
+            if !previous.selection().is_empty() || !w.note.position().selection().is_empty(){
+                return Ok(Dispatch::Redraw(g.screen));
+            }
             if w.note.position().top!=prior{
                 return Ok(Dispatch::Edit([g.body,g.footer,Rect::default(),Rect::default()]));
             }

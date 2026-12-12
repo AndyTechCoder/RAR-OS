@@ -60,7 +60,7 @@ pub fn parse(input:&[u8])->Result<Frame<'_>,Invalid>{
             if position.x>=bounds.width||position.y>=bounds.height{return Err(Invalid::Mode);}
             Event::Contact{device,slot,phase,position}
         }
-        b'C' if matches!(input[2],1..=27|31..=34)=>Event::Key(input[2]),
+        b'C' if matches!(input[2],1..=34)=>Event::Key(input[2]),
         b'Z' if matches!(input[2],100|110|125)=>Event::Scale(u16::from(input[2])),
         b'I'|b'K'=>{
             let text=str::from_utf8(&input[3..]).map_err(|_|Invalid::Encoding)?;
@@ -95,7 +95,7 @@ mod tests{
             assert!(parse(&long).is_err());
         }
         for &bad in &[&b"U\x02\x01\x01"[..],b"I\x01\x01\xff",b"T\0\0\0\0\0",b"K\x01\x01\n",b"S\0",
-                      b"D\x01\x02\x80\x02\xe0\x01\x08",b"I\x01\xff",b"I\x01\0",b"C\x04\x1c",
+                      b"D\x01\x02\x80\x02\xe0\x01\x08",b"I\x01\xff",b"I\x01\0",b"C\x04\x23",
                       b"G\x01\x01\x0a\0\0\0\0\0",b"G\x02\x02\x01\x03\0\0\0\0",
                       b"G\x02\x01\x01\x04\0\0\0\0",b"G\x01\x01\0\x01\x40\x01\0\0",
                       b"G\x02\x02\0\x02\0\0\xe0\x01",b"G\x02\x04\0\0\0\0\0\0",b"P\x03\x80\x02\0\0"]{

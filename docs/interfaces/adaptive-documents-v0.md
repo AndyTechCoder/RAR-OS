@@ -152,3 +152,22 @@ and from reopening a healthy volume.
 Read-only is enforced at the volume and workspace. The underlying virtual
 device remains the same. This is a deterministic interruption experiment.
 It cannot establish real power-loss or hardware flush guarantees.
+
+## Native editor history and local copy
+
+Every insertion, cut or replacement must be undoable when accepted.
+Keep up to 24 complete interactions in a 12 KiB byte log. Charge both
+removed and inserted bytes. Evict only whole oldest edits when space
+runs out. Refuse an operation larger than the whole budget before any
+mutation, retaining text, selection and both history directions. When
+branching after undo, discard the redo tail. A successful save retains
+the history. Opening another note clears it.
+
+The native Notes editor can hold one private selection of up to 4 KiB.
+A cut must fit in full, require a writable current note and store the
+selection exactly once. Copy cannot erase text. Paste requires the same
+active note and revision checks as typing. It replaces the selection
+atomically and never truncates a UTF-8 sequence. Clear the private copy
+when the document, native app, active profile or surface changes. It
+is not a keyboard, file, session or cross-app service. Do not persist,
+expose or log the buffer. This draft provides no global clipboard.

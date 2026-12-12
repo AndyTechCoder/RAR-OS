@@ -214,3 +214,125 @@ fn button_cannot_rearm_after_drag_duplicate_or_other_input() {
     send(&mut w, Event::Touch(110, 450), 5).unwrap();
     assert_eq!(w.app(), App::Files);
 }
+
+fn tap_action(w: &mut Workspace<'_>, action: Action) {
+    let s = Scene::new(w);
+    let mut chosen = None;
+    let mut rects = Vec::new();
+    s.visit(|c| {
+        if !c.interactive() {
+            return;
+        }
+        let r = c.node.bounds;
+        assert_eq!(r.clip(s.g.screen), r);
+        for &(a, b) in &rects {
+            assert!(
+                r.clip(b).empty(),
+                "overlap {:?} {a:?} in {:?}",
+                c.node.action,
+                s.g.screen
+            );
+        }
+        rects.push((c.node.action, r));
+        if c.node.action == action {
+            chosen = Some(r);
+        }
+    });
+    let r = chosen.unwrap_or_else(|| panic!("expected {action:?}"));
+    let (x, y) = r.center();
+    assert_eq!(s.hit(x, y), Some(action));
+    let d = w.seat.active();
+    let (x, y) = (d.to_pixels(x as u16), d.to_pixels(y as u16));
+    let event = if w.seat.inputs() & TOUCH != 0 {
+        Event::Touch(x, y)
+    } else {
+        Event::Click(x, y)
+    };
+    send(w, event, 10).unwrap();
+}
+#[test]
+fn private_copy_moves_exact_clusters_across_display_changes_and_never_crosses_apps() {
+    for scale in [100, 110, 125] {
+        for large in [false, true] {
+            let (mut docs, mut buf) = ([0; 16384], [0; 12288]);
+            let mut w = Workspace::sample(1, &mut docs, &mut buf).unwrap();
+            w.preferences.large_text = large;
+            send(&mut w, Event::Scale(scale), 1).unwrap();
+            let value = "cafe\u{301} 🏝️ ".repeat(102);
+            w.note.select(17, 22).unwrap();
+            w.commit_text(w.seat.epoch(), TOUCH, &value, 2).unwrap();
+            w.note.select(17 + value.len(), 17).unwrap();
+            tap_action(&mut w, Action::CopyText);
+            assert!(w.has_copy() && w.can_paste());
+            assert!(w.note.position().selection().is_empty());
+            tap_action(&mut w, Action::PasteText);
+            assert!(w.note.text().contains(&value.repeat(2)));
+            w.note.select(17, 17 + value.len()).unwrap();
+            tap_action(&mut w, Action::CutText);
+            let prior = w.note.text().to_owned();
+            send(
+                &mut w,
+                Event::Change(Change::Dock(EXTERNAL, KEYBOARD | POINTER)),
+                14,
+            )
+            .unwrap();
+            send(&mut w, Event::Scale(scale), 15).unwrap();
+            assert!(w.has_copy());
+            send(&mut w, Event::Key(30), 16).unwrap();
+            assert!(w.note.text().contains(&value.repeat(2)));
+            send(&mut w, Event::Key(6), 17).unwrap();
+            assert!(w.note.text() == prior);
+            w.note.select(17, 17 + value.len()).unwrap();
+            send(&mut w, Event::Key(29), 18).unwrap();
+            w.note.select(17, 17 + value.len()).unwrap();
+            send(&mut w, Event::Key(28), 19).unwrap();
+            assert!(!w.note.text().contains(&value));
+            tap_action(&mut w, Action::PasteText);
+            assert_eq!(w.note.text(), prior);
+            w.note.select(17, 17 + value.len()).unwrap();
+            tap_action(&mut w, Action::SelectText);
+            assert_eq!(w.note.position().selection(), 0..prior.len());
+            tap_action(&mut w, Action::EndSelection);
+            assert!(w.note.position().selection().is_empty());
+            w.switch(App::Terminal).unwrap();
+            assert!(!w.has_copy() && !w.can_paste());
+            assert!(w.perform(Action::PasteText, 20).is_err());
+            assert!(w.terminal.input.as_str().is_empty());
+            w.switch(App::Notes).unwrap();
+            assert!(!w.has_copy() && !w.can_paste());
+            assert!(send(&mut w, Event::Key(30), 21).is_err());
+            assert_eq!(w.note.text(), prior);
+        }
+    }
+}
+
+#[test]
+fn copy_and_cut_refuse_oversize_atomically_and_clear_on_surface_loss() {
+    let (mut docs, mut buf) = ([0; 16384], [0; 12288]);
+    let mut w = Workspace::sample(1, &mut docs, &mut buf).unwrap();
+    w.note.select(17, 22).unwrap();
+    w.perform(Action::CopyText, 1).unwrap();
+    let start = w.note.position().caret;
+    let value = "ñ".repeat(3000);
+    w.note.insert(&value, 2).unwrap();
+    assert!(w.note.select(start, start + value.len() - 1).is_err());
+    w.note.select(start, start + value.len()).unwrap();
+    let before = (w.note.text().to_owned(), w.continuity());
+    for action in [Action::CutText, Action::CopyText] {
+        assert!(Scene::new(&w).index_of(action).is_none());
+        assert!(w.perform(action, 3).is_err());
+        assert_eq!(w.note.text(), before.0);
+        assert_eq!(w.continuity(), before.1);
+    }
+    w.note.select(0, 0).unwrap();
+    w.perform(Action::PasteText, 4).unwrap();
+    assert!(w.note.text().starts_with("Route"));
+    w.save(|_| Ok(())).unwrap();
+    assert!(w.has_copy());
+    w.perform(Action::Open(3), 5).unwrap();
+    assert!(!w.has_copy());
+    w.note.select(0, 3).unwrap();
+    w.perform(Action::CopyText, 6).unwrap();
+    w.leave_surface();
+    assert!(!w.has_copy());
+}

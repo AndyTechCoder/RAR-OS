@@ -3,15 +3,17 @@
 #[allow(dead_code,unused_attributes)]
 mod services;
 use services::{connector::{Event,Frame},display::{Change,KEYBOARD,POINTER,TOUCH},
-              font::Cache,input::frame,layout::Scene,render::render,ui::{App,Action},
+              font::Cache,input::frame,layout::Scene,render::physical,ui::{App,Action},
               workspace::{Workspace,EXTERNAL}};
 use std::io::Write;
 fn snapshot(w:&Workspace<'_>,cache:&mut Cache){
     let area=Scene::new(w).g.screen;
-    let mut pixels=vec![0;(area.w*area.h)as usize];
-    assert!(render(w,&mut pixels,cache,area));
+    let d=w.seat.active();
+    let mut pixels=vec![u32::MAX;usize::from(d.width)*usize::from(d.height)];
+    assert!(physical(w,&mut pixels,cache,area));
+    assert!(!pixels.contains(&u32::MAX));
     let mut out=std::io::BufWriter::new(std::io::stdout().lock());
-    write!(out,"P6\n{} {}\n255\n",area.w,area.h).unwrap();
+    write!(out,"P6\n{} {}\n255\n",d.width,d.height).unwrap();
     for p in pixels{out.write_all(&p.to_be_bytes()[1..]).unwrap();}
     out.flush().unwrap();
 }
@@ -21,6 +23,25 @@ fn main(){
     let mut cache=Cache::new();
     let (mut docs,mut buf)=([0;8192],[0;8192]);
     let mut w=Workspace::sample(123,&mut docs,&mut buf).unwrap();
+    if std::env::args().nth(2).as_deref()==Some("--selection"){
+        w.note.select(17,22).unwrap();
+        snapshot(&w,&mut cache);
+        w.perform(Action::CopyText,1).unwrap();
+        snapshot(&w,&mut cache);
+        w.switch(App::Settings).unwrap();
+        w.perform(Action::ToggleSize,2).unwrap();
+        w.switch(App::Notes).unwrap();
+        frame(&mut w,Frame{epoch:1,event:Event::Scale(125)},2).unwrap();
+        w.note.select(17,22).unwrap();
+        w.perform(Action::Keyboard,3).unwrap();
+        snapshot(&w,&mut cache);
+        w.perform(Action::CopyText,4).unwrap();
+        snapshot(&w,&mut cache);
+        w.change(2,Change::Dock(EXTERNAL,KEYBOARD|POINTER)).unwrap();
+        w.note.select(25,42).unwrap();
+        snapshot(&w,&mut cache);
+        return;
+    }
     if std::env::args().nth(2).as_deref()==Some("--lists"){
         w.switch(App::Terminal).unwrap();
         for i in 0..20{w.command(&format!("touch Journal/résumé-{i}"),1).unwrap();}

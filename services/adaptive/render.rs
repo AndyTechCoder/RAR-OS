@@ -253,6 +253,20 @@ fn draw(c:&mut Canvas<'_>,s:&Scene<'_,'_>,cell:Cell<'_>,focused:bool){
             c.label(Rect::new(r.x+left,r.y,r.w-left-5,r.h),name,
                     if node.selected{st.label}else{st.body},color,false);
         }
+        Look::Selection=>{
+            let pill=r.inset(3,6);
+            if node.action==Action::EndSelection{
+                c.rounded(pill,st.item_corner,p.accent);
+                c.path((x,y),&[(-6,0),(-1,5),(7,-5)],2,p.on_accent);
+            }else{
+                if active&&node.action==Action::PasteText{c.rounded(pill,st.item_corner,p.selected);}
+                let name=if node.action==Action::SelectText{"All"}else{name};
+                let width=r.w-if node.action==Action::PasteText{10}else{4};
+                let face=if st.label.measure(name)<=width{st.label}
+                    else if st.meta.measure(name)<=width{st.meta}else{Face::strong(12)};
+                c.label(r,name,face,if node.action==Action::CutText&&active{p.warning}else{accent},true);
+            }
+        }
         Look::Button=>{
             if node.action==Action::Submit{
                 if node.enabled{

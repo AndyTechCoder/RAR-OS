@@ -1019,3 +1019,40 @@ fn held_native_presses_do_not_survive_account_changes_or_operate_grant_sheets() 
         });
     }
 }
+
+#[test]
+fn native_selection_recomposes_header_and_paste_does_not_follow_an_app_or_profile() {
+    use crate::services::ui::Action as Note;
+    interact(Cpu::Arm64, |d| {
+        d.begin(Item::Card, false);
+        d.close();
+        d.pick(Target::Native(App::Notes));
+        d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+        for key in [27, 29, 10, 21, 30, 6, 7] {
+            d.step(Event::Key(key));
+        }
+        assert!(d.client.workspace.has_copy());
+        d.client.portal.catalog().account(2).unwrap();
+        assert!(d.client.tick(d.clock).unwrap());
+        d.paint();
+        assert!(!d.client.workspace.has_copy());
+        assert!(
+            d.client
+                .workspace
+                .perform(Note::PasteText, d.clock)
+                .is_err()
+        );
+        d.step(Event::Key(27));
+        d.step(Event::Key(29));
+        assert!(d.client.workspace.has_copy());
+        let mut dock = None;
+        crate::services::layout::Scene::new(d.client.workspace).visit(|c| {
+            if c.node.action == Note::Applications {
+                dock = Some(c.node.bounds);
+            }
+        });
+        d.tap(dock.unwrap());
+        assert_eq!(d.client.page(), Page::Library);
+        assert!(!d.client.workspace.has_copy());
+    });
+}

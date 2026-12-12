@@ -210,3 +210,11 @@ A still finger held for 40 ticks selects the word or space under it.
 Use the editor's cluster boundaries. A keyboard can extend the selection
 with codes 21–26 in the same direction order as 10–15. Code 27 selects
 all note text. Keyboard navigation still requires an active keyboard.
+
+When a range is active, place Cut, Copy, Paste, Select all and Done in
+the Notes header. After a cut or copy, tap a location and use Paste next
+to the title. End a selection without changing content with Done. Do not
+enable unavailable operations. Physical keyboard codes 28, 29 and 30 are
+Cut, Copy and Paste when the active editor owns focus. The trusted
+optional library and foreign programs cannot access the copied bytes.
+See [native document history](adaptive-documents-v0.md).

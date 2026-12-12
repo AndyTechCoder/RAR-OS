@@ -5,7 +5,7 @@ use super::tree::{Error, Tree, FILE_MAX};
 use core::{ops::Range,str};
 
 const HISTORY:usize=24;
-const UNDO_BYTES:usize=256;
+pub const UNDO_BYTES:usize=12*1024;
 pub const SAVE_AFTER:u64=75; // 100 Hz lab clock, debounce for 750 ms
 pub const MAX_DIRTY:u64=500;
 
@@ -24,15 +24,15 @@ impl Position {
 #[derive(Clone,Copy)]
 struct Edit {
     prior:Position,
-    removed:[u8;UNDO_BYTES],
-    inserted:[u8;UNDO_BYTES],
+    offset:usize,
     old:usize,
     new:usize,
 }
 impl Edit {
-    const EMPTY:Self=Self{prior:Position{anchor:0,caret:0,top:0},removed:[0;UNDO_BYTES],
-                          inserted:[0;UNDO_BYTES],old:0,new:0};
+    const EMPTY:Self=Self{prior:Position{anchor:0,caret:0,top:0},offset:0,old:0,new:0};
+    fn end(self)->usize{self.offset+self.old+self.new}
 }
+enum Replacement<'a>{Input(&'a[u8]),Saved(Range<usize>)}
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Movement { Left,Right,Start,End,LineStart,LineEnd,Up,Down }
@@ -100,6 +100,7 @@ pub struct Editor<'a> {
     first_edit:Option<u64>,
     last_edit:u64,
     undo:[Edit;HISTORY],
+    log:[u8;UNDO_BYTES],
     start:usize,
     used:usize,
     current:usize,
@@ -107,7 +108,7 @@ pub struct Editor<'a> {
 impl<'a> Editor<'a> {
     pub fn new(bytes:&'a mut[u8])->Self {
         Self{id:0,version:0,bytes,len:0,pos:Position::default(),first_edit:None,last_edit:0,
-             undo:[Edit::EMPTY;HISTORY],start:0,used:0,current:0}
+             undo:[Edit::EMPTY;HISTORY],log:[0;UNDO_BYTES],start:0,used:0,current:0}
     }
     pub fn open(&mut self,tree:&Tree<'_>,id:u32)->Result<(),Error>{
         if self.dirty(){return Err(Error::Conflict);}
@@ -125,6 +126,7 @@ impl<'a> Editor<'a> {
         self.start=0;
         self.current=0;
         self.undo.fill(Edit::EMPTY);
+        self.log.fill(0);
         Ok(())
     }
     pub fn text(&self)->&str{str::from_utf8(&self.bytes[..self.len]).unwrap()}
@@ -193,10 +195,17 @@ impl<'a> Editor<'a> {
     }
     pub fn delete(&mut self,back:bool,now:u64)->Result<(),Error>{
         if self.id==0{return Err(Error::Missing);}
+        let prior=self.pos;
         if self.pos.anchor==self.pos.caret {
             self.navigate(if back {Movement::Left} else {Movement::Right},true);
         }
-        self.insert("",now)
+        let result=self.insert("",now);
+        if result.is_err(){self.pos=prior;}
+        result
+    }
+    pub fn fits(&self,added:usize)->bool{
+        let removed=self.pos.selection().len();
+        added<=self.bytes.len().min(FILE_MAX)-(self.len-removed)&&removed+added<=UNDO_BYTES
     }
     pub fn insert(&mut self,content:&str,now:u64)->Result<(),Error>{
         if self.id==0{return Err(Error::Missing);}
@@ -204,27 +213,43 @@ impl<'a> Editor<'a> {
         let old=range.len();
         let new=content.len();
         if old==0 && new==0{return Ok(());}
-        if new>self.bytes.len().min(FILE_MAX)-(self.len-old) {return Err(Error::Full);}
-        if old<=UNDO_BYTES && new<=UNDO_BYTES {
-            let mut delta=Edit{prior:self.pos,old,new,..Edit::EMPTY};
-            delta.removed[..old].copy_from_slice(&self.bytes[range.clone()]);
-            delta.inserted[..new].copy_from_slice(content.as_bytes());
-            if self.current==HISTORY {
-                self.start=(self.start+1)%HISTORY;
-                self.current-=1;
-            }
-            self.undo[(self.start+self.current)%HISTORY]=delta;
-            self.current+=1;
-            self.used=self.current;
-        } else {
-            // No partial undo of a large paste. Never retain incompatible offsets.
-            self.current=0;
-            self.used=0;
+        if !self.fits(new){return Err(Error::Full);}
+        let size=old+new;
+        // A branch reuses the redo tail. Entries remain contiguous in the
+        // byte arena even when the metadata ring wraps. Compact only when
+        // the incoming record cannot fit at the end.
+        let mut end=if self.current==0{0}else{
+            self.undo[(self.start+self.current-1)%HISTORY].end()
+        };
+        while self.current>0 && (self.current==HISTORY ||
+            end-self.undo[self.start].offset+size>UNDO_BYTES){
+            self.start=(self.start+1)%HISTORY;
+            self.current-=1;
         }
-        self.splice(range,content.as_bytes(),now);
+        if self.current==0{
+            end=0;
+        }else if end+size>UNDO_BYTES{
+            let begin=self.undo[self.start].offset;
+            self.log.copy_within(begin..end,0);
+            end-=begin;
+            for i in 0..self.current{
+                self.undo[(self.start+i)%HISTORY].offset-=begin;
+            }
+        }
+        let delta=Edit{prior:self.pos,offset:end,old,new};
+        self.log[end..end+old].copy_from_slice(&self.bytes[range.clone()]);
+        self.log[end+old..delta.end()].copy_from_slice(content.as_bytes());
+        self.undo[(self.start+self.current)%HISTORY]=delta;
+        self.current+=1;
+        self.used=self.current;
+        self.splice(range,Replacement::Input(content.as_bytes()),now);
         Ok(())
     }
-    fn splice(&mut self,range:Range<usize>,data:&[u8],now:u64){
+    fn splice(&mut self,range:Range<usize>,data:Replacement<'_>,now:u64){
+        let data=match data{
+            Replacement::Input(bytes)=>bytes,
+            Replacement::Saved(saved)=>&self.log[saved],
+        };
         let after=range.start+data.len();
         self.bytes.copy_within(range.end..self.len,after);
         self.bytes[range.start..after].copy_from_slice(data);
@@ -246,7 +271,7 @@ impl<'a> Editor<'a> {
         self.current-=1;
         let d=self.undo[(self.start+self.current)%HISTORY];
         let at=d.prior.selection().start;
-        self.splice(at..at+d.new,&d.removed[..d.old],now);
+        self.splice(at..at+d.new,Replacement::Saved(d.offset..d.offset+d.old),now);
         self.pos=d.prior;
         true
     }
@@ -255,7 +280,7 @@ impl<'a> Editor<'a> {
         let d=self.undo[(self.start+self.current)%HISTORY];
         self.current+=1;
         self.pos=d.prior;
-        self.splice(d.prior.selection(),&d.inserted[..d.new],now);
+        self.splice(d.prior.selection(),Replacement::Saved(d.offset+d.old..d.end()),now);
         true
     }
 
@@ -282,6 +307,79 @@ mod tests{
         let mut t=Tree::fresh(storage).unwrap();
         t.create(0,"Résumé",text.as_bytes()).unwrap();
         t
+    }
+    #[test]
+    fn mixed_history_matches_a_full_snapshot_model_across_holes_wrap_and_branching(){
+        let mut storage=[0u8;256];
+        let tree=fixture(&mut storage,"seed");
+        let mut scratch=vec![0;42000];
+        let mut editor=Editor::new(&mut scratch);
+        editor.open(&tree,1).unwrap();
+        let mut seed=194146817u32;
+        let mut rnd=||{seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);seed};
+        let mut states=vec![String::from("seed")];
+        let mut costs=Vec::new();
+        let mut cursor:usize=0;
+        for step in 0..2200{
+            match rnd()%11{
+                0..=2=>{
+                    assert_eq!(editor.undo(step),cursor>0);
+                    cursor=cursor.saturating_sub(1);
+                }
+                3=>{
+                    assert_eq!(editor.redo(step),cursor<costs.len());
+                    cursor=(cursor+1).min(costs.len());
+                }
+                _=>{
+                    let mut text=states[cursor].clone();
+                    let at=rnd()as usize%(text.len()+1);
+                    let old=(rnd()as usize%3200).min(text.len()-at);
+                    let bytes=if step%101==0{UNDO_BYTES+1}else if step%17==0{1}else{rnd()as usize%1857+1};
+                    let new=char::from(b'a'+(rnd()%26)as u8).to_string().repeat(bytes);
+                    editor.select(at+old,at).unwrap();
+                    let prior=editor.position();
+                    let cost=old+bytes;
+                    if cost>UNDO_BYTES||text.len()-old+bytes>42000{
+                        assert_eq!(editor.insert(&new,step),Err(Error::Full));
+                        assert_eq!(editor.position(),prior);
+                    }else{
+                        editor.insert(&new,step).unwrap();
+                        text.replace_range(at..at+old,&new);
+                        states.truncate(cursor+1);
+                        costs.truncate(cursor);
+                        states.push(text);
+                        costs.push(cost);
+                        while costs.len()>HISTORY||costs.iter().sum::<usize>()>UNDO_BYTES{
+                            states.remove(0);
+                            costs.remove(0);
+                        }
+                        cursor=costs.len();
+                    }
+                }
+            }
+            assert!(editor.text()==states[cursor],"content at {step}");
+            assert_eq!(editor.can_undo(),cursor>0);
+            assert_eq!(editor.can_redo(),cursor<costs.len());
+        }
+    }
+
+    #[test]
+    fn oversize_cluster_delete_is_atomic_in_both_directions(){
+        let value=format!("e{}","\u{301}".repeat(UNDO_BYTES/2));
+        let mut storage=vec![0;UNDO_BYTES+256];
+        let tree=fixture(&mut storage,&value);
+        let mut scratch=vec![0;UNDO_BYTES+64];
+        let mut e=Editor::new(&mut scratch);
+        e.open(&tree,1).unwrap();
+        for back in [false,true]{
+            let at=if back{value.len()}else{0};
+            e.select(at,at).unwrap();
+            let pos=e.position();
+            assert_eq!(e.delete(back,5),Err(Error::Full));
+            assert_eq!(e.position(),pos);
+            assert_eq!(e.text(),value);
+            assert!(!e.dirty()&&!e.can_undo());
+        }
     }
     #[test]
     fn unicode_history_and_selection(){

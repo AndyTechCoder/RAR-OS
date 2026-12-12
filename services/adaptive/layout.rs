@@ -60,7 +60,7 @@ impl Geometry {
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Look{
     Title,Label,Status,Tab(App),Library,Paper,Picture,Editor,Icon,Side,SideItem,Command,Output,Item,
-    Switch,Button,Key,Dialog,TextField,Hint,
+    Switch,Button,Key,Dialog,TextField,Hint,Selection,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub struct Cell<'a>{pub node:Node<'a>,pub look:Look}
@@ -134,15 +134,45 @@ impl<'a,'b> Scene<'a,'b>{
         let head=|count:i32|Rect::new(m.x+6,m.y,m.w-12-hit*count,g.head);
         match w.app(){
             App::Notes=>{
-                push(cell(if g.wide{w.docs().get(w.note_folder()).map_or("Notes",|d|d.name)}else{"Notes"},
-                          Role::Button,head(if g.wide{3}else{4}),Action::Switch(App::Files),Look::Label));
-                if !g.wide{
-                    push(button("New note",top(3),Action::New).enabled(writable&&!w.note.dirty()));
+                let n=w.note.position().selection().len();
+                let selection=w.note_available()&&n>0;
+                let mut title=g.title;
+                if selection{
+                    let available=n<=super::workspace::COPY_BYTES;
+                    let actions=[
+                        ("Cut",Action::CutText,editable&&available),
+                        ("Copy",Action::CopyText,available),
+                        ("Paste",Action::PasteText,w.can_paste()),
+                        ("Select all",Action::SelectText,n<w.note.text().len()),
+                        ("Done",Action::EndSelection,true),
+                    ];
+                    // Keep a full touch target for every action. Allocate
+                    // remaining space to the two longest labels first.
+                    let extra=(m.w-8-5*44).clamp(0,30);
+                    let left=|i:i32|m.x+4+(m.w-8-extra)*i/5+
+                        match i{0|1=>0,2=>extra/3,_=>extra};
+                    for (i,(name,action,enabled)) in actions.into_iter().enumerate(){
+                        let i=i as i32;
+                        let r=Rect::new(left(i),m.y,left(i+1)-left(i),g.head);
+                        push(cell(name,Role::Button,r,action,Look::Selection).enabled(enabled));
+                    }
+                }else{
+                    push(cell(if g.wide{w.docs().get(w.note_folder()).map_or("Notes",|d|d.name)}else{"Notes"},
+                              Role::Button,head(if g.wide{3}else{4}),Action::Switch(App::Files),Look::Label));
+                    if !g.wide{
+                        push(button("New note",top(3),Action::New).enabled(writable&&!w.note.dirty()));
+                    }
+                    push(button("Undo",top(2),Action::Undo).enabled(editable&&w.note.can_undo()));
+                    push(button("Redo",top(1),Action::Redo).enabled(editable&&w.note.can_redo()));
+                    push(button("Save",top(0),Action::Save).enabled(writable&&w.dirty()));
+                    if w.has_copy(){
+                        let pad=if g.wide{0}else{4};
+                        let r=Rect::new(title.right()-66,title.y-pad,66,title.h+pad*2);
+                        push(cell("Paste",Role::Button,r,Action::PasteText,Look::Selection).enabled(w.can_paste()));
+                        title.w-=74;
+                    }
                 }
-                push(button("Undo",top(2),Action::Undo).enabled(editable&&w.note.can_undo()));
-                push(button("Redo",top(1),Action::Redo).enabled(editable&&w.note.can_redo()));
-                push(button("Save",top(0),Action::Save).enabled(writable&&w.dirty()));
-                push(cell(w.title(),Role::Heading,g.title,Action::None,Look::Title));
+                push(cell(w.title(),Role::Heading,title,Action::None,Look::Title));
                 push(cell("Lighthouse on the coast",Role::Illustration,g.cover,Action::None,Look::Picture));
                 if w.note_available(){
                     push(cell(w.note.text(),Role::Document,g.body,Action::Edit,Look::Editor).selected(w.focus==Focus::Editor));
@@ -153,6 +183,7 @@ impl<'a,'b> Scene<'a,'b>{
                 let count=if touch{3}else{2};
                 let status=if w.save_error==Some(super::workspace::Failure::Offline){"Offline draft"}
                            else if w.save_error.is_some(){"Save failed"}
+                           else if selection&&n>super::workspace::COPY_BYTES{"Select less"}
                            else if w.error.is_some(){"Check changes"}else if !editable{"Read only"}
                            else if w.note.dirty(){"Unsaved"}else if w.dirty(){"Pending"}else{"Saved"};
                 push(cell(status,Role::Status,Rect::new(g.body.x,g.footer.y,
