@@ -570,3 +570,49 @@ outgoing intent separation, callback failure, late revocation, storage
 quarantine and concurrent editing. Only plain text and the native Notes
 destination are enabled here. Native documents are shared between both
 local profiles, and compatibility programs cannot read that workspace.
+
+## A single location reading
+
+[Four paired CPU combinations](location.json) at source and reviewed
+launcher 9a6c037fa5ee5c922589a3236d262749d061c889 exercise
+[foreground decisions and Android callbacks](../../interfaces/permission-result-v0.md).
+The ARM64 and x86-64 boards ran each supported package CPU with two
+boots, one fresh volume per run and two builds that matched exactly.
+The original Lookout package is signed test data. The activity uses
+DEX 035 arrays, permission APIs, a callback and location accuracy.
+It does not include native code. This case measures bytecode execution,
+independent of the native-library CPU tests.
+
+The app initially receives display access alone. The native prompt
+records selection separately from approval. Closing, declining, choosing
+approximate or precise access, and losing the provider yield five
+distinct results. A stale confirmation, repeated selection and Enter
+without focus do nothing. Docking and scaling clear the choice.
+Each read consumes access to both scopes. No consent carries over to
+a later request or the next boot.
+
+| Board | Package CPU | Synthetic accuracy | Median and maximum open ticks on board | Longest action on board |
+| --- | --- | ---: | ---: | ---: |
+| ARM64 | ARM64 | 286 m | 2 and 4 | 3 |
+| ARM64 | x86-64 | 102 m | 2 and 4 | 3 |
+| x86-64 | ARM64 | 140 m | 2.5 and 4 | 5 |
+| x86-64 | x86-64 | 20 m | 2.5 and 4 | 5 |
+
+The coarse value was 16,000 m throughout. On each board the two engines
+agreed on each challenge. On the second boot both reported no recent
+fix. There were 16 launches, 236 accepted packets, four stale packets,
+744 exchanges and 88 screen comparisons. All matched independent step
+expectations, retained and full presentation, model and area digests.
+Each board contributed eight opens to its median. One guest tick is
+10 ms. Maximum sampled shell and worker stacks were 2,237,456 and
+679,600 bytes on ARM64 and 2,235,824 and 589,776 bytes on x86-64.
+
+Review found that a failed provider call could leave the previous label
+eligible for acceptance, and disconnecting during review could retain a
+stale presentation. A failed or duplicate read now invalidates its turn.
+A disconnected prompt retires before the next paint without a callback.
+A decision also carries the prompt epoch at the broker, including when
+two prompts share a deadline. The reviewed revision passed 384 combined
+host checks, 32 lab checks, 206 regenerated vectors, 22 independent
+structural checks and the specification checks. These results use a
+simulated provider. They make no claim about real sensors or accuracy.
