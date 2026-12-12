@@ -161,7 +161,9 @@ fn stop_stale_or_invalid_input_does_not_affect_touch_or_later_capture() {
         let epoch = w.seat.epoch();
         w.change(epoch, Change::Undock(2, TOUCH)).unwrap();
         assert!(d.submit(&mut w, Report::EMPTY.pack().unwrap(), 12).is_err());
-        assert!(!d.live && !d.left && d.capture.is_none() && d.held == 0);
+        assert!(
+            !d.live && !d.left && d.capture.is_none() && d.keys.held == 0 && d.keys.blocked == 0
+        );
         assert_eq!(w.continuity(), before);
         let epoch = w.seat.epoch();
         input::frame(

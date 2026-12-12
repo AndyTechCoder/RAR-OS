@@ -2282,3 +2282,7 @@ mod location_ui;
 
 #[path = "checklist_ui.rs"]
 mod checklist_ui;
+
+#[cfg(rar_seat)]
+#[path = "seat_input.rs"]
+mod seat_input;

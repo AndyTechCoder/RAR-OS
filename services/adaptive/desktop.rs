@@ -11,7 +11,58 @@ use super::{
     workspace::{Dialog, Failure, Focus, Workspace},
 };
 
-const CAPTURE_TICKS: u64 = 200;
+pub(crate) const CAPTURE_TICKS: u64 = 200;
+
+#[derive(Default)]
+pub(crate) struct KeyState {
+    held: u128,
+    blocked: u128,
+}
+
+impl KeyState {
+    pub(crate) fn fence(&mut self) {
+        self.blocked |= self.held;
+        self.held = 0;
+    }
+
+    /// Both trusted presenters consume one edge at a time. Only a new
+    /// nonmodifier make may yield a pair of active Shift and Control flags.
+    pub(crate) fn press(&mut self, code: u8, down: bool) -> Option<(bool, bool)> {
+        if !valid(code) {
+            return None;
+        }
+        // Canonical reports guarantee 1..=127. A break never inserts text.
+        let mask = 1u128 << code;
+        if !down {
+            self.held &= !mask;
+            self.blocked &= !mask;
+            return None;
+        }
+        if (self.held | self.blocked) & mask != 0 {
+            return None;
+        }
+        // A continuing chord must not start typing into a fresh foreground.
+        if self.blocked
+            & ((1u128 << CTRL) | (1u128 << CTRL_R) | (1u128 << SHIFT) | (1u128 << SHIFT_R))
+            != 0
+        {
+            self.blocked |= mask;
+            return None;
+        }
+        self.held |= mask;
+        if matches!(code, CTRL | CTRL_R | SHIFT | SHIFT_R) {
+            return None;
+        }
+        let shift = self.held & ((1u128 << SHIFT) | (1u128 << SHIFT_R)) != 0;
+        let ctrl = self.held & ((1u128 << CTRL) | (1u128 << CTRL_R)) != 0;
+        Some((shift, ctrl))
+    }
+}
+
+pub(crate) fn translate(at: &mut Point, display: Display, dx: i16, dy: i16) {
+    at.x = at.x.saturating_add_signed(dx).min(display.width - 1);
+    at.y = at.y.saturating_add_signed(dy).min(display.height - 1);
+}
 
 #[derive(Clone, Copy)]
 struct Capture {
@@ -44,8 +95,7 @@ pub struct Desktop {
     session: u64,
     epoch: u64,
     display: Display,
-    held: u128,
-    blocked: u128,
+    keys: KeyState,
     at: Point,
     left: bool,
     capture: Option<Capture>,
@@ -65,8 +115,7 @@ impl Desktop {
             session: w.continuity().session,
             epoch: w.seat.epoch(),
             display,
-            held: 0,
-            blocked: 0,
+            keys: KeyState::default(),
             at: Point {
                 x: display.width / 2,
                 y: display.height / 2,
@@ -104,8 +153,7 @@ impl Desktop {
             w.cursor = None;
         }
         self.cancel(w);
-        self.held = 0;
-        self.blocked = 0;
+        self.keys = KeyState::default();
         self.left = false;
         self.at = Point { x: 0, y: 0 };
         self.live = false;
@@ -148,8 +196,7 @@ impl Desktop {
         };
         if prior != w.instance(w.app()).id {
             self.cancel(w);
-            self.blocked |= self.held;
-            self.held = 0;
+            self.keys.fence();
         }
         result
     }
@@ -161,31 +208,10 @@ impl Desktop {
         down: bool,
         now: u64,
     ) -> Result<Dispatch, Failure> {
-        // Canonical reports guarantee 1..=127. A break never inserts text.
-        let mask = 1u128 << code;
-        if !down {
-            self.held &= !mask;
-            self.blocked &= !mask;
+        let Some((shift, ctrl)) = self.keys.press(code, down) else {
             return Ok(Dispatch::Ignored);
-        }
-        if (self.held | self.blocked) & mask != 0 {
-            return Ok(Dispatch::Ignored);
-        }
-        // A continuing chord must not start typing into a fresh foreground.
-        if self.blocked
-            & ((1u128 << CTRL) | (1u128 << CTRL_R) | (1u128 << SHIFT) | (1u128 << SHIFT_R))
-            != 0
-        {
-            self.blocked |= mask;
-            return Ok(Dispatch::Ignored);
-        }
-        self.held |= mask;
-        if matches!(code, CTRL | CTRL_R | SHIFT | SHIFT_R) {
-            return Ok(Dispatch::Ignored);
-        }
+        };
         self.cancel(w);
-        let shift = self.held & ((1u128 << SHIFT) | (1u128 << SHIFT_R)) != 0;
-        let ctrl = self.held & ((1u128 << CTRL) | (1u128 << CTRL_R)) != 0;
         let key = if ctrl {
             match (code, shift) {
                 (b'a', false) => Key::SelectAll,
@@ -239,16 +265,7 @@ impl Desktop {
         left: bool,
         now: u64,
     ) -> Result<Dispatch, Failure> {
-        self.at.x = self
-            .at
-            .x
-            .saturating_add_signed(dx)
-            .min(self.display.width - 1);
-        self.at.y = self
-            .at
-            .y
-            .saturating_add_signed(dy)
-            .min(self.display.height - 1);
+        translate(&mut self.at, self.display, dx, dy);
         let was = core::mem::replace(&mut self.left, left);
         let phase = if !was && left {
             self.capture = Some(Capture::new(w, now));
@@ -285,7 +302,7 @@ impl Desktop {
     }
 }
 
-fn shifted(key: u8) -> u8 {
+pub(crate) fn shifted(key: u8) -> u8 {
     const BASE: &[u8] = b"1234567890-=[]\\;'\x60,./";
     const MARK: &[u8] = b"!@#$%^&*()_+{}|:\"~<>?";
     const _: () = assert!(BASE.len() == MARK.len());

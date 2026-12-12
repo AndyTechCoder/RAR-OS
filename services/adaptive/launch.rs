@@ -45,6 +45,11 @@ mod location;
 #[path = "packing_ui.rs"]
 mod packing_ui;
 pub use damage::{Damage, Retained};
+#[cfg(rar_seat)]
+#[path = "attached.rs"]
+mod attached;
+#[cfg(rar_seat)]
+pub use attached::AppSeat;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Page {
