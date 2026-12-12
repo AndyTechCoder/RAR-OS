@@ -1,6 +1,6 @@
 //! User-mode document service and requestor. The fixed IPC window transfers
 //! one snapshot. Payloads are copied before validation and never executed.
-use crate::native::{abi::*,call,exit,line,read,ticks,yield_now};
+use crate::native::{abi::*,call,exit,line,read,ticks};
 use crate::services::{sha256::sha256,tree::{Tree,MAX},volume::{Block,Error,Sector,Volume}};
 
 fn send(to:u64,word:u32){
@@ -10,7 +10,7 @@ fn receive(from:u64)->u32 {
     let end=ticks()+2000;
     loop {
         match call(RECV,from,0) {
-            RETRY if ticks()<end=>yield_now(),
+            RETRY if ticks()<end=>crate::native::park(20),
             value=>return u32::try_from(value).unwrap(),
         }
     }
@@ -64,7 +64,7 @@ mod ata {
             if self.0==256 {reg(9,0)?;}
             Ok(())
         }
-        fn yield_cpu(&mut self)->Result<(),()>{yield_now();Ok(())}
+        fn yield_cpu(&mut self)->Result<(),()>{crate::native::yield_now();Ok(())}
     }
 
     pub struct Media(Device<Bus>);
@@ -142,25 +142,31 @@ fn serve()->Result<(),Error>{
             if vol.read_only() || vol.generation()!=2 {return Err(Error::Corrupt);}
             outbox(&scratch[..size]);
             send(0,size as u32);
+            if receive(0)!=STOP{return Err(Error::Invalid);}
             return Ok(());
         }
         _=>return Err(Error::Invalid),
     };
-    for transaction in 1..=2 {
-        let size=receive(0).checked_sub(SAVE).ok_or(Error::Invalid)? as usize;
+    let mut transaction=0u64;
+    loop {
+        let word=receive(0);
+        if word==STOP{return Ok(());}
+        let size=word.checked_sub(SAVE).ok_or(Error::Invalid)? as usize;
+        transaction=transaction.checked_add(1).ok_or(Error::Capacity)?;
         let bytes=scratch.get_mut(..size).ok_or(Error::Capacity)?;
         inbox(bytes);
         let tree=Tree::open(bytes,size).map_err(|_|Error::Corrupt)?;
         volume.commit(&mut medium,&tree,transaction)?;
         send(0,size as u32);
     }
-    Ok(())
 }
 
 pub fn service()->! {
     // Stay alive after publishing the last response. Exit revokes mailboxes.
-    if serve().is_err() {send(0,0);}
-    let _=receive(0);
+    if serve().is_err() {
+        send(0,0);
+        let _=receive(0);
+    }
     exit()
 }
 
@@ -177,19 +183,7 @@ pub fn save(t:&Tree<'_>)->Result<(),FileError>{
 /// state and receives a new serial challenge and the same public volume seed.
 pub fn journey(mode:u8,challenge:&[u8]) {
     assert_eq!(call(DISK,0,0),DENIED);
-    let mut seed=[0;32];
-    for i in 0..4 {
-        let mut trigger=*b"RAR-LAB:VOLUME-0";
-        trigger[15]+=i as u8;
-        line(&trigger);
-        let deadline=ticks()+500;
-        for v in &mut seed[8*i..8*i+8] {
-            *v=read(deadline).unwrap();
-            assert!(v.is_ascii_hexdigit());
-        }
-        assert_eq!(read(deadline),Some(b'\n'));
-    }
-    outbox(&seed);
+    exchange_fixture();
     // Separate static object in each task's own address space. Called once.
     let storage=unsafe{&mut *core::ptr::addr_of_mut!(STAGING)};
     if mode==b'P' {
@@ -217,7 +211,7 @@ pub fn journey(mode:u8,challenge:&[u8]) {
             let now=ticks();
             assert!(now-start<500);
             if w.autosave(now,save).unwrap(){break;}
-            yield_now();
+            crate::native::park(1);
         }
         assert!(!w.dirty());
         line(b"RAR-DATA:AUTOSAVED");
@@ -244,13 +238,24 @@ pub fn journey(mode:u8,challenge:&[u8]) {
 }
 use crate::services::{display::TOUCH, workspace::Workspace,tree::{ROOT,Error as FileError}};
 
-/// Only this blank, disposable lab medium uses the session reference as
-/// part of a public seed. A real mount must use the identity/key service.
-pub fn start_session(reference:u32){
-    let mut fixture=[0;32];
-    fixture[..4].copy_from_slice(&reference.to_le_bytes());
-    fixture[4..14].copy_from_slice(b"workspace0");
-    outbox(&fixture);
+fn exchange_fixture(){
+    let mut seed=[0;32];
+    for i in 0..4 {
+        let mut trigger=*b"RAR-LAB:VOLUME-0";
+        trigger[15]+=i as u8;
+        line(&trigger);
+        let deadline=ticks()+500;
+        for v in &mut seed[8*i..8*i+8] {
+            *v=read(deadline).unwrap();
+            assert!(v.is_ascii_hexdigit());
+        }
+        assert_eq!(read(deadline),Some(b'\n'));
+    }
+    outbox(&seed);
+}
+
+pub fn start_session(){
+    exchange_fixture();
     send(1,CREATE);
     assert_eq!(receive(1),1);
 }

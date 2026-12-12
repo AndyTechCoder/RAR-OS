@@ -84,7 +84,7 @@ extern "C" fn dispatch(irq:u64,address:u64)->u64 {
         unsafe{asm!("mrs {},esr_el1",out(reg)esr,options(nostack));}
         if esr>>26==0x15 && esr&0xffff==0 {
             let op=frame.x[8];
-            reschedule=matches!(op,YIELD|EXIT);
+            reschedule=matches!(op,YIELD|EXIT|PARK);
             frame.x[0]=r.cpu.call(op,frame.x[0],frame.x[1],&mut r.io);
         } else {
             let far:u64;
@@ -102,7 +102,19 @@ extern "C" fn dispatch(irq:u64,address:u64)->u64 {
     }
     frame.psr &= 0xf0000000;
     if !reschedule {return address;}
-    let next=r.cpu.next().unwrap_or_else(||fatal("NO-RUNNABLE"));
+    let next=loop{
+        if let Some(task)=r.cpu.next(){break task;}
+        if !r.cpu.running(){
+            loop{unsafe{asm!("wfi",options(nostack));}}
+        }
+        // IRQ remains masked. GIC timer pending wakes WFI. Check ISTATUS
+        // before consuming the timer so a spurious wake does not count.
+        let control:u64;
+        unsafe{asm!("dsb sy","wfi","mrs {},cntp_ctl_el0",out(reg)control,options(nostack));}
+        if control&4==0 {continue;}
+        virt::acknowledge();
+        r.cpu.idle_tick();
+    };
     // Both roots map the identical kernel instructions, state and EL1 stacks.
     if next!=id {unsafe{mmu::activate(next);}}
     saved(next)

@@ -103,6 +103,7 @@ impl<'a,'b> Scene<'a,'b>{
         let top=|i:i32|Rect::new(m.right()-6-hit*(i+1),m.y+(g.head-hit)/2,hit,hit);
         let bottom=|i:i32|Rect::new(g.footer.right()-6-hit*(i+1),g.footer.y,hit,g.footer.h);
         let writable=!w.read_only();
+        let editable=w.may_edit().is_ok();
         if g.wide{
             let p=g.pane.inset(10,6);
             let h=hit.max(35);
@@ -132,22 +133,26 @@ impl<'a,'b> Scene<'a,'b>{
             App::Notes=>{
                 push(cell(if g.wide{w.docs().get(w.note_folder()).map_or("Notes",|d|d.name)}else{"Notes"},
                           Role::Button,head(3),Action::Switch(App::Files),Look::Label));
-                push(button("Undo",top(2),Action::Undo).enabled(writable&&w.note.can_undo()));
-                push(button("Redo",top(1),Action::Redo).enabled(writable&&w.note.can_redo()));
+                push(button("Undo",top(2),Action::Undo).enabled(editable&&w.note.can_undo()));
+                push(button("Redo",top(1),Action::Redo).enabled(editable&&w.note.can_redo()));
                 push(button("Save",top(0),Action::Save).enabled(writable&&w.dirty()));
                 push(cell(w.title(),Role::Heading,g.title,Action::None,Look::Title));
                 push(cell("Lighthouse on the coast",Role::Illustration,g.cover,Action::None,Look::Picture));
-                push(cell(w.note.text(),Role::Document,g.body,Action::Edit,Look::Editor).selected(w.focus==Focus::Editor));
+                if w.note_available(){
+                    push(cell(w.note.text(),Role::Document,g.body,Action::Edit,Look::Editor).selected(w.focus==Focus::Editor));
+                }else{
+                    push(cell("Restore this note in Files to continue.",Role::Status,g.body,Action::None,Look::Output));
+                }
                 let touch=w.seat.inputs()&TOUCH!=0;
                 let count=if touch{3}else{2};
-                let status=if w.error.is_some(){"Check changes"}else if w.read_only(){"Read only"}
+                let status=if w.error.is_some(){"Check changes"}else if !editable{"Read only"}
                            else if w.dirty(){"Unsaved"}else{"Saved"};
                 push(cell(status,Role::Status,Rect::new(g.body.x,g.footer.y,
                     (g.footer.w-count*hit-24).max(0),g.footer.h),Action::None,Look::Status));
                 if touch{push(button("Keyboard",bottom(0),Action::Keyboard).selected(w.keyboard));}
                 push(button("Scroll up",bottom(count-1),Action::Up).enabled(w.note.position().top!=0));
                 push(button("Scroll down",bottom(count-2),Action::Down)
-                    .enabled(w.note.text()[w.note.position().top..].contains('\n')));
+                    .enabled(self.step(true)!=w.note.position().top));
             }
             App::Files=>{
                 push(button("Back",Rect::new(m.x+6,m.y,hit,g.head),Action::Back));
@@ -240,6 +245,15 @@ impl<'a,'b> Scene<'a,'b>{
         self.visit(|c|if c.interactive()&&c.node.bounds.contains(x,y){result=Some(c.node.action)});
         result
     }
+    pub fn index_of(&self,action:Action)->Option<usize>{
+        let mut i=0;
+        let mut found=None;
+        self.visit(|c|if c.interactive(){
+            if c.node.action==action && found.is_none(){found=Some(i);}
+            i+=1;
+        });
+        found
+    }
     pub fn action_at(&self,index:usize)->Option<Action>{
         let mut n=0;
         let mut result=None;
@@ -266,6 +280,19 @@ impl<'a,'b> Scene<'a,'b>{
         }
         last
     }
+    pub fn step(&self,down:bool)->usize{
+        let text=self.w.note.text();
+        let top=self.w.note.position().top;
+        if down{
+            let mut rows=Rows::unbounded(text,top,self.g.body,self.style.body);
+            return rows.nth(1).map_or(top,|r|r.start);
+        }
+        if top==0{return 0;}
+        let previous=text[..top].strip_suffix('\n').unwrap_or(&text[..top]);
+        let start=previous.rfind('\n').map_or(0,|i|i+1);
+        Rows::unbounded(text,start,self.g.body,self.style.body).take_while(|r|r.start<top)
+            .last().map_or(start,|r|r.start)
+    }
     pub fn rows(&self)->Rows<'a>{
         Rows::new(self.w.note.text(),self.w.note.position().top,self.g.body,self.style.body)
     }
@@ -275,6 +302,9 @@ impl<'a,'b> Scene<'a,'b>{
 /// At most one extra empty row follows a trailing newline.
 pub struct Rows<'a>{text:&'a str,at:usize,left:usize,width:i32,face:Face}
 impl<'a> Rows<'a>{
+    fn unbounded(text:&'a str,at:usize,area:Rect,face:Face)->Self{
+        Self{left:text.len().saturating_add(1),..Self::new(text,at,area,face)}
+    }
     pub fn new(text:&'a str,at:usize,area:Rect,face:Face)->Self{
         let valid=text.is_char_boundary(at) && area.w>0 && area.h>=face.height();
         Self{text,at,left:if valid{(1+(area.h-face.height())/face.line())as usize}else{0},

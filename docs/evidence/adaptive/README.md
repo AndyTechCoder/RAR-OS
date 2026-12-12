@@ -63,3 +63,27 @@ hardware tick. The new process checked the exact name, bytes and revision 3.
 Elapsed from last seed request to completion was 797 ms on ARM and 776 ms
 on x86, including two commits and the 75 tick debounce. These are individual
 emulator observations, not latency distributions.
+
+## First native workspace
+
+[Three frames per CPU](workspace.json) at 1f3d731089c98f799d15c11d6729938c30773f96
+with reviewed launcher fb530373f0c725b5ae777c852cb6588a4a18ef56.
+QMP returned PPM images of the emulated scanout at 320×480, 640×480 and
+320×480. Both runs observed the same note, revision, editor instance, focus
+and scroll anchor as text grew by eight bytes then three UTF-8 bytes.
+Only pixel rows 195–212 changed in the resumed panel. Replaying the events
+with tests/adaptive/portraits.rs at the source commit using each run's token
+in the isolated host compiler matched every byte of the first three images.
+Place that program's PPM stream in the evidence directory as reference.ppm
+to repeat this check. These are emulated display updates with synthetic
+input. The painted note is an original sample with an optional generated
+cover. It contains no owner data.
+
+This first workspace run used short synthetic fixture seeds and redrew the
+whole main pane when typing. Launch, including two-dimensional buffer
+initialization and the first save, took 3 and 4 ticks. Largest redraw took
+5 and 9 ticks. Typing took up to 3 and 5 ticks. The framebuffer scratch
+plus glyph cache occupied 1,415,680 bytes. The approximate 100 Hz guest
+timer counts do not measure physical input latency. Review identified
+the need for a fresh independent 128-bit seed, scroll by visual rows, stable
+control identity, more than two commits and revalidation on document restore.

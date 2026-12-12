@@ -57,3 +57,10 @@ session. Only the exact virtual devices described above are accepted. Each
 bounded frame is requested explicitly. Timeout, invalid text, trailing input
 or an unknown opcode terminates the exchange. Stale input cannot target a
 new display. A generation beyond 255 requires a new connection.
+
+Input focus is a semantic action or a text destination. An unavailable
+control must refuse activation after a layout change. Selection, caret and
+top-of-view are byte offsets on UTF-8 boundaries. Hit testing and wrapping
+share advances, including combining sequences. Scrolling moves by visual
+rows. The editor is read-only while its document is in trash, including
+when a parent folder is trashed. Restoring it refreshes the revision.

@@ -73,11 +73,17 @@ pub fn journey(token:u32){
     let mut store=[0;32768];
     let mut scratch=[0;16384];
     let mut w=Workspace::sample(u64::from(token),&mut store,&mut scratch).unwrap();
-    crate::storage::start_session(token);
+    crate::storage::start_session();
     crate::storage::save(w.docs()).unwrap();
     mode(w.seat.active().width);
     let first=paint(&w,&mut frame,&mut cache,Scene::new(&w).g.screen);
     let launch=ticks()-launched;
+    let idle_start=call(IDLE,0,0);
+    let waited=ticks();
+    crate::native::park(10);
+    let slept=ticks()-waited;
+    let idle=call(IDLE,0,0)-idle_start;
+    assert!(slept>=10&&idle>0);
     let mut full=first;
     let mut input_ticks=0;
     let mut packet=[0;11];
@@ -114,5 +120,8 @@ pub fn journey(token:u32){
     let mut metric=Text::<128>::new();
     write!(&mut metric,"RAR-PAINT:{launch},{first},{full},{input_ticks},{}",core::mem::size_of::<Cache>()+
            core::mem::size_of_val(&frame)).unwrap();
+    line(metric.as_str().as_bytes());
+    metric.clear();
+    write!(&mut metric,"RAR-IDLE:{idle},{slept}").unwrap();
     line(metric.as_str().as_bytes());
 }

@@ -127,6 +127,19 @@ unsafe extern "sysv64" fn vector29()->!{naked_asm!("push 29","jmp {common}",comm
 unsafe extern "sysv64" fn vector30()->!{naked_asm!("push 30","jmp {common}",common=sym common)}
 #[unsafe(naked)]
 unsafe extern "sysv64" fn vector31()->!{naked_asm!("push 0","push 31","jmp {common}",common=sym common)}
+// This private profile can wait in ring 0 with the PIT as its only
+// unmasked interrupt. A timer waking HLT must not enter the ring 3 save
+// path or recursively borrow the scheduler. CS is at RSP+8 on both paths.
+#[cfg(rar_adaptive)]
+#[unsafe(naked)]
+unsafe extern "sysv64" fn vector32()->!{
+    naked_asm!(
+        "test byte ptr [rsp+8],3","jnz 2f",
+        "push rax","mov al,0x20","out 0x20,al","pop rax","iretq",
+        "2:","push 0","push 32","jmp {common}",common=sym common
+    )
+}
+#[cfg(not(rar_adaptive))]
 #[unsafe(naked)]
 unsafe extern "sysv64" fn vector32()->!{naked_asm!("push 0","push 32","jmp {common}",common=sym common)}
 #[unsafe(naked)]

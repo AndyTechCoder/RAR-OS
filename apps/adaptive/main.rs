@@ -28,6 +28,7 @@ fn worker(id:u64)->! {
     // All workers must be unable to name the display or consume shell input.
     assert_eq!(call(DISPLAY,0,0),DENIED);
     assert_eq!(call(MODE,320,0),DENIED);
+    assert_eq!(call(IDLE,0,0),DENIED);
     assert_eq!(call(INPUT,0,0),DENIED);
     assert_eq!(call(SEND,2,0),DENIED);
     if id==2 {
@@ -50,7 +51,7 @@ fn worker(id:u64)->! {
             count+=1;
             if count==2 {exit();}
         }
-        yield_now();
+        native::park(25);
     }
 }
 
@@ -64,7 +65,7 @@ fn probe(id:u64, value:u32) {
             return
         }
         assert!(ticks()<deadline);
-        yield_now();
+        native::park(25);
     }
 }
 

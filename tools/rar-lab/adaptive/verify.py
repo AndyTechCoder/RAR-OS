@@ -31,6 +31,60 @@ def transcript(serial, arch, nonce):
     return events
 
 
+def raster(ppm,width):
+    header = f"P6\n{width} 480\n255\n".encode()
+    require(ppm.startswith(header) and len(ppm) == len(header)+width*480*3, "PPM geometry")
+    data = ppm[len(header):]
+    samples = {data[n:n+3] for n in range(0,len(data),3*13)}
+    require(len(samples) > 85, "insufficient picture detail")
+    return data
+
+
+def workspace(boot, events, token, directory, source):
+    require(len(boot["frames"]) == 3, "frames")
+    expected = ["RAR-LAB:TOUCH","RAR-LAB:COMPOSE",f"RAR-VIEW:{token},1,2,1,32,32,17,1,320",
+                "RAR-LAB:COMPACT","RAR-LAB:POINTER","RAR-LAB:KEYS",
+                f"RAR-VIEW:{token},1,2,1,35,35,17,2,640","RAR-LAB:WIDE",
+                f"RAR-VIEW:{token},1,2,1,35,35,17,3,320","RAR-LAB:RESUME"]
+    timing_end = -2
+    idle_ticks = None
+    if source != "1f3d731089c98f799d15c11d6729938c30773f96":
+        expected = [f"RAR-LAB:VOLUME-{i}" for i in range(4)] + expected
+        timing_end = -3
+        idle = re.fullmatch(r"RAR-IDLE:(\d+),(\d+)", events[-2])
+        require(idle is not None, "idle")
+        idle_ticks, waited = map(int,idle.groups())
+        require(0 < idle_ticks <= waited and 10 <= waited <= 100, "idle hardware timer")
+    require(events[events.index("RAR-APP:IPC-OK")+1:timing_end] == expected, "input or state")
+    metrics = re.fullmatch(r"RAR-PAINT:(\d+),(\d+),(\d+),(\d+),(\d+)", events[timing_end])
+    require(metrics is not None, "metrics")
+    launch, first, redraw, edit, memory = map(int,metrics.groups())
+    require(launch >= first and redraw >= first and 640*480*4 <= memory <= 2097152, "painter")
+    require(boot["disk"] != sha(bytes(8388608)), "workspace never saved")
+    ppms = [base64.b64decode(v, validate=True) for v in boot["frames"]]
+    before, wide, after = [raster(p,w) for p,w in zip(ppms,(320,640,320),strict=True)]
+    # Only the first text line should have changed after keyboard entry.
+    lines = [i for i in range(480) if before[i*960:(i+1)*960]!=after[i*960:(i+1)*960]]
+    require(len(lines)>=8 and 186 <= min(lines) <= max(lines) <= 219, "resume damage")
+    for data, width, x,y in [(before,320,20,98),(wide,640,216,131),(after,320,20,98)]:
+        def rgb(i,j):
+            a = (j*width+i)*3
+            return data[a:a+3]
+        require(rgb(x+12,y+5)[0] > 193 and rgb(x+12,y+65)[0] < 128, "cover absent")
+        require(rgb(x+1,y-5) == bytes.fromhex("fffefa"), "surface")
+        require(sum(1 for j in range(y-40,y-5) for i in range(x,x+130)
+                    if rgb(i,j)[0]<70) > 222, "document title")
+    # Independent host raster run, when supplied. No host paths in guest I/O.
+    reference = directory / "reference.ppm"
+    if reference.is_file():
+        with reference.open("rb") as f:
+            for image in ppms:
+                require(f.read(len(image)) == image, "scanout differs from host raster")
+    return dict(launch_ticks=launch, first_paint_ticks=first, largest_redraw_ticks=redraw,
+                edit_ticks=edit, scratch_bytes=memory, changed_rows=[min(lines),max(lines)],
+                compared=reference.is_file(), **({"idle_ticks":idle_ticks} if idle_ticks else {}))
+
+
 def verify(directory):
     run = json.loads((directory / "run.json").read_bytes())
     require(run["passed"] is True, "failed run")
@@ -55,6 +109,9 @@ def verify(directory):
         require(boot["complete"] is True and boot["status"] == 0, "guest")
         serial = base64.b64decode(boot["serial"], validate=True)
         events = transcript(serial, run["arch"], token)
+        extra = {}
+        if run["scenario"] == "workspace":
+            extra["presentation"] = workspace(boot,events,token,directory,run["source"])
         if run["scenario"] == "boot":
             require(events[-2] == "RAR-APP:IPC-OK" and not boot["frames"], "unexpected boot events")
         if run["scenario"] == "persistence":
@@ -74,7 +131,7 @@ def verify(directory):
             require(boot["disk"] != sha(bytes(8388608)), "blank disk")
         episodes.append(dict(events=events, elapsed_ms=boot["elapsed_ms"], disk=boot["disk"],
                              serial_sha256=sha(serial), status=boot["status"],
-                             frames=[sha(base64.b64decode(v, validate=True)) for v in boot["frames"]]))
+                             frames=[sha(base64.b64decode(v, validate=True)) for v in boot["frames"]], **extra))
     return dict(source=run["source"], controller=run["controller"], arch=run["arch"],
                 scenario=run["scenario"], runner=run["os"], docker=run["docker"],
                 build_sha256=a["output"], build_count=2, launch_sha256=launch["output"],

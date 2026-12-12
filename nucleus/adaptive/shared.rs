@@ -58,6 +58,8 @@ pub struct Scheduler {
     queues: [[Mailbox; TASKS]; TASKS],
     preemptions: [u64; TASKS],
     ticks: u64,
+    idle:u64,
+    wake:[u64;TASKS],
     remaining: u32,
 }
 
@@ -65,13 +67,14 @@ impl Scheduler {
     pub const fn new() -> Self {
         Self {
             current:0, live:(1 << TASKS) - 1, queues:[[Mailbox::EMPTY; TASKS]; TASKS],
-            preemptions:[0;TASKS], ticks:0, remaining:4096,
+            preemptions:[0;TASKS], ticks:0, idle:0, wake:[0;TASKS], remaining:4096,
         }
     }
 
     pub fn retire(&mut self) {
         let id=self.current;
         self.live &= !(1 << id);
+        self.wake.fill(0);
         self.queues[id] = [Mailbox::EMPTY; TASKS];
         for row in &mut self.queues { row[id] = Mailbox::EMPTY; }
     }
@@ -82,10 +85,15 @@ impl Scheduler {
         *n=n.saturating_add(1);
     }
 
+    pub fn idle_tick(&mut self){
+        self.ticks=self.ticks.saturating_add(1);
+        self.idle=self.idle.saturating_add(1);
+    }
+    pub fn running(&self)->bool{self.live!=0}
     pub fn next(&mut self) -> Option<usize> {
         for _ in 0..TASKS {
             self.current = (self.current + 1) % TASKS;
-            if self.live & (1 << self.current) != 0 { return Some(self.current); }
+            if self.live & (1 << self.current) != 0 && self.wake[self.current]<=self.ticks { return Some(self.current); }
         }
         None
     }
@@ -95,13 +103,24 @@ impl Scheduler {
         match op {
             YIELD => 0,
             TICKS => self.ticks,
+            IDLE if from==0 && a==0 && b==0=>self.idle,
+            PARK if (1..=250).contains(&a)&&b==0=>{
+                if self.queues.iter().all(|row|row[from].count==0){
+                    self.wake[from]=self.ticks.saturating_add(a);
+                }
+                0
+            }
             PREEMPTIONS => self.preemptions[from],
             LIVE if from == 0 => u64::from(self.live),
             EXIT => { self.retire(); 0 }
             SEND | RECV if matches!((from,a), (0,1|3)|(1|3,0)) => {
                 let to=a as usize;
                 if self.live & (1<<to) == 0 {return DEAD;}
-                if op == SEND { self.queues[from][to].send(b) }
+                if op == SEND {
+                    let result=self.queues[from][to].send(b);
+                    if result==0 {self.wake[to]=0;}
+                    result
+                }
                 else { self.queues[to][from].receive() }
             }
             INPUT if from==0 => io.input().map(u64::from).unwrap_or(RETRY),
@@ -150,6 +169,32 @@ mod tests {
         for _ in 0..3 {s.retire(); s.next();}
         assert_eq!(s.next(),None);
     }
+    #[test]
+    fn park_race_early_wake_and_idle_accounting(){
+        let mut io=Probe(0);
+        let mut s=Scheduler::new();
+        for delay in [0,251,u64::MAX] {assert_eq!(s.call(PARK,delay,0,&mut io),DENIED);}
+        for i in 0..4 {
+            assert_eq!(s.call(PARK,2+i,0,&mut io),0);
+            s.next();
+        }
+        assert!(s.running());
+        assert_eq!(s.next(),None);
+        s.idle_tick();
+        assert_eq!(s.next(),None);
+        s.idle_tick();
+        assert_eq!(s.next(),Some(0));
+        assert_eq!(s.call(IDLE,0,0,&mut io),2);
+        assert_eq!(s.call(PREEMPTIONS,0,0,&mut io),0);
+        assert_eq!(s.call(SEND,3,7,&mut io),0);
+        assert_eq!(s.next(),Some(3));
+        assert_eq!(s.call(IDLE,0,0,&mut io),DENIED);
+        assert_eq!(s.call(PARK,5,0,&mut io),0);
+        assert_eq!(s.next(),Some(0));
+        assert_eq!(s.next(),Some(3));
+        assert_eq!(s.call(RECV,0,0,&mut io),7);
+    }
+
     #[test]
     fn no_ambient_io() {
         let mut io=Probe(0);

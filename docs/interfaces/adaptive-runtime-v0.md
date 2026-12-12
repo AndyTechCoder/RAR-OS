@@ -118,3 +118,23 @@ mount. Subsequent commands 0x10000000 | length commit an entire verified
 tree (1 MiB maximum). Responses are byte lengths or zero on failure. The
 service stops on protocol or IO failure and never retries a write. Keys
 from the P/R pair cannot authorize any other disk, boot or account.
+
+## Scanout and idle
+
+Operation 11 allows role 0 to select width 320 or 640 with second argument
+zero. Both modes are 480 rows of packed XRGB8888. The result is operation 6's
+updated geometry. Board adapters select only one of these two modes.
+ARM firmware configuration uses a fixed supervisor-only descriptor and data
+page, disjoint from the five disk pages. x86 selects Bochs VBE registers
+only for the approved standard VGA in the lab.
+
+Operation 12 parks the current task for 1–250 ticks, waking early on an
+incoming message. It does nothing when a message already waits. Queue check
+and park are atomic on the single CPU. An exit cancels pending waits.
+Operation 13 returns a cumulative idle tick count to the shell only.
+When all tasks are waiting the core halts until the timer fires. The ARM
+core uses WFI and acknowledges the pending timer with IRQ masked. On x86
+an adaptive-only ring 0 timer stub acknowledges the PIT without entering
+the user context switch path. No nested Rust dispatch is permitted.
+The shell may poll its non-interrupting UART on a ten millisecond deadline.
+A sleeping CPU, a busy task and a suspended app are distinct states.

@@ -76,7 +76,7 @@ def boot(arch, scenario, nonce, episode, volume):
     # No host paths, filenames, guest commands or shell are accepted.
     mode = {"boot": b"B", "workspace": b"W", "persistence": b"P" if episode == 1 else b"R"}[scenario]
     exchanges = [(b"RAR-LAB:READY", nonce + b"\n" + mode)]
-    if scenario == "persistence":
+    if scenario in ("persistence", "workspace"):
         for i in range(4):
             exchanges.append((f"RAR-LAB:VOLUME-{i}".encode(), volume[i*8:i*8+8] + b"\n"))
     if scenario == "workspace":

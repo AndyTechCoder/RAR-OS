@@ -22,7 +22,7 @@ pub enum Life{Foreground,Background,Suspended,Closed}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub struct Instance{pub id:u64,pub status:Life}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-pub enum Focus{Editor,Command,Dialog,Control(usize)}
+pub enum Focus{Editor,Command,Dialog,Control(Action)}
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Dialog { NewNote,Folder,Rename }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -96,6 +96,27 @@ impl<'a> Workspace<'a>{
     pub fn app(&self)->App{self.app}
     pub fn instance(&self,app:App)->Instance{self.instances[app.index()]}
     pub fn read_only(&self)->bool{self.readonly}
+    pub fn note_available(&self)->bool {
+        self.docs.get(self.note.document()).is_ok_and(|item|item.version==self.note.version())
+    }
+    pub fn may_edit(&self)->Result<(),Failure>{
+        self.may_write()?;
+        if !self.note_available(){return Err(Failure::ReadOnly);}
+        Ok(())
+    }
+    fn reconcile(&mut self)->Result<(),Failure>{
+        if self.docs.list(self.folder).is_err(){self.folder=ROOT;self.selected=ROOT;}
+        if self.docs.list(self.note_folder).is_err(){self.note_folder=ROOT;}
+        if let Ok(doc)=self.docs.get(self.note.document()){
+            self.note_folder=doc.parent;
+            if doc.version!=self.note.version(){
+                self.note.open(&self.docs,doc.id)?;
+            }
+        }
+        let count=if self.trash{self.docs.trash_items().count()}else{self.docs.list(self.folder)?.count()};
+        self.first_visible=self.first_visible.min(count.saturating_sub(1));
+        Ok(())
+    }
     pub fn dirty(&self)->bool{self.changes.is_some()||self.note.dirty()}
     pub fn continuity(&self)->Continuity {
         Continuity{session:self.session,app:self.app,instance:self.instance(self.app),
@@ -132,7 +153,7 @@ impl<'a> Workspace<'a>{
         Ok(true)
     }
     fn normal_focus(&self)->Focus {
-        match self.app{App::Notes=>Focus::Editor,App::Terminal=>Focus::Command,_=>Focus::Control(self.app.index())}
+        match self.app{App::Notes=>Focus::Editor,App::Terminal=>Focus::Command,_=>Focus::Control(Action::Switch(self.app))}
     }
     pub fn switch(&mut self,target:App)->Result<(),Failure>{
         if self.dialog.is_some(){return Err(Failure::Busy);}
@@ -185,8 +206,7 @@ impl<'a> Workspace<'a>{
             (_,Focus::Dialog) if self.dialog.is_some()=>self.field.push(text)?,
             (App::Terminal,Focus::Command)=>self.terminal.input.push(text)?,
             (App::Notes,Focus::Editor)=>{
-                self.may_write()?;
-                if self.docs.get(self.note.document()).is_err(){return Err(Failure::ReadOnly);}
+                self.may_edit()?;
                 self.note.insert(text,now)?;
             }
             _=>return Err(Failure::Busy),
@@ -229,14 +249,9 @@ impl<'a> Workspace<'a>{
         match effect{
             Effect::View=>(),
             Effect::Open(id)=>self.open(id)?,
-            Effect::Modified(id)=>{
+            Effect::Modified(_)=>{
                 self.changed(now);
-                if self.docs.list(self.folder).is_err(){self.folder=ROOT;self.selected=ROOT;}
-                if self.docs.list(self.note_folder).is_err(){self.note_folder=ROOT;}
-                if id==self.note.document() && self.docs.get(id).is_ok(){
-                    self.note.open(&self.docs,id)?;
-                    self.note_folder=self.docs.get(id)?.parent;
-                }
+                self.reconcile()?;
             }
         }
         Ok(())
@@ -343,6 +358,7 @@ impl<'a> Workspace<'a>{
                     _=>unreachable!(),
                 }
                 self.changed(now);
+                self.reconcile()?;
             }
             ToggleTheme|ToggleContrast|ToggleSize|ToggleMotion|ToggleArt if self.app==App::Settings=>{
                 let mut p=self.preferences;
@@ -359,14 +375,17 @@ impl<'a> Workspace<'a>{
                 self.preferences(p,now)?;
                 self.last_theme=prior;
             }
-            Up|Down if self.app==App::Notes=>self.note.scroll(if action==Up{-1}else{1}),
+            Up|Down if self.app==App::Notes=>{
+                let at=super::layout::Scene::new(self).step(action==Down);
+                self.note.scroll_to(at)?;
+            }
             Up|Down if self.app==App::Files=>{
                 let count=if self.trash{self.docs.trash_items().count()}else{self.docs.list(self.folder)?.count()};
                 self.first_visible=if action==Up {self.first_visible.saturating_sub(1)}
                                    else{(self.first_visible+1).min(count.saturating_sub(1))};
             }
             Undo|Redo if self.app==App::Notes=>{
-                self.may_write()?;
+                self.may_edit()?;
                 let changed=if action==Undo{self.note.undo(now)}else{self.note.redo(now)};
                 if !changed{return Ok(Resulting::Unchanged);}
             }
@@ -382,7 +401,7 @@ impl<'a> Workspace<'a>{
                 }
             }
             Erase=>match self.focus{
-                Focus::Editor=>{self.may_write()?;self.note.delete(true,now)?;}
+                Focus::Editor=>{self.may_edit()?;self.note.delete(true,now)?;}
                 Focus::Command=>self.terminal.input.pop(),
                 Focus::Dialog=>self.field.pop(),
                 _=>return Err(Failure::Busy),

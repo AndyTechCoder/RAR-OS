@@ -77,19 +77,27 @@ pub fn key(w:&mut Workspace<'_>,epoch:u64,k:Key,now:u64)->Result<Dispatch,Failur
     if w.seat.inputs()&KEYBOARD==0{return Err(Error::Input.into());}
     let action=match k{
         Key::Tab(reverse)=>{
-            let count=Scene::new(w).count();
+            let scene=Scene::new(w);
+            let count=scene.count();
             if count==0{return Ok(Dispatch::Ignored);}
-            let next=match w.focus{
-                Focus::Control(i) if reverse=>(i%count+count-1)%count,
-                Focus::Control(i)=>(i%count+1)%count,
+            let prior=match w.focus{
+                Focus::Control(action)=>scene.index_of(action),
+                _=>None,
+            };
+            let next=match prior{
+                Some(i) if reverse=>(i+count-1)%count,
+                Some(i)=>(i+1)%count,
                 _ if reverse=>count-1,
                 _=>0,
             };
-            w.focus=Focus::Control(next);
+            w.focus=Focus::Control(scene.action_at(next).ok_or(Failure::Busy)?);
             return Ok(Dispatch::Redraw(Scene::new(w).g.screen));
         }
         Key::Enter=>match w.focus{
-            Focus::Control(i)=>Scene::new(w).action_at(i).ok_or(Failure::Busy)?,
+            Focus::Control(action)=>{
+                Scene::new(w).index_of(action).ok_or(Failure::Busy)?;
+                action
+            }
             _=>Action::Submit,
         }
         Key::Escape=>Action::Back,
@@ -106,6 +114,7 @@ pub fn key(w:&mut Workspace<'_>,epoch:u64,k:Key,now:u64)->Result<Dispatch,Failur
             return Ok(Dispatch::Redraw(Scene::new(w).g.footer));
         }
         Key::Delete if w.focus==Focus::Editor && !w.read_only()=>{
+            w.may_edit()?;
             w.note.delete(false,now)?;
             return Ok(Dispatch::Redraw(Scene::new(w).g.main));
         }

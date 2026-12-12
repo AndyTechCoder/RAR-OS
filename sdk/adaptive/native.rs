@@ -26,7 +26,8 @@ pub fn exit()->! {call(EXIT,0,0);loop{core::hint::spin_loop();}}
 pub fn read(deadline:u64)->Option<u8> {
     while ticks()<deadline {
         if let Ok(value)=u8::try_from(call(INPUT,0,0)) {return Some(value);}
-        yield_now();
+        park(1);
     }
     None
 }
+pub fn park(delay:u64){assert_eq!(call(PARK,delay,0),0);}

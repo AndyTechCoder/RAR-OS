@@ -275,10 +275,8 @@ pub fn render(w:&Workspace<'_>,pixels:&mut[u32],cache:&mut Cache,damage:Rect)->b
     let Some(mut c)=Canvas::new(pixels,screen.w as u16,screen.h as u16,cache)else{return false;};
     c.clip(damage,|c|{
         base(c,&scene);
-        let mut n=0;
         scene.visit(|cell|{
-            let focused=cell.interactive()&&w.focus==Focus::Control(n);
-            if cell.interactive(){n+=1;}
+            let focused=cell.interactive()&&w.focus==Focus::Control(cell.node.action);
             draw(c,&scene,cell,focused);
         });
         if let Some(p)=w.cursor {art::cursor(c,p.x.into(),p.y.into());}

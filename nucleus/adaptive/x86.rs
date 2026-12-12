@@ -179,7 +179,7 @@ pub extern "sysv64" fn trap(frame:*mut arch::Trap,saved:u64)->u64 {
     match f.vector {
         32 => { unsafe{out(0x20,0x20);} r.cpu.interrupt(); }
         128 => {
-            reschedule=matches!(f.rax,YIELD|EXIT);
+            reschedule=matches!(f.rax,YIELD|EXIT|PARK);
             f.rax=r.cpu.call(f.rax,f.rdi,f.rsi,&mut r.io);
         }
         2|8|18 => fatal("RAR-PANIC:CPU"),
@@ -200,7 +200,16 @@ pub extern "sysv64" fn trap(frame:*mut arch::Trap,saved:u64)->u64 {
     }
     f.flags=(f.flags&0xcd5)|0x202;
     if !reschedule {return saved;}
-    let next=r.cpu.next().unwrap_or_else(||fatal("RAR-PANIC:NO-RUNNABLE"));
+    let next=loop{
+        if let Some(task)=r.cpu.next(){break task;}
+        if !r.cpu.running(){
+            loop{unsafe{asm!("hlt",options(nostack));}}
+        }
+        // Only IRQ0 is unmasked. The dedicated CPL0 timer stub sends EOI
+        // without entering Rust. The STI shadow closes the check/sleep race.
+        unsafe{asm!("sti","hlt","cli");}
+        r.cpu.idle_tick();
+    };
     let base=root(r.pool,next);
     unsafe{arch::activate(base,base+KERNEL_TOP);}
     base+KERNEL_TOP-SAVE
