@@ -42,11 +42,14 @@ fn code(item: Item, r: Route) -> Result<u8> {
         Item::Waypoints => b'W',
         Item::WayUpdate => b'Y',
         Item::WayProgress => b'V',
+        Item::Postcard => b'M',
+        Item::PostPreview => b'L',
         _ => return Err(Error::Policy),
     };
     Ok(match r {
         Route::Direct => v.to_ascii_lowercase(),
         Route::Fallback(Unsupported::ProgressIndicator) if item == Item::WayProgress => b'Z',
+        Route::Fallback(Unsupported::ProgressIndicator) if item == Item::PostPreview => b'Q',
         Route::Fallback(Unsupported::ProgressIndicator) => b'R',
         Route::Fallback(Unsupported::DeviceControl) => b'G',
         _ => v,
@@ -199,7 +202,7 @@ impl Monitor {
                         self.field(&n.id.to_le_bytes());
                         self.field(&n.parent.to_le_bytes());
                         self.field(&[n.role as u8]);
-                        self.field(&n.size.to_le_bytes());
+                        self.field(&n.size_word().to_le_bytes());
                         self.field(n.text.as_bytes());
                         self.field(n.hint.as_bytes());
                         self.field(&n.value.to_le_bytes());

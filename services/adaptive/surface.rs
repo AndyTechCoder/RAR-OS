@@ -61,6 +61,7 @@ pub fn name(item: Item) -> &'static str {
         Item::Family => "Process log",
         Item::Coast => "Coast",
         Item::Sum | Item::SumUpdate => "Checksum",
+        Item::Postcard | Item::PostPreview => "Postcard",
         Item::Waypoints | Item::WayUpdate | Item::WayProgress => "Waypoints",
         _ => "Application",
     }
@@ -117,7 +118,12 @@ impl Window {
             && route == Route::Adapted
             && matches!(
                 item,
-                Item::Trail | Item::Update | Item::Card | Item::Waypoints | Item::WayUpdate
+                Item::Trail
+                    | Item::Update
+                    | Item::Card
+                    | Item::Waypoints
+                    | Item::WayUpdate
+                    | Item::Postcard
             )
         {
             if screen.w >= 500 && content.w >= 472 {
@@ -128,7 +134,7 @@ impl Window {
                     w: content.w - w - 24,
                     ..content
                 };
-            } else if matches!(item, Item::Waypoints | Item::WayUpdate) {
+            } else if matches!(item, Item::Waypoints | Item::WayUpdate | Item::Postcard) {
                 // Leave the editor, two commands and status in view.
                 if content.h >= 322 {
                     let h = (content.h - 264).clamp(58, 104);
@@ -345,6 +351,7 @@ pub struct Layout<'a> {
     count: usize,
     pub scroll: i32,
     pub max_scroll: i32,
+    compact: bool,
 }
 impl<'a> Layout<'a> {
     pub fn new(window: Window, surface: &'a Surface, scroll: i32, reveal: bool) -> Result<Self> {
@@ -359,9 +366,17 @@ impl<'a> Layout<'a> {
             count: 0,
             scroll: 0,
             max_scroll: 0,
+            compact: false,
         };
         let r = window.viewport;
         let mut height = layout.place(0, r.x, r.y, r.w, true)?;
+        // Try the smaller RAR gaps before introducing a scrollbar.
+        // Preserve the requested type, order and minimum 44-unit hit area.
+        if height > r.h && window.route == Route::Adapted {
+            layout.count = 0;
+            layout.compact = true;
+            height = layout.place(0, r.x, r.y, r.w, true)?;
+        }
         // Reserve the thumb only for scrollable content. Reflow after
         // narrowing so even a wrapped row stays inside the viewport.
         if height > r.h {
@@ -421,8 +436,8 @@ impl<'a> Layout<'a> {
         }
         let (face, min) = match kind {
             Detail::Heading => (st.heading, 36),
-            Detail::Edit => (st.body, 52),
-            Detail::Button => (st.heading, 50),
+            Detail::Edit => (st.body, if self.compact { 48 } else { 52 }),
+            Detail::Button => (st.heading, if self.compact { 46 } else { 50 }),
             Detail::Value => (Face::strong(32), 58),
             Detail::Hint => (st.meta, 28),
             Detail::Progress => (st.body, 24),
@@ -523,6 +538,8 @@ impl<'a> Layout<'a> {
             }
             let gap = if self.window.route.original() {
                 5
+            } else if self.compact {
+                4
             } else {
                 self.window.style.gap
             };

@@ -22,7 +22,7 @@ use super::{
 mod privacy;
 pub use privacy::{Access, Panel, Profile};
 
-const EXTRA: [Item; 8] = [
+const EXTRA: [Item; 9] = [
     Item::Trail,
     Item::Pages,
     Item::Card,
@@ -30,6 +30,7 @@ const EXTRA: [Item; 8] = [
     Item::Coast,
     Item::Family,
     Item::Sum,
+    Item::Postcard,
     Item::Waypoints,
 ];
 // Native shortcuts, installed applications, view switch and account.
@@ -41,6 +42,30 @@ const GRANTS: [(Rights, &str); 4] = [
     (Rights::PROCESS, "Child processes"),
 ];
 
+/// App tiles have less space than the trusted review, which always
+/// shows the full name. Keep compact captions unique across the grid.
+fn caption(item: Item, width: i32, face: Face) -> (&'static str, Face) {
+    let full = name(item);
+    if face.measure(full) <= width {
+        return (full, face);
+    }
+    let short = match item {
+        Item::Trail => "Trail",
+        Item::Pages => "Reading",
+        Item::Card => "Card",
+        Item::Journal => "Journal",
+        Item::Family => "Process",
+        Item::Waypoints => "Trips",
+        Item::Sum => "Sum",
+        _ => full,
+    };
+    if face.measure(short) <= width {
+        (short, face)
+    } else {
+        (short, Face::regular(12))
+    }
+}
+
 fn family(item: Item) -> &'static str {
     match item {
         Item::Card
@@ -49,6 +74,8 @@ fn family(item: Item) -> &'static str {
         | Item::Pages
         | Item::Waypoints
         | Item::WayUpdate
+        | Item::Postcard
+        | Item::PostPreview
         | Item::WayProgress => "Android",
         _ => "Linux",
     }
@@ -269,11 +296,12 @@ impl Drawer {
         let browse = self.controls[self.count - 1];
         let first = self.controls[4].area;
         let bottom = self.controls[self.count - 2].area.bottom();
-        let rows = EXTRA.len().div_ceil(2) as i32;
+        let cols = 3;
+        let rows = EXTRA.len().div_ceil(cols) as i32;
         self.count = 4;
         for (i, item) in EXTRA.into_iter().enumerate() {
-            let (col, row) = (i as i32 % 2, i as i32 / 2);
-            let x = |i| first.x + i * first.w / 2;
+            let (col, row) = ((i % cols) as i32, (i / cols) as i32);
+            let x = |i| first.x + i * first.w / cols as i32;
             let y = |i| first.y + i * (bottom - first.y) / rows;
             let r = Rect::new(x(col), y(row), x(col + 1) - x(col), y(row + 1) - y(row));
             if r.h < 54 {
@@ -424,16 +452,12 @@ impl Drawer {
                     if selected {
                         c.rounded(r.inset(2, 1), st.item_corner, p.selected);
                     }
-                    let face = if r.h < 60 || st.meta.measure(name(item)) + 10 > r.w {
-                        Face::regular(12)
-                    } else {
-                        st.meta
-                    };
+                    let (caption, face) = caption(item, r.w - 6, st.meta);
                     let space = (r.h - 54) / 2;
                     icon(c, item, Rect::new(r.x, r.y + space, r.w, 34));
                     c.label(
                         Rect::new(r.x + 2, r.y + space + 34, r.w - 4, 20),
-                        name(item),
+                        caption,
                         face,
                         p.ink,
                         true,
@@ -512,13 +536,17 @@ impl Drawer {
         let title = Rect::new(r.x + 50, sheet.y + 12, r.w - 50, 27);
         c.label(title, name(item), st.heading, p.ink, false);
         let version = match item {
-            Item::Update | Item::WayUpdate if review.update => "Android · Update to v2",
-            Item::Update | Item::WayUpdate => "Android · Version 2",
+            Item::Update | Item::WayUpdate | Item::PostPreview if review.update => {
+                "Android · Update to v2"
+            }
+            Item::Update | Item::WayUpdate | Item::PostPreview => "Android · Version 2",
             Item::WayProgress if review.update => "Android · Update to v3",
             Item::WayProgress => "Android · Version 3",
             Item::SumUpdate if review.update => "Linux · Update to v2",
             Item::SumUpdate => "Linux · Version 2",
-            Item::Trail | Item::Pages | Item::Card | Item::Waypoints => "Android · Version 1",
+            Item::Trail | Item::Pages | Item::Card | Item::Waypoints | Item::Postcard => {
+                "Android · Version 1"
+            }
             _ => "Linux · Version 1",
         };
         c.label(
@@ -758,6 +786,18 @@ mod tests {
                     }
                 }
                 assert_eq!(d.count, CAPACITY);
+                for size in [12, 14] {
+                    let mut captions = Vec::new();
+                    for control in d.controls() {
+                        if let Target::Package(item) = control.target {
+                            let width = control.area.w - 6;
+                            let (label, face) = caption(item, width, Face::regular(size));
+                            assert!(face.measure(label) <= width, "{label} {w} {width}");
+                            assert!(!captions.contains(&label));
+                            captions.push(label);
+                        }
+                    }
+                }
                 for item in EXTRA {
                     assert_eq!(
                         d.controls()

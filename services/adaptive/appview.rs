@@ -16,6 +16,9 @@ use super::{
     surface::{Cell, Detail, Layout, Line, Window, name, wrapped},
 };
 
+#[path = "postcard.rs"]
+mod postcard;
+
 pub enum Content<'a> {
     Controls(&'a Layout<'a>),
     Console {
@@ -267,6 +270,7 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
     let bg = Rect::new(x - 16, y - 16, 32, 32);
     let (a, b) = match item {
         Item::Card => (0xffad65, 0xd14749),
+        Item::Postcard | Item::PostPreview => (0x62bccc, 0x1953a2),
         Item::Pages | Item::Divide => (0xb68add, 0x6a46a6),
         Item::Journal => (0x4395a9, 0x16547b),
         Item::Family => (0x4b697d, 0x1a3541),
@@ -319,6 +323,7 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
             c.disc(x, y - 3, 4, 0xcb4b7a);
             c.line((x - 5, y + 11), (x + 5, y + 11), 2, 0xffdeb3);
         }
+        Item::Postcard | Item::PostPreview => postcard::plane(c, x, y, 23),
         Item::Sum | Item::SumUpdate => {
             for d in [-4, 4] {
                 c.line((x - 9, y + d), (x + 9, y + d), 2, 0xffffff);
@@ -677,6 +682,8 @@ fn controls(c: &mut Canvas<'_>, l: &Layout<'_>) {
     if !w.cover.clip(c.limit()).empty() {
         if w.item == Item::Card {
             stationery(c, w.cover, w.style.item_corner);
+        } else if w.item == Item::Postcard {
+            postcard::sky(c, w.cover, w.style.item_corner);
         } else if matches!(w.item, Item::Waypoints | Item::WayUpdate) {
             harbour(c, w.cover, w.style.item_corner);
         } else {

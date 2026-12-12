@@ -33,6 +33,8 @@ pub enum Item {
     Waypoints,
     WayUpdate,
     WayProgress,
+    Postcard,
+    PostPreview,
 }
 impl Item {
     pub const fn upgrade(self) -> Option<Self> {
@@ -41,6 +43,7 @@ impl Item {
             Self::Sum => Some(Self::SumUpdate),
             Self::Waypoints => Some(Self::WayUpdate),
             Self::WayUpdate => Some(Self::WayProgress),
+            Self::Postcard => Some(Self::PostPreview),
             _ => None,
         }
     }
@@ -161,6 +164,8 @@ const ITEMS: &[Item] = &[
     Item::Waypoints,
     Item::WayUpdate,
     Item::WayProgress,
+    Item::Postcard,
+    Item::PostPreview,
 ];
 const ROUTES: &[Route] = &[
     Route::Adapted,
@@ -353,10 +358,7 @@ impl Writer<'_> {
             self.tag(ROLES, &n.role)?;
             self.text(&n.text)?;
             self.text(&n.hint)?;
-            let size = n.size
-                | (u16::from(n.width == Extent::Wrap) << 14)
-                | (u16::from(n.height == Extent::Fill) << 15);
-            self.u16(size)?;
+            self.u16(n.size_word())?;
             self.u8(n.enabled.into())?;
             self.u8(n.clickable.into())?;
             self.u8(n.visible.into())?;

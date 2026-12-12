@@ -65,6 +65,7 @@ fn window(width: u16, theme: Theme, item: Item, route: Route) -> Window {
 fn main() {
     let grids = std::env::args().nth(2).as_deref() == Some("--grid");
     let trips = std::env::args().nth(2).as_deref() == Some("--trips");
+    let cards = std::env::args().nth(2).as_deref() == Some("--cards");
     let rights = Cell::new(Rights::ALL);
     let pin = installed::pin().unwrap();
     let mut buf = [0; 16384];
@@ -83,7 +84,13 @@ fn main() {
         (Item::Waypoints, Preference::Automatic),
         (Item::WayUpdate, Preference::Direct),
         (Item::WayProgress, Preference::Automatic),
+        (Item::Postcard, Preference::Automatic),
+        (Item::Postcard, Preference::Direct),
+        (Item::PostPreview, Preference::Automatic),
     ] {
+        if cards != matches!(item, Item::Postcard | Item::PostPreview) {
+            continue;
+        }
         if trips != matches!(item, Item::Waypoints | Item::WayUpdate | Item::WayProgress) {
             continue;
         }
@@ -143,7 +150,7 @@ fn main() {
                     android::Limits::MAX,
                 )
                 .unwrap();
-            if trips {
+            if trips || cards {
                 for top in [true, false] {
                     let s = a.view();
                     if top {
@@ -166,6 +173,8 @@ fn main() {
                         (512, 384, Theme::Paper),
                         (581, 436, Theme::Ink),
                     ] {
+                        a.resize_to(contract::view::Orientation::from_size(width, height))
+                            .unwrap();
                         let mut w = Window::new(
                             width,
                             height,
@@ -244,7 +253,7 @@ fn main() {
                 })),
             ),
         ] {
-            if grids && (panel.is_some() || review.is_some()) {
+            if (grids || cards) && (panel.is_some() || review.is_some()) {
                 continue;
             }
             let mut pixels = vec![0; usize::from(width) * usize::from(height)];
@@ -255,7 +264,7 @@ fn main() {
             };
             let ui = drawer::Drawer::new(width, height, prefs, review)
                 .unwrap()
-                .catalog(grids)
+                .catalog(grids || cards)
                 .unwrap()
                 .bind(Some(Profile::Personal), panel)
                 .unwrap();

@@ -79,6 +79,8 @@ pub fn fetch<'a>(
         Item::Waypoints => (artifact!("waypoints"), None),
         Item::WayUpdate => (artifact!("waypoints2"), None),
         Item::WayProgress => (artifact!("waypoints3"), None),
+        Item::Postcard => (artifact!("postcard"), None),
+        Item::PostPreview => (artifact!("postcard2"), None),
         Item::Divide => (artifact!("divide"), None),
         Item::Journal => application!("journal", s.cpu),
         Item::Sum => application!("sum", s.cpu),

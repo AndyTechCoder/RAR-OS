@@ -1,4 +1,4 @@
-//! Extra constraints for the three measured Waypoints releases. Observe
+//! Constraints for signed Waypoints and Postcard releases. Observe
 //! the native view contract and the RAR preference bytes only. There are
 //! no package parsers, interpreter calls or source-controlled grants here.
 #![forbid(unsafe_code)]
@@ -12,7 +12,31 @@ use super::super::contract::{
 // First 20 SHA-256 bytes for Home's RAR namespace, checked below.
 const HOME: &str = "prefs-deb9c9840d7ad0eaea9c5ba60e2d06fa5cdef236";
 const HEADER: &[u8] = b"RARPREF0\x01\x04stop\x02";
+const POST_HOME: &str = "prefs-fe41844152893a5ce337278912c1e4434538eea7";
+const POST_HEADER: &[u8] = b"RARPREF0\x01\x04body\x02";
 const REQUEST: u16 = 37;
+
+#[derive(Clone, Copy)]
+enum Edition {
+    Waypoints(u32),
+    Postcard(u32),
+}
+impl Edition {
+    fn new(name: &str, version: u32) -> Result<Self> {
+        match (name, version) {
+            ("org.example.waypoints", 1..=3) => Ok(Self::Waypoints(version)),
+            ("org.example.postcard", 1..=2) => Ok(Self::Postcard(version)),
+            _ => Err(Error::Integrity),
+        }
+    }
+
+    fn saved(self, files: &Files) -> Result<&str> {
+        match self {
+            Self::Waypoints(_) => record(files, HOME, HEADER),
+            Self::Postcard(_) => record(files, POST_HOME, POST_HEADER),
+        }
+    }
+}
 
 fn check(satisfied: bool) -> Result<()> {
     if satisfied {
@@ -20,9 +44,6 @@ fn check(satisfied: bool) -> Result<()> {
     } else {
         Err(Error::Integrity)
     }
-}
-fn saved(files: &Files) -> Result<&str> {
-    record(files, HOME, HEADER)
 }
 pub(super) fn record<'a>(files: &'a Files, name: &str, header: &[u8]) -> Result<&'a str> {
     check(files.len() == 1)?;
@@ -44,12 +65,13 @@ struct Controls {
     save: u32,
 }
 impl Controls {
-    fn read(s: &Surface, child: bool, version: u32) -> Result<(Self, Text<384>)> {
+    fn read(s: &Surface, child: bool, edition: Edition) -> Result<(Self, Text<384>)> {
         use Role::*;
         let n = s.nodes();
-        let roles: &[Role] = match (child, version) {
+        let roles: &[Role] = match (child, edition) {
             (false, _) => &[Column, Label, Edit, Button, Button, Label],
-            (true, 3) => &[Column, Label, Edit, Progress, Button, Label],
+            (true, Edition::Waypoints(3)) => &[Column, Label, Edit, Progress, Button, Label],
+            (true, Edition::Postcard(2)) => &[Column, Label, Edit, Busy, Button, Label],
             _ => &[Column, Label, Edit, Button, Label],
         };
         check(
@@ -61,17 +83,25 @@ impl Controls {
                         && (node.clickable == (*role == Button))
                 }),
         )?;
-        let action = if child && version == 3 { 4 } else { 3 };
-        let label = match (child, version) {
-            (false, _) => "Edit stop",
-            (true, 1) => "Use this stop",
-            _ => "Confirm stop",
+        let action = if child && roles.len() == 6 { 4 } else { 3 };
+        let label = match (child, edition) {
+            (false, Edition::Waypoints(_)) => "Edit stop",
+            (true, Edition::Waypoints(1)) => "Use this stop",
+            (true, Edition::Waypoints(_)) => "Confirm stop",
+            (false, Edition::Postcard(_)) => "Preview",
+            (true, Edition::Postcard(_)) => "Use changes",
         };
         check(n[action].text.as_str() == label)?;
         let save = if child {
             0
         } else {
-            check(n[4].text.as_str() == "Save trip")?;
+            check(
+                n[4].text.as_str()
+                    == match edition {
+                        Edition::Waypoints(_) => "Save trip",
+                        Edition::Postcard(_) => "Save draft",
+                    },
+            )?;
             n[4].id
         };
         check(legible(n[2].text.as_str()))?;
@@ -89,7 +119,7 @@ fn history(order: &[u64]) -> u64 {
     order.iter().fold(0, |bits, item| (bits << 5) | item)
 }
 pub(super) struct Editor {
-    version: u32,
+    edition: Edition,
     stored: Text<384>,
     home: Text<384>,
     edit: Text<384>,
@@ -106,15 +136,15 @@ impl Drop for Editor {
     }
 }
 impl Editor {
-    pub(super) fn load(version: u32, files: &Files) -> Result<Self> {
-        check((1..=3).contains(&version))?;
+    pub(super) fn load(name: &str, version: u32, files: &Files) -> Result<Self> {
+        let edition = Edition::new(name, version)?;
         let stored = if files.is_empty() {
             Text::EMPTY
         } else {
-            Text::new(saved(files)?)?
+            Text::new(edition.saved(files)?)?
         };
         Ok(Self {
-            version,
+            edition,
             stored,
             home: stored,
             edit: Text::EMPTY,
@@ -144,7 +174,7 @@ impl Editor {
     }
     // Called before passing the request to the grant and volume checks.
     pub(super) fn permits(&self, m: &Message<'_>, files: &Files, count: u32) -> bool {
-        count == 1 && self.saving(m) && saved(files) == Ok(self.home.as_str())
+        count == 1 && self.saving(m) && self.edition.saved(files) == Ok(self.home.as_str())
     }
     pub(super) fn observe(
         &mut self,
@@ -214,7 +244,7 @@ impl Editor {
             .checked_add(u32::from(expected.delivered.is_some()))
             .ok_or(Error::Budget)?;
         check(trace == expected)?;
-        let (controls, value) = Controls::read(s, child, self.version)?;
+        let (controls, value) = Controls::read(s, child, self.edition)?;
         check(value == destination)?;
         if child {
             let parent = self.parent.as_ref().ok_or(Error::State)?;

@@ -1430,59 +1430,77 @@ fn saved_then_changed_cannot_disappear_from_the_last_release_without_explicit_ch
     }
 }
 #[test]
-fn both_waypoint_screens_fit_all_logical_sizes_and_text_scales() {
+fn both_editors_fit_all_logical_sizes_and_text_scales() {
     use crate::services::ui::{Preferences, Theme};
     use crate::surface::Window;
     for direct in [false, true] {
-        interact(Cpu::Arm64, move |d| {
-            d.pick(Target::Browse);
-            d.begin(Item::Waypoints, direct);
-            for item in [Item::Waypoints, Item::WayUpdate, Item::WayProgress] {
-                if item != Item::Waypoints {
-                    d.update_trip(item, direct);
-                }
-                for child in [false, true] {
-                    if child {
-                        d.button();
+        for editions in [
+            &[Item::Waypoints, Item::WayUpdate, Item::WayProgress][..],
+            &[Item::Postcard, Item::PostPreview][..],
+        ] {
+            interact(Cpu::Arm64, move |d| {
+                d.pick(Target::Browse);
+                d.begin(editions[0], direct);
+                for &item in editions {
+                    if item != editions[0] {
+                        d.update_trip(item, direct);
                     }
-                    let route = d.client.portal.selected().unwrap().route;
-                    let surface = &d.client.portal.picture().unwrap().controls;
-                    for (width, height) in [
-                        (256, 384),
-                        (290, 436),
-                        (320, 480),
-                        (512, 384),
-                        (581, 436),
-                        (640, 480),
-                    ] {
-                        for large_text in [false, true] {
-                            for theme in [Theme::Paper, Theme::Contrast] {
-                                let prefs = Preferences {
-                                    theme,
-                                    large_text,
-                                    ..Preferences::STANDARD
+                    for child in [false, true] {
+                        if child {
+                            d.button();
+                        }
+                        let route = d.client.portal.selected().unwrap().route;
+                        for (width, height) in [
+                            (256, 384),
+                            (290, 436),
+                            (320, 480),
+                            (512, 384),
+                            (581, 436),
+                            (640, 480),
+                        ] {
+                            if width == 512 {
+                                d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+                            }
+                            let surface = &d.client.portal.picture().unwrap().controls;
+                            if editions[0] == Item::Postcard {
+                                let title = match (child, width > height) {
+                                    (false, false) => "A note from home",
+                                    (false, true) => "Postcard studio",
+                                    (true, false) => "Your postcard",
+                                    (true, true) => "Preview postcard",
                                 };
-                                let w = Window::new(width, height, prefs, item, route).unwrap();
-                                let view = Layout::new(w, surface, 0, true).unwrap();
-                                assert_eq!(
-                                    view.max_scroll, 0,
-                                    "{width}x{height}, {item:?}, {route:?}, child {child}, large {large_text}"
-                                );
-                                for cell in view.cells() {
-                                    let n = view.node(*cell);
-                                    assert_eq!(cell.area.clip(w.viewport), cell.area, "{n:?}");
-                                    if n.interactive() {
-                                        assert!(cell.area.h >= 44);
+                                assert_eq!(surface.nodes()[1].text.as_str(), title);
+                            }
+                            for large_text in [false, true] {
+                                for theme in [Theme::Paper, Theme::Contrast] {
+                                    let prefs = Preferences {
+                                        theme,
+                                        large_text,
+                                        ..Preferences::STANDARD
+                                    };
+                                    let w = Window::new(width, height, prefs, item, route).unwrap();
+                                    let view = Layout::new(w, surface, 0, true).unwrap();
+                                    assert_eq!(
+                                        view.max_scroll, 0,
+                                        "{width}x{height}, {item:?}, {route:?}, child {child}, large {large_text}"
+                                    );
+                                    for cell in view.cells() {
+                                        let n = view.node(*cell);
+                                        assert_eq!(cell.area.clip(w.viewport), cell.area, "{n:?}");
+                                        if n.interactive() {
+                                            assert!(cell.area.h >= 44);
+                                        }
                                     }
                                 }
                             }
                         }
+                        d.step(Event::Change(Device::Undock(EXTERNAL.id, TOUCH)));
                     }
+                    d.tap(d.client.window().unwrap().back);
                 }
-                d.tap(d.client.window().unwrap().back);
-            }
-            d.close();
-        });
+                d.close();
+            });
+        }
     }
 }
 
@@ -2021,4 +2039,140 @@ fn a_pointer_uses_the_displayed_prefix_and_rechecks_the_visible_scroll_origin() 
         assert_eq!(d.label(2), s);
         d.discard();
     });
+}
+
+#[test]
+fn postcard_reflows_and_preserves_its_private_draft_through_upgrade_and_cancellation() {
+    use crate::contract::bridge::Unsupported;
+    for cpu in CPUS {
+        for direct in [false, true] {
+            interact(cpu, move |d| {
+                d.pick(Target::Browse);
+                d.begin(Item::Postcard, direct);
+                let route = if direct {
+                    Route::Direct
+                } else {
+                    Route::Adapted
+                };
+                assert_eq!(d.client.portal.selected().unwrap().route, route);
+                assert_eq!(d.label(1), "A note from home");
+                assert_eq!(d.label(2), "");
+                assert_eq!(d.label(5), "Private · café");
+                let previous = d.client.portal.command(Action::Event(Input::Back));
+                d.step(Event::Text(TOUCH, "Day · 1"));
+                assert!(!d.client.window().unwrap().upgrade);
+                d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+                assert_eq!(d.client.portal.deliver(previous), Err(Error::Stale));
+                assert_eq!(d.label(1), "Postcard studio");
+                assert_eq!(d.label(2), "Day · 1");
+                assert_eq!(d.label(5), "Only on this device");
+                let picture = d.client.portal.picture().unwrap();
+                assert_eq!(picture.stats.timeline.unwrap().callbacks, 0);
+                assert_eq!(
+                    picture.controls.nodes()[2].hint.as_str(),
+                    "Write your message here"
+                );
+                d.button();
+                assert_eq!(d.label(1), "Preview postcard");
+                d.step(Event::Text(KEYBOARD, " at sea"));
+                d.tap(d.client.window().unwrap().pause);
+                assert!(d.client.portal.picture().is_err());
+                d.step(Event::Change(Device::Undock(EXTERNAL.id, TOUCH)));
+                d.step(Event::Scale(125));
+                assert!(d.client.portal.picture().is_err());
+                d.tap(d.client.window().unwrap().pause);
+                assert_eq!(d.label(1), "Your postcard");
+                assert_eq!(d.label(2), "Day · 1 at sea");
+                assert_eq!(
+                    d.client
+                        .portal
+                        .picture()
+                        .unwrap()
+                        .stats
+                        .timeline
+                        .unwrap()
+                        .pending,
+                    Some(37)
+                );
+                d.button();
+                assert_eq!(d.label(1), "A note from home");
+                assert_eq!(d.label(2), "Day · 1 at sea");
+                assert_eq!(d.label(5), "Changes kept");
+                assert!(d.client.window().unwrap().unsaved);
+                d.commit_trip();
+                assert_eq!(d.label(5), "Draft saved");
+                d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+                assert_eq!(d.label(1), "Postcard studio");
+                // An explicit setText resource assignment survives reflow.
+                assert_eq!(d.label(5), "Draft saved");
+                d.update_trip(Item::PostPreview, false);
+                assert_eq!(
+                    d.client.portal.selected().unwrap().route,
+                    Route::Fallback(Unsupported::ProgressIndicator)
+                );
+                assert_eq!(d.label(1), "Postcard studio");
+                assert_eq!(d.label(2), "Day · 1 at sea");
+                d.button();
+                assert_eq!(d.label(1), "Preview postcard");
+                let n = d.client.portal.picture().unwrap().controls.nodes()[3];
+                assert_eq!((n.role, n.maximum, n.value), (Role::Busy, 0, 0));
+                d.step(Event::Text(KEYBOARD, " cancel"));
+                d.tap(d.client.window().unwrap().back);
+                assert_eq!(d.label(2), "Day · 1 at sea");
+                assert!(!d.client.window().unwrap().unsaved);
+                assert_eq!(
+                    d.client
+                        .portal
+                        .picture()
+                        .unwrap()
+                        .stats
+                        .timeline
+                        .unwrap()
+                        .delivered,
+                    Some((37, 0))
+                );
+                d.close();
+                d.pick(Target::Package(Item::Postcard));
+                assert!(
+                    matches!(d.client.page(),Page::Sheet(r) if !r.update && r.start.item==Item::PostPreview)
+                );
+                d.pick(Target::Route);
+                d.pick(Target::Confirm);
+                assert_eq!(d.client.portal.selected().unwrap().route, Route::Direct);
+                assert_eq!(d.label(2), "Day · 1 at sea");
+                d.close();
+            });
+        }
+    }
+}
+
+#[test]
+fn postcard_denied_storage_and_other_apps_never_receive_a_commit() {
+    for cpu in CPUS {
+        interact(cpu, |d| {
+            d.pick(Target::Browse);
+            d.pick(Target::Package(Item::Postcard));
+            d.pick(Target::Toggle(Rights::DOCUMENT));
+            d.pick(Target::Confirm);
+            d.step(Event::Text(TOUCH, "Private"));
+            d.commit_trip();
+            assert_eq!(d.label(5), "Storage is off");
+            assert!(d.client.window().unwrap().unsaved);
+            assert!(!d.client.window().unwrap().upgrade);
+            d.discard();
+            d.begin(Item::Postcard, true);
+            assert_eq!(d.label(2), "");
+            d.step(Event::Text(TOUCH, "Only us"));
+            d.commit_trip();
+            d.close();
+            d.begin(Item::Waypoints, false);
+            assert_eq!(d.label(2), "");
+            d.step(Event::Text(TOUCH, "Station"));
+            d.commit_trip();
+            d.close();
+            d.begin(Item::Postcard, false);
+            assert_eq!(d.label(2), "Only us");
+            d.close();
+        });
+    }
 }

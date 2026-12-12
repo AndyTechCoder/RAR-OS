@@ -69,6 +69,13 @@ impl Node {
         value: 0,
         maximum: 0,
     };
+    /// The private portal and its transcript bind both extents to the
+    /// text size. Callers validate the surface before encoding this word.
+    pub(crate) fn size_word(&self) -> u16 {
+        self.size
+            | (u16::from(self.width == Extent::Wrap) << 14)
+            | (u16::from(self.height == Extent::Fill) << 15)
+    }
     pub fn interactive(self) -> bool {
         self.clickable || self.role == Role::Edit
     }

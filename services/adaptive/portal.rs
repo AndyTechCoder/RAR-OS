@@ -31,7 +31,11 @@ impl Checkpoint {
     fn load(choice: Choice, files: &super::contract::storage::Files) -> Result<Option<Self>> {
         let r = choice.release;
         if library::multiple(choice) {
-            Ok(Some(Self::Trip(trip::Editor::load(r.version, files)?)))
+            Ok(Some(Self::Trip(trip::Editor::load(
+                r.name.as_str(),
+                r.version,
+                files,
+            )?)))
         } else if r.origin == Origin::Android && r.name.as_str() == "org.example.card" {
             Ok(Some(Self::Card(card::Editor::load(files)?)))
         } else {
