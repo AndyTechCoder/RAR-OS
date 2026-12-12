@@ -489,6 +489,9 @@ fn a_transition_shares_one_dispatch_and_instruction_budget() {
                         assert_eq!(a.phase(), Phase::Destroyed);
                         assert_eq!(cost.live_objects, 0);
                         assert_eq!(cost.timeline.pending, None);
+                        assert_eq!(cost.timeline.delivered, None);
+                        assert_eq!(cost.timeline.returns, 0);
+                        assert_eq!(cost.timeline.callbacks, 0);
                         assert_eq!(a.resize(), Err(Error::Closed));
                     } else {
                         outcome.unwrap();
@@ -504,6 +507,101 @@ fn a_transition_shares_one_dispatch_and_instruction_budget() {
                     assert_eq!(host.opened.len(), 1);
                     assert_eq!(host.closed, [1]);
                 }
+            }
+        });
+    }
+}
+
+#[test]
+fn the_last_instruction_of_a_second_return_cannot_publish_a_partial_result() {
+    for cpu in CPUS {
+        inspect(V1, cpu, |app| {
+            for route in ROUTES {
+                let rights = Cell::new(Rights::ALL);
+                let mut plan = Plan::EMPTY;
+                let total = {
+                    let mut host = Host::new(&rights);
+                    let mut a = app
+                        .start(route, &mut host, &mut [], &mut plan, Limits::MAX)
+                        .unwrap();
+                    for _ in 0..4 {
+                        tap(&mut a, 0).unwrap();
+                    }
+                    assert_eq!(a.costs().timeline.returns, 2);
+                    a.costs().instructions
+                };
+                let mut host = Host::new(&rights);
+                let limits = Limits {
+                    instructions: total - 1,
+                    ..Limits::MAX
+                };
+                let mut a = app
+                    .start(route, &mut host, &mut [], &mut plan, limits)
+                    .unwrap();
+                for _ in 0..3 {
+                    tap(&mut a, 0).unwrap();
+                }
+                let prior = a.costs();
+                assert_eq!(prior.timeline.returns, 1);
+                assert_eq!(tap(&mut a, 0), Err(Error::Budget));
+                assert_eq!(a.phase(), Phase::Destroyed);
+                let cost = a.costs();
+                assert_eq!(cost.lifecycle, prior.lifecycle);
+                assert_eq!(cost.timeline.returns, 1);
+                assert_eq!(cost.timeline.callbacks, 0);
+                assert_eq!(cost.timeline.pending, None);
+                assert_eq!(cost.timeline.delivered, None);
+                assert_eq!(cost.live_objects, 0);
+            }
+        });
+    }
+}
+
+#[test]
+fn staged_parent_editor_survives_while_abandoned_child_editors_are_reclaimed() {
+    for cpu in CPUS {
+        inspect(include_str!("waystaged.hex"), cpu, |app| {
+            for pref in ROUTES {
+                let rights = Cell::new(Rights::ALL);
+                let mut host = Host::new(&rights);
+                let mut plan = Plan::EMPTY;
+                let mut a = app
+                    .start(pref, &mut host, &mut [], &mut plan, Limits::MAX)
+                    .unwrap();
+                // More cycles than the entire shared uncommitted pair budget.
+                for i in 0..24 {
+                    let value = format!("held {i}");
+                    edit(&mut a, &value);
+                    tap(&mut a, 0).unwrap();
+                    assert_eq!(field(&a), value);
+                    assert_eq!(a.costs().writes, i * 2 + 1);
+                    a.stop().unwrap();
+                    a.resume().unwrap();
+                    if i % 2 == 0 {
+                        a.deliver(a.view().event(Input::Back)).unwrap();
+                    } else {
+                        edit(&mut a, "child reply");
+                        tap(&mut a, 0).unwrap();
+                    }
+                    edit(&mut a, "not staged");
+                    tap(&mut a, 1).unwrap();
+                    assert_eq!(a.costs().writes, i * 2 + 2);
+                    // Reusing an already consumed editor is a no-op.
+                    tap(&mut a, 1).unwrap();
+                    assert_eq!(a.costs().writes, i * 2 + 2);
+                }
+                a.finish().unwrap();
+                drop(a);
+                assert_eq!(host.files.len(), 2);
+                let child = host.files.open(0).unwrap();
+                let parent = host.files.open(1).unwrap();
+                assert_ne!(child.name(), parent.name());
+                assert!(child.data().ends_with(b"child only"));
+                assert!(parent.data().ends_with(b"held 23"));
+                let a = app
+                    .start(pref, &mut host, &mut [], &mut plan, Limits::MAX)
+                    .unwrap();
+                assert_eq!(field(&a), "held 23");
             }
         });
     }

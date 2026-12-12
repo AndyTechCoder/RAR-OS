@@ -37,6 +37,77 @@ fn grain(u: i32, v: i32) -> i32 {
     ((k.wrapping_mul(0x9e3779b1) >> 29) as i32) - 3
 }
 
+/// Decorative local map. No coordinates, live position or map service.
+fn harbour(c: &mut Canvas<'_>, r: Rect, radius: i32) {
+    let coast = |y: i32| r.w * 13 / 100 + (y - r.h / 2).abs() / 3 + (y / 24 % 2) * 6;
+    c.shade(r, radius, 255, |x, y| {
+        let shore = coast(y);
+        let v = x - shore;
+        let road = x + y / 3;
+        let cross = y + (r.w - x) / 3;
+        let noise = grain(x, y);
+        let ink = |a, b| mix(a, b, (95 + noise * 12).clamp(0, 255) as u32);
+        if v < 0 {
+            if v >= -4 {
+                return 0x7bbebf;
+            }
+            if y % 17 == 5 && (x + 7 * y) % 25 < 12 {
+                return 0xb8e6d9;
+            }
+            return ink(0x5eaebe, 0x88d1c6);
+        }
+        if v < 4 {
+            return 0xffdfae;
+        }
+        let (block, row) = (road / 42, cross / 28);
+        let park = matches!((block + 3 * row) % 7, 1 | 4);
+        if road % 42 < 5 || cross % 28 < 4 {
+            return 0xfff6d8;
+        }
+        if park {
+            if (road % 42 - 17).abs() <= 4 && (cross % 28 - 14).abs() <= 6 {
+                return 0x90b08d;
+            }
+            ink(0xa8c39a, 0xc4d4a3)
+        } else if road % 21 < 4 || cross % 14 < 3 {
+            0xf4dbb6
+        } else if (block + row) % 3 == 0 {
+            ink(0xd69f88, 0xf3bb93)
+        } else {
+            ink(0xe4b9a3, 0xf5c99f)
+        }
+    });
+    c.clip(r.inset(5, 5), |c| {
+        let point = |x: i32, y: i32| (r.x + r.w * x / 100, r.y + r.h * y / 100);
+        let track = [
+            point(28, 72),
+            point(39, 78),
+            point(47, 56),
+            point(58, 62),
+            point(67, 39),
+            point(79, 46),
+        ];
+        for (size, ink) in [(7, 0xfff9df), (4, 0x235c71)] {
+            for p in track.windows(2) {
+                c.line(p[0], p[1], size, ink);
+            }
+        }
+        let (x, y) = track[0];
+        c.disc(x, y, 7, 0xffffff);
+        c.disc(x, y, 4, 0x205063);
+        let (x, y) = track[5];
+        let size = (r.w.min(r.h) / 11).clamp(8, 14);
+        c.disc(x, y, 4, 0xffeed1);
+        c.disc(x, y, 2, 0x235c71);
+        for n in 1..=size {
+            let w = n * 4 / 5;
+            c.fill(Rect::new(x - w, y - 2 - n, w * 2 + 1, 1), 0xbc335b);
+        }
+        c.disc(x, y - size - 5, size, 0xd64463);
+        c.disc(x, y - size - 5, size / 2, 0xfff6d8);
+    });
+}
+
 fn landscape(c: &mut Canvas<'_>, r: Rect, radius: i32) {
     let (cx, cy, sun) = (
         r.w * 73 / 100,
@@ -200,6 +271,7 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
         Item::Journal => (0x4395a9, 0x16547b),
         Item::Family => (0x4b697d, 0x1a3541),
         Item::Sum | Item::SumUpdate => (0x40b8d4, 0x1f57a5),
+        Item::Waypoints | Item::WayUpdate | Item::WayProgress => (0xf68cac, 0xac396d),
         Item::Coast => (0xffb36e, 0x6754a4),
         _ => (0x54c997, 0x08715b),
     };
@@ -235,6 +307,17 @@ pub fn icon(c: &mut Canvas<'_>, item: Item, r: Rect) {
         Item::Journal | Item::Family => {
             c.path((x, y), &[(-9, -6), (-3, 0), (-9, 6)], 2, 0xffffff);
             c.line((x, y + 6), (x + 8, y + 6), 2, 0xffffff);
+        }
+        Item::Waypoints | Item::WayUpdate | Item::WayProgress => {
+            c.disc(x, y - 3, 8, 0xfff9ed);
+            for i in 0..9 {
+                c.fill(
+                    Rect::new(x - 7 + i * 7 / 8, y + 1 + i, 15 - 2 * (i * 7 / 8), 1),
+                    0xfff9ed,
+                );
+            }
+            c.disc(x, y - 3, 4, 0xcb4b7a);
+            c.line((x - 5, y + 11), (x + 5, y + 11), 2, 0xffdeb3);
         }
         Item::Sum | Item::SumUpdate => {
             for d in [-4, 4] {
@@ -552,6 +635,8 @@ fn controls(c: &mut Canvas<'_>, l: &Layout<'_>) {
     if !w.cover.clip(c.limit()).empty() {
         if w.item == Item::Card {
             stationery(c, w.cover, w.style.item_corner);
+        } else if matches!(w.item, Item::Waypoints | Item::WayUpdate) {
+            harbour(c, w.cover, w.style.item_corner);
         } else {
             landscape(c, w.cover, w.style.item_corner);
         }

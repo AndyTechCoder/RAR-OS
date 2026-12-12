@@ -380,3 +380,35 @@ now ignores EOF while the user still has a draft. The regression checks
 that even the exchange count stays unchanged. A follow-up for the
 expanded guest test requires the semantic record to distinguish list
 and grid, keyboard selection and the exact release under review.
+
+## Home, Detail and the upgrade boundary
+
+[The activity contract](../../interfaces/activity-result-v0.md) preceded
+the second Android screen. At e80062cedfff the host bytecode and lowered
+paths both ran the new launcher and child. The follow-up connects all
+three signed versions to the isolated worker, version selector, trusted
+review and display. The command picker tracks list and grid mode,
+selection, package digest and release. Each view digest binds the active
+release, available update, pending request, callbacks and returned value
+alongside the view tree. This information carries no grant authority.
+
+The staged source tree bcec91f01e938ba3f6b048662f08879cc4f5dcfa passed the
+adaptive section of the pinned host job in isolation. All 17 lab boundary
+tests, 294 combined tests and the eight focused Rust test sets passed.
+The two combined outputs used 7020 KiB with size optimization and debug
+and overflow checks. This is a local reproduction in the approved cloud
+container. A GitHub Actions workflow run is a separate result.
+The fixture builder independently regenerated the 97 inputs including
+the staged preference probe. The eight compact tiles and 18 contrast,
+size and route examples were checked using the host render path.
+
+Review identified a late callback failure that could replace the previous
+successful history with a partly advanced one. A failed transition now
+retires the invocation, clears the live delivery and preserves the last
+completed count. A regression fails the last instruction of the second
+round trip. A second regression keeps a parent preference editor alive
+through 24 child writes to the same key and abandoned child edits. Only
+the parent's own commit publishes its staged value. Tests include a
+denied save, blocked upgrades with a child or dirty field, cancellation,
+a route change and the second upgrade with an original progress control.
+These are host checks pending the expanded two-boot board journey.

@@ -49,6 +49,16 @@ impl Node {
     }
 }
 
+/// Per-dispatch diagnostics. Five bits per callback, oldest at the
+/// high end. Bit 4 identifies the detail activity. No application data.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
+pub struct Timeline {
+    pub callbacks: u64,
+    pub pending: Option<u16>,
+    pub delivered: Option<(u16, i32)>,
+    pub returns: u32,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Phase {
     Starting,

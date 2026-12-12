@@ -39,10 +39,14 @@ fn code(item: Item, r: Route) -> Result<u8> {
         Item::Family => b'F',
         Item::Sum => b'S',
         Item::SumUpdate => b'H',
+        Item::Waypoints => b'W',
+        Item::WayUpdate => b'Y',
+        Item::WayProgress => b'V',
         _ => return Err(Error::Policy),
     };
     Ok(match r {
         Route::Direct => v.to_ascii_lowercase(),
+        Route::Fallback(Unsupported::ProgressIndicator) if item == Item::WayProgress => b'Z',
         Route::Fallback(Unsupported::ProgressIndicator) => b'R',
         Route::Fallback(Unsupported::DeviceControl) => b'G',
         _ => v,
@@ -115,6 +119,13 @@ impl Monitor {
             self.field(body.as_bytes());
             self.notifications += 1;
         }
+        if matches!(
+            ui.page(),
+            Page::Library | Page::Profiles | Page::Access | Page::Sheet(_)
+        ) {
+            let (grid, position) = ui.picker()?;
+            self.field(&[u8::from(grid), position]);
+        }
         let mut stats = Stats::default();
         let page = match ui.page() {
             Page::Native => {
@@ -127,7 +138,10 @@ impl Monitor {
             Page::Access => b'&',
             Page::Problem(e) => return Err(e),
             Page::Sheet(r) => {
-                self.field(&[route(r.selected())]);
+                let release = super::library::review(r.start)?.release;
+                self.field(&[route(r.selected()), code(r.start.item, Route::Adapted)?]);
+                self.field(&release.version.to_le_bytes());
+                self.field(&release.source);
                 self.field(&r.rights.bits().to_le_bytes());
                 if r.update { b'^' } else { b'?' }
             }
@@ -137,8 +151,23 @@ impl Monitor {
                 let selection = ui.portal.selected()?;
                 self.field(&[route(selection.route)]);
                 self.field(&selection.release.source);
+                self.field(&[u8::from(ui.window()?.upgrade)]);
                 let picture = ui.portal.picture()?;
                 stats = picture.stats;
+                if let Some(t) = stats.timeline {
+                    self.field(&t.callbacks.to_le_bytes());
+                    self.field(&t.returns.to_le_bytes());
+                    if let Some(code) = t.pending {
+                        self.field(&[1]);
+                        self.field(&code.to_le_bytes());
+                    } else if let Some((code, result)) = t.delivered {
+                        self.field(&[2]);
+                        self.field(&code.to_le_bytes());
+                        self.field(&result.to_le_bytes());
+                    } else {
+                        self.field(&[0]);
+                    }
+                }
                 self.field(&stats.revision.to_le_bytes());
                 if let Some(state) = picture.state() {
                     self.field(&match state {
@@ -158,6 +187,9 @@ impl Monitor {
                     self.field(&picture.controls.focus.to_le_bytes());
                     for n in picture.controls.nodes() {
                         self.field(&n.id.to_le_bytes());
+                        self.field(&n.parent.to_le_bytes());
+                        self.field(&[n.role as u8]);
+                        self.field(&n.size.to_le_bytes());
                         self.field(n.text.as_bytes());
                         self.field(n.hint.as_bytes());
                         self.field(&n.value.to_le_bytes());

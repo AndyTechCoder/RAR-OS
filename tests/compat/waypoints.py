@@ -27,6 +27,8 @@ def component(kind,version,case):
     if not detail:
         status=d.field("status",TEXT)
         open_button=d.field("change",BUTTON)
+        if case=="waystaged":
+            held=d.field("uncommitted",EDITOR)
     def call(owner,method,params,registers,out="V",reg=None,mode="virtual"):
         code=invoke(mode,d.method(owner,method,out,params),*registers)
         if reg is not None:
@@ -90,8 +92,12 @@ def component(kind,version,case):
             create+=constant(2,75)+call(METER,"setProgress",["I"],[1,2])+append()
         create+=widget(BUTTON)+text("Use this stop" if version==1 else "Confirm stop")+listen()+append()
         create+=widget(TEXT)+text("Go back to cancel")+append()
-        if case=="wayprivate":
+        if case in ("wayprivate","waystaged"):
             create+=d.text(2,"child only")+save()
+        if case=="waystaged":
+            # This editor is intentionally unreachable after onCreate.
+            create+=d.text(2,"discarded")+prefs()+call(PREF,"edit",[],[3],EDITOR,3,"interface")
+            create+=d.text(4,"stop")+call(EDITOR,"putString",[STRING,STRING],[3,4,2],EDITOR,3,"interface")
     else:
         create+=widget(BUTTON)+field("iput-object",1,7,open_button)+text("Edit stop")+listen()+append()
         create+=widget(BUTTON)+text("Save trip")+listen()+append()
@@ -113,6 +119,10 @@ def component(kind,version,case):
         click+=call(ACT,"finish",[],[7])+[0x0e]
     else:
         click+=field("iget-object",1,7,open_button)+[0x8133,("jump","save")]
+        if case=="waystaged":
+            click+=prefs()+call(PREF,"edit",[],[3],EDITOR,3,"interface")+d.text(4,"stop")
+            click+=call(EDITOR,"putString",[STRING,STRING],[3,4,2],EDITOR,3,"interface")
+            click+=field("iput-object",3,7,held)
         click+=d.new(0,INTENT)+d.literal_class(1,HOME if case=="waytarget" else DETAIL)
         click+=call(INTENT,"<init>",[CONTEXT,CLASS],[0,7,1],mode="direct")
         click+=key({"waylong":"q"*65,"wayempty":""}.get(case,"draft"))+put()
@@ -125,7 +135,12 @@ def component(kind,version,case):
             click+=d.text(2,"late edit")+put()
         if case=="wayrepeat":
             click+=opening
-        click+=[0x0e,("label","save")]+save()+[0x0338,("jump","off")]
+        click+=[0x0e,("label","save")]
+        if case=="waystaged":
+            click+=field("iget-object",3,7,held)+call(EDITOR,"commit",[],[3],"Z",3,"interface")
+        else:
+            click+=save()
+        click+=[0x0338,("jump","off")]
         click+=status_text("Trip saved")+[0x0e,("label","off")]+status_text("Storage is off")+[0x0e]
         # The exact same parent code handles both child revisions.
         receive=call(ACT,"onActivityResult",RESULT,[7,8,9,10],mode="super")
@@ -170,5 +185,5 @@ def vectors(key):
         yield label,application(key,version)
     for case in ["waytarget","wayinvalid","wayalias","wayremote","waypublic","wayfilter",
                  "wayabsent","wayextra","wayzero","waymax","wayneg","waybig","wayresult",
-                 "waycopy","wayrepeat","wayexhaust","waytwo","wayempty","waylong","wayprivate"]:
+                 "waycopy","wayrepeat","wayexhaust","waytwo","wayempty","waylong","wayprivate","waystaged"]:
         yield case,application(key,3 if case in ("wayinvalid","wayresult") else 1,case)

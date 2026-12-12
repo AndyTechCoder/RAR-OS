@@ -5,7 +5,7 @@ use super::{
     bridge::{Fix, Opening, Preference, Release, Route, Unsupported},
     storage::Files,
     types::{Cpu, Error, Origin, Result, Rights, Text},
-    view::{Input, Node, Phase, Role, Surface},
+    view::{Input, Node, Phase, Role, Surface, Timeline},
 };
 
 pub const HEADER: usize = 21;
@@ -30,12 +30,17 @@ pub enum Item {
     Unsupported,
     Sum,
     SumUpdate,
+    Waypoints,
+    WayUpdate,
+    WayProgress,
 }
 impl Item {
     pub const fn upgrade(self) -> Option<Self> {
         match self {
             Self::Trail => Some(Self::Update),
             Self::Sum => Some(Self::SumUpdate),
+            Self::Waypoints => Some(Self::WayUpdate),
+            Self::WayUpdate => Some(Self::WayProgress),
             _ => None,
         }
     }
@@ -74,6 +79,7 @@ pub struct Stats {
     pub translated: u32,
     pub peak: u32,
     pub revision: u64,
+    pub timeline: Option<Timeline>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -152,6 +158,9 @@ const ITEMS: &[Item] = &[
     Item::Unsupported,
     Item::Sum,
     Item::SumUpdate,
+    Item::Waypoints,
+    Item::WayUpdate,
+    Item::WayProgress,
 ];
 const ROUTES: &[Route] = &[
     Route::Adapted,
@@ -197,6 +206,27 @@ const ERRORS: &[Error] = &[
 ];
 fn ensure(test: bool) -> Result<()> {
     if test { Ok(()) } else { Err(Error::Format) }
+}
+fn check_timeline(t: Timeline) -> Result<()> {
+    ensure(
+        t.callbacks >> 40 == 0
+            && t.returns <= 8192
+            && !(t.pending.is_some() && t.delivered.is_some()),
+    )?;
+    let mut history = t.callbacks;
+    let mut replies = 0;
+    while history != 0 {
+        let code = history & 31;
+        ensure(matches!(code,1..=9|17..=24))?;
+        replies += u32::from(code == 9);
+        history >>= 5;
+    }
+    ensure(
+        replies == u32::from(t.delivered.is_some())
+            && replies <= t.returns
+            && t.delivered
+                .is_none_or(|(_, status)| matches!(status, -1 | 0)),
+    )
 }
 fn positive(n: u64) -> Result<u64> {
     ensure(n != 0)?;
@@ -249,6 +279,20 @@ impl Writer<'_> {
     fn files(&mut self, files: &Files) -> Result<()> {
         self.at += files.encode(&mut self.data[self.at..])?;
         Ok(())
+    }
+    fn activity(&mut self, t: Timeline) -> Result<()> {
+        check_timeline(t)?;
+        self.u64(t.callbacks)?;
+        self.u32(t.returns)?;
+        if let Some(request) = t.pending {
+            self.u8(1)?;
+            self.u16(request)
+        } else if let Some((request, status)) = t.delivered {
+            self.u8(if status == 0 { 2 } else { 3 })?;
+            self.u16(request)
+        } else {
+            self.u8(0)
+        }
     }
     fn stats(&mut self, s: Stats) -> Result<()> {
         self.u64(s.instructions)?;
@@ -419,11 +463,15 @@ impl Writer<'_> {
                 self.tag(ERRORS, e)
             }
             View(s, stats) => {
-                self.u8(15)?;
+                self.u8(if stats.timeline.is_some() { 22 } else { 15 })?;
                 self.stats(*stats)?;
+                if let Some(t) = stats.timeline {
+                    self.activity(t)?;
+                }
                 self.surface(s)
             }
             Terminal(c, stats) => {
+                ensure(stats.timeline.is_none())?;
                 self.u8(16)?;
                 self.stats(*stats)?;
                 self.console(c)
@@ -514,8 +562,25 @@ impl<'a> Reader<'a> {
     fn files(&mut self) -> Result<Files> {
         Files::decode(self.take(self.data.len())?)
     }
+    fn activity(&mut self) -> Result<Timeline> {
+        let mut value = Timeline {
+            callbacks: self.u64()?,
+            returns: self.u32()?,
+            ..Timeline::default()
+        };
+        match self.u8()? {
+            0 => (),
+            1 => value.pending = Some(self.u16()?),
+            2 => value.delivered = Some((self.u16()?, 0)),
+            3 => value.delivered = Some((self.u16()?, -1)),
+            _ => return Err(Error::Format),
+        }
+        check_timeline(value)?;
+        Ok(value)
+    }
     fn stats(&mut self) -> Result<Stats> {
         Ok(Stats {
+            timeline: None,
             instructions: self.u64()?,
             native: self.u64()?,
             calls: self.u64()?,
@@ -663,8 +728,11 @@ impl<'a> Reader<'a> {
                 Message::Location(fix)
             }
             14 => Message::Rejected(self.tag(ERRORS)?),
-            15 => {
-                let stats = self.stats()?;
+            tag @ (15 | 22) => {
+                let mut stats = self.stats()?;
+                if tag == 22 {
+                    stats.timeline = Some(self.activity()?);
+                }
                 Message::View(self.surface()?, stats)
             }
             16 => {

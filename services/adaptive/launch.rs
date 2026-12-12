@@ -166,6 +166,8 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
         )?;
         if start.item == Item::Sum {
             w.upgrade = self.draft.is_empty() && self.portal.waiting_for_line();
+        } else if library::multiple(self.portal.selected()?) {
+            w.upgrade &= self.keys.is_none() && self.portal.editor_ready();
         }
         if self.keys.is_some() {
             w.editing()
@@ -175,6 +177,22 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
     }
     pub fn profile(&self) -> Option<Profile> {
         Profile::session(self.portal.session())
+    }
+    /// One-based position in the trusted controls. Zero indicates no
+    /// keyboard selection. A stale selection cannot name a hidden row.
+    pub fn picker(&self) -> Result<(bool, u8)> {
+        let d = self.drawer()?;
+        let index = match self.focus {
+            Some(target) => {
+                d.controls()
+                    .iter()
+                    .position(|c| c.target == target)
+                    .ok_or(Error::Stale)?
+                    + 1
+            }
+            None => 0,
+        };
+        Ok((d.all_apps, u8::try_from(index).map_err(|_| Error::Bounds)?))
     }
     pub fn drawer(&self) -> Result<Drawer> {
         if self.owner != self.portal.session() && self.page != Page::Library {
@@ -362,14 +380,27 @@ impl<'a, 'b, S: Store, C: Channel> Front<'a, 'b, S, C> {
             Selection::Worker(choice) => choice,
             Selection::Native(_) => return Err(Error::Policy),
         };
-        if let Some(next) = item.upgrade() {
-            match self.portal.catalog().installed(choice)? {
-                Some(2) => {
-                    start.item = next;
-                    choice = library::review(start)?;
+        if !update
+            && item.upgrade().is_some()
+            && let Some(installed) = self.portal.catalog().installed(choice)?
+        {
+            // Selection starts at the first release. Never silently jump
+            // ahead of what this profile previously approved.
+            while choice.release.version < installed {
+                let prior = choice.release;
+                start.item = start.item.upgrade().ok_or(Error::Rollback)?;
+                choice = library::review(start)?;
+                let next = choice.release;
+                if next.version <= prior.version
+                    || prior.name != next.name
+                    || prior.origin != next.origin
+                    || prior.issuer != next.issuer
+                {
+                    return Err(Error::Policy);
                 }
-                Some(1) | None => (),
-                _ => return Err(Error::Rollback),
+            }
+            if choice.release.version != installed {
+                return Err(Error::Rollback);
             }
         }
         let review = Review::new(

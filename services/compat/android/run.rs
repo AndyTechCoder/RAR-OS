@@ -311,6 +311,8 @@ impl<'a> Activity<'a> {
         if self.screen.phase == Phase::Destroyed {
             return Err(Error::Closed);
         }
+        let committed = self.nav.timeline.returns;
+        let published = self.history;
         let apply = || -> Result<()> {
             self.access.check(Rights::VIEW)?;
             if self.used == self.limit.events {
@@ -329,6 +331,11 @@ impl<'a> Activity<'a> {
         };
         let result = apply();
         if result.is_err() {
+            // An earlier callback can succeed before a later lifecycle
+            // or final lease check fails. Publish no partial result.
+            self.nav.timeline.reset();
+            self.nav.timeline.returns = committed;
+            self.history = published;
             self.dispose();
         }
         result

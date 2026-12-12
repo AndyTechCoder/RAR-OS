@@ -3,7 +3,7 @@ use super::{
     protocol::*,
     storage::{CAPACITY, FILES, Files},
     types::{Cpu, Error, Origin, Result, Rights, Text},
-    view::{Input, Node, Phase, Role, Surface},
+    view::{Input, Node, Phase, Role, Surface, Timeline},
 };
 
 fn round(message: Message<'_>) {
@@ -132,6 +132,96 @@ fn all_shapes_are_exact_and_truncation_fails() {
         instructions: 5,
         ..Stats::default()
     };
+    for timeline in [
+        Timeline::default(),
+        Timeline {
+            callbacks: 4 << 5 | 17,
+            pending: Some(0),
+            ..Timeline::default()
+        },
+        Timeline {
+            callbacks: 9,
+            delivered: Some((65535, -1)),
+            returns: 8192,
+            pending: None,
+        },
+        Timeline {
+            callbacks: 9 << 5 | 3,
+            delivered: Some((37, 0)),
+            returns: 1,
+            pending: None,
+        },
+    ] {
+        round(Message::View(
+            s.clone(),
+            Stats {
+                timeline: Some(timeline),
+                ..stats
+            },
+        ));
+    }
+    let good = Timeline {
+        callbacks: 9,
+        delivered: Some((1, -1)),
+        returns: 1,
+        pending: None,
+    };
+    let mut frame = vec![0; LIMIT];
+    let write = |t, bytes: &mut [u8]| {
+        encode(
+            1,
+            &Message::View(
+                s.clone(),
+                Stats {
+                    timeline: Some(t),
+                    ..stats
+                },
+            ),
+            bytes,
+        )
+    };
+    for bad in [
+        Timeline {
+            callbacks: 0,
+            ..good
+        },
+        Timeline {
+            callbacks: 9 << 5 | 9,
+            ..good
+        },
+        Timeline {
+            callbacks: 25,
+            ..good
+        },
+        Timeline {
+            callbacks: 1 << 40 | 9,
+            ..good
+        },
+        Timeline {
+            pending: Some(0),
+            ..good
+        },
+        Timeline { returns: 0, ..good },
+        Timeline {
+            delivered: Some((1, 1)),
+            ..good
+        },
+        Timeline {
+            returns: 8193,
+            ..good
+        },
+    ] {
+        assert_eq!(write(bad, &mut frame), Err(Error::Format));
+    }
+    let n = write(good, &mut frame).unwrap();
+    assert_eq!(frame[20], 22);
+    assert!(matches!(decode(&frame[..n],1),Ok(Message::View(_,s)) if s.timeline==Some(good)));
+    for (offset, byte) in [(0, 0), (0, 25), (5, 1), (8, 0), (10, 1), (12, 4), (12, 1)] {
+        let at = HEADER + 40 + offset;
+        let old = core::mem::replace(&mut frame[at], byte);
+        assert!(decode(&frame[..n], 1).is_err());
+        frame[at] = old;
+    }
     round(Message::View(s, stats));
     let image = vec![4; SCREEN_BYTES];
     for state in [

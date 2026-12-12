@@ -500,7 +500,7 @@ impl Display<'_, '_, '_> {
     fn open_entry(&mut self) {
         use crate::services::keyboard::Return;
         let window = self.client.window().unwrap();
-        let (field, primary) = if self.client.active().unwrap().item == Item::Card {
+        let (field, primary) = if self.client.portal.picture().unwrap().state().is_none() {
             let surface = &self.client.portal.picture().unwrap().controls;
             let id = surface
                 .nodes()
@@ -1180,6 +1180,177 @@ fn shorter_display_reveals_keyboard_selection_and_switching_profile_resets_the_g
             d.pick(Target::Profiles);
             d.pick(Target::Choose(Profile::Work));
             assert!(!d.client.drawer().unwrap().all_apps);
+        });
+    }
+}
+
+impl Display<'_, '_, '_> {
+    fn commit_trip(&mut self) {
+        let w = self.client.window().unwrap();
+        let s = &self.client.portal.picture().unwrap().controls;
+        let id = s
+            .nodes()
+            .iter()
+            .filter(|n| n.role == Role::Button)
+            .nth(1)
+            .unwrap()
+            .id;
+        let action = Layout::new(w, s, 0, true)
+            .unwrap()
+            .find(id)
+            .unwrap()
+            .area
+            .clip(w.viewport);
+        assert!(!action.empty());
+        self.tap(action);
+    }
+    fn update_trip(&mut self, next: Item, direct: bool) {
+        let before = self.client.access();
+        assert!(self.client.window().unwrap().upgrade);
+        self.tap(self.client.window().unwrap().badge());
+        assert!(
+            matches!(self.client.page(), Page::Sheet(r) if r.start.item==next && r.update && r.rights==before)
+        );
+        if direct {
+            self.pick(Target::Route);
+        }
+        self.pick(Target::Confirm);
+        assert_eq!(self.client.page(), Page::Application);
+        assert_eq!(self.client.active().unwrap().item, next);
+        assert_eq!(self.client.access(), before);
+    }
+}
+#[test]
+fn waypoint_result_and_commit_survive_a_screen_change_and_two_releases() {
+    use crate::contract::bridge::Unsupported;
+    use crate::services::ui::Action::{Key, Submit};
+    for cpu in CPUS {
+        for direct in [false, true] {
+            interact(cpu, move |d| {
+                d.pick(Target::Browse);
+                d.begin(Item::Waypoints, direct);
+                assert!(d.client.window().unwrap().upgrade);
+                d.open_entry();
+                d.type_key(Key('a'));
+                d.type_key(Submit);
+                assert!(!d.client.window().unwrap().upgrade);
+                let shell = d.client.portal.picture().unwrap();
+                assert_eq!(shell.stats.timeline.unwrap().returns, 0);
+                d.button();
+                assert_eq!(d.label(1), "Edit destination");
+                d.open_entry();
+                d.type_key(Key('b'));
+                assert_eq!(d.label(2), "ab");
+                d.tap(d.client.window().unwrap().back);
+                assert_eq!(d.label(2), "ab");
+                assert!(d.client.keyboard().is_none());
+                d.tap(d.client.window().unwrap().back);
+                assert_eq!(d.label(1), "Next stop");
+                assert_eq!(d.label(2), "a");
+                assert_eq!(d.label(5), "Kept your draft");
+                let history = d.client.portal.picture().unwrap().stats.timeline.unwrap();
+                assert_eq!(history.delivered, Some((37, 0)));
+                d.button();
+                let previous = d.client.portal.command(Action::Event(Input::Back));
+                d.step(Event::Change(Device::Dock(EXTERNAL, KEYBOARD | POINTER)));
+                d.step(Event::Text(KEYBOARD, "2"));
+                d.step(Event::Key(19));
+                d.step(Event::Key(1));
+                d.step(Event::Key(8));
+                assert_eq!(d.client.page(), Page::Application);
+                assert!(!d.client.window().unwrap().upgrade);
+                assert_eq!(d.label(2), "a2");
+                assert_eq!(d.client.portal.deliver(previous), Err(Error::Stale));
+                assert_eq!(
+                    d.client
+                        .portal
+                        .picture()
+                        .unwrap()
+                        .stats
+                        .timeline
+                        .unwrap()
+                        .pending,
+                    Some(37)
+                );
+                d.button();
+                assert_eq!(d.label(5), "Stop updated");
+                assert_eq!(d.label(2), "a2");
+                assert!(!d.client.window().unwrap().upgrade);
+                let start = crate::contract::protocol::Start {
+                    item: Item::WayUpdate,
+                    ..d.client.active().unwrap()
+                };
+                let seen = d.client.portal.exchanges();
+                assert_eq!(
+                    d.client.portal.update(start, Rights::VIEW),
+                    Err(Error::State)
+                );
+                d.step(Event::Key(8));
+                assert_eq!(d.client.portal.exchanges(), seen);
+                d.commit_trip();
+                assert_eq!(d.label(5), "Trip saved");
+                d.update_trip(Item::WayUpdate, !direct);
+                assert_eq!(d.label(2), "a2");
+                d.button();
+                d.step(Event::Text(KEYBOARD, "3"));
+                d.button();
+                assert_eq!(d.label(5), "Stop confirmed");
+                d.commit_trip();
+                d.update_trip(Item::WayProgress, false);
+                assert_eq!(
+                    d.client.portal.selected().unwrap().route,
+                    Route::Fallback(Unsupported::ProgressIndicator)
+                );
+                assert!(!d.client.window().unwrap().upgrade);
+                assert_eq!(d.label(2), "a23");
+                d.step(Event::Change(Device::Undock(2, TOUCH)));
+                d.step(Event::Scale(125));
+                d.button();
+                let picture = d.client.portal.picture().unwrap();
+                assert!(
+                    picture
+                        .controls
+                        .nodes()
+                        .iter()
+                        .any(|n| n.role == Role::Progress && n.value == 75)
+                );
+                d.tap(d.client.window().unwrap().back);
+                assert_eq!(d.label(2), "a23");
+                d.close();
+                d.pick(Target::Package(Item::Waypoints));
+                assert!(
+                    matches!(d.client.page(),Page::Sheet(r) if r.start.item==Item::WayProgress&&!r.update)
+                );
+                d.pick(Target::Route);
+                d.pick(Target::Confirm);
+                assert_eq!(d.client.portal.selected().unwrap().route, Route::Direct);
+                assert_eq!(d.label(2), "a23");
+                d.close();
+            });
+        }
+    }
+}
+#[test]
+fn a_return_or_a_denied_save_cannot_advertise_a_safe_update() {
+    for cpu in CPUS {
+        interact(cpu, move |d| {
+            d.pick(Target::Browse);
+            d.pick(Target::Package(Item::Waypoints));
+            d.pick(Target::Toggle(Rights::DOCUMENT));
+            d.pick(Target::Confirm);
+            assert_eq!(d.client.access(), Rights::VIEW);
+            d.button();
+            assert!(!d.client.window().unwrap().upgrade);
+            d.step(Event::Text(TOUCH, "temporary"));
+            d.button();
+            assert_eq!(d.label(2), "temporary");
+            d.commit_trip();
+            assert_eq!(d.label(5), "Storage is off");
+            assert!(!d.client.window().unwrap().upgrade);
+            d.close();
+            d.begin(Item::Waypoints, true);
+            assert_eq!(d.label(2), "");
+            d.close();
         });
     }
 }

@@ -8,13 +8,27 @@ use super::{
         protocol::{
             Action, Channel, Command, Console, Item, Message, SCREEN_BYTES, Start, State, Stats,
         },
-        types::{Error, Origin, Result, Rights},
-        view::{Event, Phase, Surface},
+        types::{Error, Origin, Result, Rights, Text},
+        view::{Event, Phase, Role, Surface},
     },
     library,
 };
 
 const EXCHANGES: usize = 512;
+
+/// Only the registered two-screen editor has this contract. Retain the
+/// launch value until its home screen receives a durable save receipt.
+/// A hidden parent and a denied write cannot establish a new checkpoint.
+struct Editor {
+    id: u32,
+    value: Text<384>,
+}
+impl Drop for Editor {
+    fn drop(&mut self) {
+        self.value.clear();
+        core::hint::black_box(&self.value);
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Delivery {
     Visible,
@@ -53,6 +67,7 @@ impl Picture {
             translated: 0,
             peak: 0,
             revision: 0,
+            timeline: None,
         },
         state: None,
         output: [0; 2048],
@@ -127,6 +142,7 @@ pub struct Portal<S, C> {
     revision: u64,
     phase: Phase,
     picture: Picture,
+    checkpoint: Option<Editor>,
     failed: bool,
     retired: bool,
     exchanges: u64,
@@ -142,6 +158,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
             revision: 0,
             phase: Phase::Destroyed,
             picture: Picture::EMPTY,
+            checkpoint: None,
             failed: false,
             retired: false,
             exchanges: 0,
@@ -176,6 +193,20 @@ impl<S: Store, C: Channel> Portal<S, C> {
     // require the live foreground grant through picture().
     pub(crate) fn waiting_for_line(&self) -> bool {
         self.phase == Phase::Foreground && self.picture.state == Some(State::Input)
+    }
+    pub(crate) fn editor_ready(&self) -> bool {
+        self.phase == Phase::Foreground
+            && self.checkpoint.as_ref().is_some_and(|marker| {
+                self.picture
+                    .stats
+                    .timeline
+                    .is_some_and(|t| t.pending.is_none())
+                    && self
+                        .picture
+                        .controls
+                        .find(marker.id)
+                        .is_some_and(|edit| edit.role == Role::Edit && edit.text == marker.value)
+            })
     }
     pub fn picture(&mut self) -> Result<&Picture> {
         if self.phase != Phase::Foreground {
@@ -265,6 +296,9 @@ impl<S: Store, C: Channel> Portal<S, C> {
 
     pub fn update(&mut self, s: Start, retain: Rights) -> Result<Delivery> {
         self.picture()?;
+        if library::multiple(self.selected()?) && !self.editor_ready() {
+            return Err(Error::State);
+        }
         let choice = library::review(s)?;
         self.gate.approve(
             choice,
@@ -351,6 +385,7 @@ impl<S: Store, C: Channel> Portal<S, C> {
         self.id = 0;
         self.revision = 0;
         self.phase = Phase::Destroyed;
+        self.checkpoint = None;
         self.picture.clear();
     }
     fn drive(&mut self, request: Message<'_>, expected: Expect) -> Result<Delivery> {
@@ -484,7 +519,8 @@ impl<S: Store, C: Channel> Portal<S, C> {
                         && s.invocation == id
                         && s.epoch == next
                         && s.phase == Phase::Foreground
-                        && choice.release.origin == Origin::Android =>
+                        && choice.release.origin == Origin::Android
+                        && stats.timeline.is_some() == library::multiple(choice) =>
                 {
                     s.validate()?;
                     check_stats(stats, self.revision, choice.route)?;
@@ -493,6 +529,33 @@ impl<S: Store, C: Channel> Portal<S, C> {
                         fatal = Some(Error::Revoked);
                         self.channel.send(&discard(id, next))?;
                         continue;
+                    }
+                    if let Some(t) = stats.timeline {
+                        let mut edits = s.nodes().iter().filter(|n| n.role == Role::Edit);
+                        let field = edits.next().ok_or(Error::State)?;
+                        if edits.next().is_some() {
+                            return Err(Error::State);
+                        }
+                        if expected == Expect::Opening {
+                            if t.pending.is_some() || t.returns != 0 || t.delivered.is_some() {
+                                return Err(Error::State);
+                            }
+                            self.checkpoint = Some(Editor {
+                                id: field.id,
+                                value: field.text,
+                            });
+                        } else {
+                            let prior = self.checkpoint.as_mut().ok_or(Error::State)?;
+                            if (prior.id == field.id) != t.pending.is_none() {
+                                return Err(Error::State);
+                            }
+                            if writes != 0 {
+                                if t.pending.is_some() || t.delivered.is_some() {
+                                    return Err(Error::State);
+                                }
+                                prior.value = field.text;
+                            }
+                        }
                     }
                     self.picture.controls = s;
                     self.picture.stats = stats;
@@ -504,7 +567,8 @@ impl<S: Store, C: Channel> Portal<S, C> {
                     if allowed
                         && c.invocation == id
                         && c.epoch == next
-                        && choice.release.origin == Origin::Linux =>
+                        && choice.release.origin == Origin::Linux
+                        && stats.timeline.is_none() =>
                 {
                     check_stats(stats, self.revision, choice.route)?;
                     let display = self.gate.can_display(id, choice.route);

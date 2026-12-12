@@ -158,6 +158,7 @@ impl<C: Channel> Agent<'_, C> {
                         translated: c.plan_operations as u32,
                         peak: c.peak_objects as u32,
                         revision: a.revision(),
+                        timeline: program.manifest().detail.is_some().then_some(c.timeline),
                     };
                     self.next(&Message::View(a.view().clone(), stats), invocation, epoch)?
                 }
@@ -239,6 +240,7 @@ impl<C: Channel> Agent<'_, C> {
                 },
                 peak: c.peak_mapped as u32,
                 revision: p.revision(),
+                timeline: None,
             };
             let t = p.terminal();
             let frame = Console {

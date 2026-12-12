@@ -64,6 +64,7 @@ fn window(width: u16, theme: Theme, item: Item, route: Route) -> Window {
 }
 fn main() {
     let grids = std::env::args().nth(2).as_deref() == Some("--grid");
+    let trips = std::env::args().nth(2).as_deref() == Some("--trips");
     let rights = Cell::new(Rights::ALL);
     let pin = installed::pin().unwrap();
     let mut buf = [0; 16384];
@@ -79,7 +80,13 @@ fn main() {
         (Item::Card, Preference::Automatic),
         (Item::Journal, Preference::Automatic),
         (Item::Coast, Preference::Automatic),
+        (Item::Waypoints, Preference::Automatic),
+        (Item::WayUpdate, Preference::Direct),
+        (Item::WayProgress, Preference::Automatic),
     ] {
+        if trips != matches!(item, Item::Waypoints | Item::WayUpdate | Item::WayProgress) {
+            continue;
+        }
         if grids {
             break;
         }
@@ -136,6 +143,46 @@ fn main() {
                     android::Limits::MAX,
                 )
                 .unwrap();
+            if trips {
+                for top in [true, false] {
+                    let s = a.view();
+                    if top {
+                        a.deliver(
+                            s.event(Input::Replace(s.focus, Text::new("Old harbour").unwrap())),
+                        )
+                        .unwrap();
+                    } else {
+                        let button = s
+                            .nodes()
+                            .iter()
+                            .find(|n| n.role == contract::view::Role::Button)
+                            .unwrap();
+                        a.deliver(s.event(Input::Activate(button.id))).unwrap();
+                    }
+                    for (width, height, theme) in [
+                        (320, 480, Theme::Paper),
+                        (640, 480, Theme::Ink),
+                        (256, 384, Theme::Contrast),
+                    ] {
+                        let mut w = Window::new(
+                            width,
+                            height,
+                            Preferences {
+                                theme,
+                                large_text: width == 256,
+                                ..Preferences::STANDARD
+                            },
+                            item,
+                            a.route(),
+                        )
+                        .unwrap();
+                        w.upgrade = false;
+                        let layout = Layout::new(w, a.view(), 0, true).unwrap();
+                        paint(w, Content::Controls(&layout));
+                    }
+                }
+                continue;
+            }
             if item == Item::Card {
                 a.deliver(a.view().event(Input::Replace(
                     a.view().focus,
@@ -154,6 +201,9 @@ fn main() {
                 paint(w, Content::Controls(&layout));
             }
         }
+    }
+    if trips {
+        return;
     }
     for (width, height, theme) in [
         (320, 480, Theme::Paper),

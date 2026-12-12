@@ -22,7 +22,7 @@ use super::{
 mod privacy;
 pub use privacy::{Access, Panel, Profile};
 
-const EXTRA: [Item; 7] = [
+const EXTRA: [Item; 8] = [
     Item::Trail,
     Item::Pages,
     Item::Card,
@@ -30,6 +30,7 @@ const EXTRA: [Item; 7] = [
     Item::Coast,
     Item::Family,
     Item::Sum,
+    Item::Waypoints,
 ];
 // Native shortcuts, installed applications, view switch and account.
 const CAPACITY: usize = 4 + EXTRA.len() + 2;
@@ -42,7 +43,13 @@ const GRANTS: [(Rights, &str); 4] = [
 
 fn family(item: Item) -> &'static str {
     match item {
-        Item::Card | Item::Trail | Item::Update | Item::Pages => "Android",
+        Item::Card
+        | Item::Trail
+        | Item::Update
+        | Item::Pages
+        | Item::Waypoints
+        | Item::WayUpdate
+        | Item::WayProgress => "Android",
         _ => "Linux",
     }
 }
@@ -504,11 +511,13 @@ impl Drawer {
         let title = Rect::new(r.x + 50, sheet.y + 12, r.w - 50, 27);
         c.label(title, name(item), st.heading, p.ink, false);
         let version = match item {
-            Item::Update if review.update => "Android · Update to v2",
-            Item::Update => "Android · Version 2",
+            Item::Update | Item::WayUpdate if review.update => "Android · Update to v2",
+            Item::Update | Item::WayUpdate => "Android · Version 2",
+            Item::WayProgress if review.update => "Android · Update to v3",
+            Item::WayProgress => "Android · Version 3",
             Item::SumUpdate if review.update => "Linux · Update to v2",
             Item::SumUpdate => "Linux · Version 2",
-            Item::Trail | Item::Pages | Item::Card => "Android · Version 1",
+            Item::Trail | Item::Pages | Item::Card | Item::Waypoints => "Android · Version 1",
             _ => "Linux · Version 1",
         };
         c.label(

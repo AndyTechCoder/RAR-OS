@@ -55,6 +55,7 @@ pub fn name(item: Item) -> &'static str {
         Item::Family => "Process log",
         Item::Coast => "Coast",
         Item::Sum | Item::SumUpdate => "Checksum",
+        Item::Waypoints | Item::WayUpdate | Item::WayProgress => "Waypoints",
         _ => "Application",
     }
 }
@@ -105,7 +106,10 @@ impl Window {
         let mut cover = Rect::default();
         if style.cover
             && route == Route::Adapted
-            && matches!(item, Item::Trail | Item::Update | Item::Card)
+            && matches!(
+                item,
+                Item::Trail | Item::Update | Item::Card | Item::Waypoints | Item::WayUpdate
+            )
         {
             if wide && screen.w >= 550 {
                 let w = (content.w * 41 / 100).min(content.w - 256);
@@ -115,6 +119,17 @@ impl Window {
                     w: content.w - w - 24,
                     ..content
                 };
+            } else if matches!(item, Item::Waypoints | Item::WayUpdate) {
+                // Leave the editor, two commands and status in view.
+                if content.h >= 322 {
+                    let h = (content.h - 264).clamp(58, 104);
+                    cover = Rect { h, ..content };
+                    viewport = Rect {
+                        y: cover.bottom() + 8,
+                        h: content.h - h - 8,
+                        ..content
+                    };
+                }
             } else if content.h >= 296 {
                 let h = (content.h - 222).clamp(64, 124);
                 cover = Rect { h, ..content };
