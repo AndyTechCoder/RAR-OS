@@ -64,3 +64,20 @@ top-of-view are byte offsets on UTF-8 boundaries. Hit testing and wrapping
 share advances, including combining sequences. Scrolling moves by visual
 rows. The editor is read-only while its document is in trash, including
 when a parent folder is trashed. Restoring it refreshes the revision.
+
+For longer sessions the same connector also accepts B (pointer click, two
+u16 coordinates), C (one decoded physical key) and Z (one scale percentage).
+The scale is 100, 110 or 125 on the active virtual display. C values 1–9
+are Enter, Escape, Tab, reverse Tab, Backspace, Undo, Redo, Save and New.
+Values 10–17 move left, right, up, down, home, end, page up or page down.
+Values 18 and 19 are forward delete and command recall. Values 31–34 are
+keyboard shortcuts for Notes, Files, Terminal and Settings. All key events
+require the live keyboard. Click activation requires press and release of
+the same control with the same generation. Dropping, suspending or changing
+the target cancels any in-flight activation. S saves pending edits before
+the session stops. A failed operation does not authorize an alternative action.
+
+J opens an editable synthetic workspace and requests frames until shutdown.
+A uses the same disk in a separate guest to check the persisted documents
+and settings. These lab modes cannot transfer arbitrary host files. Screen
+inspection is through the existing private QMP readback only.

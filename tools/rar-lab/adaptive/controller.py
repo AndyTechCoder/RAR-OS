@@ -182,7 +182,7 @@ def main(controller, source, arch, scenario):
             "rootless managed Docker")
     pin, rev = revision(controller), revision(source)
     require(globals().get("TRUSTED_PIN") == pin, "use the pinned bootstrap")
-    require(arch in ("arm64", "x86_64") and scenario in ("boot", "workspace", "persistence"), "profile")
+    require(arch in ("arm64", "x86_64") and scenario in ("boot", "workspace", "persistence", "session"), "profile")
     images = json.loads(trusted(pin, "images.json"))
     require(images["build"]["id"] != images["launch"]["id"], "image separation")
     nonce = secrets.token_hex(4)
@@ -208,7 +208,7 @@ def main(controller, source, arch, scenario):
         call = f"launch({arch!r},{scenario!r},{sha(blob)!r},{nonce!r},{second!r},{volume!r})"
         result = execute(pin, images, "launch", call, blob, directory, "launch", records)
         boots = json.loads(result)
-        require(len(boots) == (2 if scenario == "persistence" else 1), "boot count")
+        require(len(boots) == (2 if scenario in ("persistence","session") else 1), "boot count")
         for boot, token in zip(boots, (nonce, second)):
             serial = base64.b64decode(boot["serial"], validate=True)
             print("guest", boot["status"], repr(serial[-1400:]), repr(boot["stderr"][:512]))
@@ -216,7 +216,10 @@ def main(controller, source, arch, scenario):
                     b"RAR-PANIC:" not in serial and
                     [line for line in serial.splitlines() if line.startswith(b"RAR-CHALLENGE:")]
                     == [b"RAR-CHALLENGE:" + token.encode()], "guest completion")
-            require(len(boot["frames"]) == (3 if scenario == "workspace" else 0), "capture count")
+            count = 3 if scenario == "workspace" else 0
+            if scenario == "session" and token == nonce:
+                count = 6
+            require(len(boot["frames"]) == count, "capture count")
         summary["passed"] = True
     finally:
         (directory / "run.json").write_text(json.dumps(summary, indent=2) + "\n")

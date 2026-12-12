@@ -11,7 +11,7 @@ pub struct Frame<'a>{
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Event<'a>{
-    Touch(u16,u16), Pointer(u16,u16), Text(u8,&'a str), Change(Change), Stop,
+    Touch(u16,u16), Pointer(u16,u16), Click(u16,u16), Key(u8), Scale(u16), Text(u8,&'a str), Change(Change), Stop,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub enum Invalid{Length,Encoding,Opcode,Mode,Epoch}
@@ -19,7 +19,8 @@ pub enum Invalid{Length,Encoding,Opcode,Mode,Epoch}
 pub fn expected(prefix:&[u8])->Result<Option<usize>,Invalid>{
     let Some(&op)=prefix.first()else{return Ok(None);};
     let size=match op{
-        b'T'|b'P'=>6,
+        b'T'|b'P'|b'B'=>6,
+        b'Z'|b'C'=>3,
         b'I'|b'K'=>match prefix.get(2) {
             Some(&n @ 1..=8)=>3+usize::from(n),
             Some(_)=>return Err(Invalid::Length),
@@ -41,6 +42,9 @@ pub fn parse(input:&[u8])->Result<Frame<'_>,Invalid>{
     let event=match input[0]{
         b'T' if number(2)<PANEL.width && number(4)<PANEL.height=>Event::Touch(number(2),number(4)),
         b'P' if number(2)<EXTERNAL.width && number(4)<EXTERNAL.height=>Event::Pointer(number(2),number(4)),
+        b'B' if number(2)<EXTERNAL.width && number(4)<EXTERNAL.height=>Event::Click(number(2),number(4)),
+        b'C' if matches!(input[2],1..=19|31..=34)=>Event::Key(input[2]),
+        b'Z' if matches!(input[2],100|110|125)=>Event::Scale(u16::from(input[2])),
         b'I'|b'K'=>{
             let text=str::from_utf8(&input[3..]).map_err(|_|Invalid::Encoding)?;
             if text.chars().any(|c|c.is_control()){return Err(Invalid::Encoding);}

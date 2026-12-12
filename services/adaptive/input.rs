@@ -130,15 +130,35 @@ pub fn frame(w:&mut Workspace<'_>,frame:Frame<'_>,now:u64)->Result<Dispatch,Fail
     let epoch=frame.epoch;
     if w.seat.epoch()!=epoch{return Err(Error::Stale.into());}
     match frame.event {
-        Event::Touch(x,y)|Event::Pointer(x,y)=>{
+        Event::Touch(x,y)|Event::Pointer(x,y)|Event::Click(x,y)=>{
             let touch=matches!(frame.event,Event::Touch(..));
+            let click=!matches!(frame.event,Event::Pointer(..));
             let mut c=Contact{epoch,display:w.seat.active().id,device:if touch{TOUCH}else{POINTER},
-                   slot:0,phase:if touch{Phase::Down}else{Phase::Move},position:super::display::Point{x,y}};
-            if touch{contact(w,c,now)?;c.phase=Phase::Up;}
+                   slot:0,phase:if click{Phase::Down}else{Phase::Move},position:super::display::Point{x,y}};
+            if click{contact(w,c,now)?;c.phase=Phase::Up;}
             contact(w,c,now)
         }
         Event::Text(device,text)=>edit(w,epoch,device,text,now),
         Event::Change(change)=>{w.change(epoch,change)?;Ok(Dispatch::Mode)}
+        Event::Scale(scale)=>{
+            if !matches!(scale,100|110|125){return Err(Error::Mode.into());}
+            let mut d=w.seat.active();
+            d.scale=scale;
+            w.change(epoch,super::display::Change::Mode(d))?;
+            Ok(Dispatch::Mode)
+        }
+        Event::Key(code)=>{
+            let k=match code{
+                1=>Key::Enter,2=>Key::Escape,3=>Key::Tab(false),4=>Key::Tab(true),5=>Key::Backspace,
+                6=>Key::Undo,7=>Key::Redo,8=>Key::Save,9=>Key::New,10..=15=>Key::Move(
+                    [Movement::Left,Movement::Right,Movement::Up,Movement::Down,Movement::Start,Movement::End]
+                    [usize::from(code-10)],false),
+                16=>Key::Scroll(true),17=>Key::Scroll(false),18=>Key::Delete,19=>Key::Recall,
+                31..=34=>Key::Switch(App::ALL[usize::from(code-31)]),
+                _=>return Err(Failure::Unsupported),
+            };
+            key(w,epoch,k,now)
+        }
         Event::Stop=>Ok(Dispatch::Finish),
     }
 }

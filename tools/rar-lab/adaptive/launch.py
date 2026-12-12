@@ -67,6 +67,59 @@ def capture(frame):
     return base64.b64encode(ppm).decode("ascii")
 
 
+def session_frames(nonce):
+    """Fixed synthetic user inputs. The guest has no command or path channel."""
+    def click(kind, epoch, x, y):
+        return kind + bytes([epoch]) + x.to_bytes(2, "little") + y.to_bytes(2, "little")
+
+    def text(kind, epoch, data):
+        check(1 <= len(data) <= 8, "input size")
+        return kind + bytes([epoch, len(data)]) + data
+
+    steps = []
+    def tap(x,y):
+        steps.append(click(b"T", 1, x, y))
+    def compose(data):
+        steps.append(text(b"I", 1, data))
+    def key(code):
+        steps.append(bytes([ord("C"),2,code]))
+    def command(data):
+        for i in range(0,len(data),8):
+            steps.append(text(b"K",2,data[i:i+8]))
+        key(1)
+
+    tap(277,208)
+    compose(nonce)
+    tap(120,450)  # Files after inactivity save
+    tap(284,24)   # New document
+    compose(b"Logbook")
+    tap(220,190)  # Done
+    compose(b"Train ")
+    compose(nonce)
+    tap(292,24)   # Save
+    tap(200,452)  # Terminal
+    for part in (b"cat Jour", b"nal/Logb", b"ook"):
+        compose(part)
+    tap(285,390)
+    captures = {3, 5, len(steps)}
+    steps.append(bytes([ord("D"), 1, 2, 128, 2, 224, 1, 6]))
+    for cmd in (b"cp Journal/Logbook Trip", b"mkdir A", b"mv Trip A/Path",
+                b"trash A/Path", b"bin", b"restore 7"):
+        command(cmd)
+    key(34)
+    for x,y in ((252,150),(244,252)):
+        steps.append(click(b"B", 2, x,y))
+    captures.add(len(steps))
+    steps.append(b"Z\x02\x7d")
+    captures.add(len(steps))
+    steps.append(bytes([ord("C"),3,31]))
+    steps.append(bytes([ord("U"),3,2,1]))
+    captures.add(len(steps))
+    steps.append(b"S\x04")
+    check(len(captures)==6 and len(steps)<64 and all(len(s)<=11 for s in steps),"script bound")
+    return steps,captures
+
+
 def boot(arch, scenario, nonce, episode, volume):
     if arch == "x86_64":
         shutil.copyfile("/tmp/input.bin", "/tmp/boot.bin")
@@ -74,9 +127,10 @@ def boot(arch, scenario, nonce, episode, volume):
     args = profile(arch)
     # A guest can only solicit the next fixed lab event, once and in order.
     # No host paths, filenames, guest commands or shell are accepted.
-    mode = {"boot": b"B", "workspace": b"W", "persistence": b"P" if episode == 1 else b"R"}[scenario]
+    mode = {"boot": b"B", "workspace": b"W", "persistence": b"P" if episode == 1 else b"R",
+            "session": b"J" if episode == 1 else b"A"}[scenario]
     exchanges = [(b"RAR-LAB:READY", nonce + b"\n" + mode)]
-    if scenario in ("persistence", "workspace"):
+    if scenario in ("persistence", "workspace", "session"):
         for i in range(4):
             exchanges.append((f"RAR-LAB:VOLUME-{i}".encode(), volume[i*8:i*8+8] + b"\n"))
     if scenario == "workspace":
@@ -91,6 +145,10 @@ def boot(arch, scenario, nonce, episode, volume):
             (b"RAR-LAB:WIDE", bytes([ord("U"), 2, 2, 1])),
             (b"RAR-LAB:RESUME", b"S\x03"),
         ])
+    step = 0
+    if mode == b"J":
+        frames, snapshots = session_frames(nonce)
+        exchanges.extend((b"RAR-LAB:NEXT", payload) for payload in frames)
     exchanges.append((b"RAR-LAB:COMPLETE", None))
     result = dict(episode=episode, argv=args, frames=[], elapsed_ms=[], complete=False)
     deadline = time.monotonic() + 40
@@ -126,6 +184,13 @@ def boot(arch, scenario, nonce, episode, volume):
                     if scenario == "workspace" and trigger in (
                             b"RAR-LAB:COMPACT", b"RAR-LAB:WIDE", b"RAR-LAB:RESUME"):
                         result["frames"].append(capture(len(result["frames"])))
+                    if mode == b"J" and trigger == b"RAR-LAB:NEXT":
+                        if step == 2:
+                            # Let the automatic save run without sending another key.
+                            time.sleep(1.15)
+                        if step in snapshots:
+                            result["frames"].append(capture(len(result["frames"])))
+                        step += 1
                     proc.stdin.write(reply)
                     proc.stdin.flush()
             return result
@@ -157,7 +222,7 @@ def launch(arch, scenario, expected, nonce, second, volume):
     check(re.fullmatch("[0-9a-f]{32}", volume), "volume fixture")
     resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024**2,) * 2)
     check(re.fullmatch("[0-9a-f]{8}", second) and second != nonce, "second challenge")
-    check(scenario in ("boot", "workspace", "persistence"), "fixed scenario")
+    check(scenario in ("boot", "workspace", "persistence", "session"), "fixed scenario")
     check(re.fullmatch("[0-9a-f]{8}", nonce), "nonce")
     blob = sys.stdin.buffer.read(16777217)
     artifact(arch, blob, expected)
@@ -166,6 +231,6 @@ def launch(arch, scenario, expected, nonce, second, volume):
     with open("/tmp/data.bin", "xb") as f:
         f.truncate(8388608)
     results = [boot(arch, scenario, nonce.encode(), 1, volume.encode())]
-    if scenario == "persistence" and results[0]["complete"]:
+    if scenario in ("persistence","session") and results[0]["complete"]:
         results.append(boot(arch, scenario, second.encode(), 2, volume.encode()))
     print(json.dumps(results))

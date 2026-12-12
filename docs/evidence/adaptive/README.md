@@ -87,3 +87,20 @@ plus glyph cache occupied 1,415,680 bytes. The approximate 100 Hz guest
 timer counts do not measure physical input latency. Review identified
 the need for a fresh independent 128-bit seed, scroll by visual rows, stable
 control identity, more than two commits and revalidation on document restore.
+
+The first 50 adaptive service tests include deterministic comparison of
+partial damage against a separate full render after arbitrary cursor and
+text changes. They also cover full forward and reverse keyboard traversal,
+stale input, crossed drag targets, scaled controls, restoration of the
+active file or a parent directory and navigation through one long paragraph.
+
+[Optimized redraw and idle](damage.json) at bcd849e6e392737f512304aa9ba24a211109ac34
+with reviewed pin 8f88209c67772a192191971c394315d34e974b5f. Each workspace now gets
+a separate fixture, and the service waits for as many transactions as the
+client requests. Independent host replay matched all six frames. On both CPUs
+the two text edits completed without crossing a 10 ms guest timer boundary,
+and all 10 ticks of the test pause were hardware idle ticks. Resolution is
+too coarse to infer a specific sub-tick cost. Resetting the board scanout
+and repainting the full desktop still took up to 6 and 9 ticks respectively.
+The changed launch times include receipt of the new seed and are not directly
+comparable with the previous run.

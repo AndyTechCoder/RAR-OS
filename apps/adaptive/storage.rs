@@ -132,6 +132,7 @@ mod mmio {
 
 const CREATE:u32=1;
 const MOUNT:u32=2;
+const REOPEN:u32=4;
 const SAVE:u32=0x10000000;
 const STOP:u32=3;
 
@@ -149,9 +150,10 @@ fn serve()->Result<(),Error>{
             send(0,1);
             vol
         }
-        MOUNT=>{
+        MOUNT|REOPEN=>{
             let (vol,size)=Volume::mount(&mut medium,key,scratch)?;
-            if vol.read_only() || vol.generation()!=2 {return Err(Error::Corrupt);}
+            if vol.read_only() || (command==MOUNT&&vol.generation()!=2) ||
+               (command==REOPEN&&vol.generation()<4){return Err(Error::Corrupt);}
             outbox(&scratch[..size]);
             send(0,size as u32);
             if request()!=STOP{return Err(Error::Invalid);}
@@ -272,3 +274,13 @@ pub fn start_session(){
     assert_eq!(receive(1),1);
 }
 pub fn finish_session(){send(1,STOP);}
+
+pub fn reopen(storage:&mut[u8])->Tree<'_>{
+    exchange_fixture();
+    send(1,REOPEN);
+    let len=receive(1)as usize;
+    assert!((16..=storage.len()).contains(&len));
+    inbox(&mut storage[..len]);
+    send(1,STOP);
+    Tree::open(storage,len).unwrap()
+}

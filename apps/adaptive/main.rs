@@ -94,6 +94,8 @@ pub extern "C" fn _start(id:u64)->! {
     match mode {
         b'B'=>(),
         b'W'=>video::journey(value),
+        b'J'=>video::session(value),
+        b'A'=>video::reopened(),
         b'P'|b'R'=>storage::journey(mode,&text[14..]),
         _=>panic!(),
     }

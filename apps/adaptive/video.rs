@@ -2,7 +2,7 @@
 //! regions of the fixed, non-executable mapping are written to the board.
 use crate::{native::{abi::*,call,line,read,ticks}, services::{
     connector::{self,Event,Frame},font::Cache,input::{self,Dispatch},layout::Scene,
-    render,terminal::Text,ui::Rect,workspace::Workspace,
+    render,terminal::Text,ui::{Rect,Theme},workspace::Workspace,
 }};
 use core::fmt::Write;
 
@@ -37,9 +37,32 @@ pub fn present(buffer:&[u32],width:u16,dirty:Rect){
 fn paint(w:&Workspace<'_>,buffer:&mut [u32],cache:&mut Cache,dirty:Rect)->u64 {
     let start=ticks();
     let d=w.seat.active();
-    assert_eq!((d.height,d.scale),(480,100));
+    assert_eq!(d.height,480);
+    assert!(matches!(d.width,320|640));
     assert!(render::render(w,buffer,cache,dirty));
-    present(buffer,d.width,dirty);
+    if d.scale==100{present(buffer,d.width,dirty);}
+    else{
+        // Resampling goes in a dedicated subroutine. Device width/height
+        // bound the destination independently of the layout and clip.
+        assert!(matches!(d.scale,110|125));
+        let layout=w.seat.layout();
+        let stride=usize::from(d.width);
+        let width=usize::from(layout.width);
+        let height=usize::from(layout.height);
+        let project=|v:usize,n:usize|(v*100/usize::from(d.scale)).min(n-1);
+        for y in 0..480{
+            let row=project(y,height)*width;
+            for x in 0..stride{
+                let p=buffer[row+project(x,width)];
+                // SAFETY: exactly stride*480 u32 stores as in present().
+                unsafe{(FRAMEBUFFER as *mut u32).add(y*stride+x).write_volatile(p);}
+            }
+        }
+        #[cfg(target_arch="aarch64")]
+        unsafe{core::arch::asm!("dsb sy",options(nostack));}
+        #[cfg(target_arch="x86_64")]
+        unsafe{core::arch::asm!("sfence",options(nostack));}
+    }
     ticks()-start
 }
 
@@ -128,4 +151,117 @@ pub fn journey(token:u32){
     metric.clear();
     write!(&mut metric,"RAR-IDLE:{idle},{slept}").unwrap();
     line(metric.as_str().as_bytes());
+}
+
+/// A general input loop. The approved launcher acts as the only test user.
+/// No knowledge of the event order, click positions or application names
+/// is needed to render, edit, dock or automatically commit a session.
+#[inline(never)]
+fn run(w:&mut Workspace<'_>){
+    let mut buffer=[0;MAX_PIXELS];
+    let mut cache=Cache::new();
+    let mut packet=[0;11];
+    let mut commits=1;
+    let mut autosaves=0;
+    let mut events=0;
+    let mut max_ticks=0;
+    mode(w.seat.active().width);
+    paint(w,&mut buffer,&mut cache,Scene::new(w).g.screen);
+    loop {
+        line(b"RAR-LAB:NEXT");
+        let mut size=0;
+        loop {
+            let now=ticks();
+            if w.autosave(now,crate::storage::save).unwrap(){
+                commits+=1;
+                autosaves+=1;
+                paint(w,&mut buffer,&mut cache,Scene::new(w).g.screen);
+            }
+            if let Some(byte)=read(now+2){
+                packet[size]=byte;
+                size+=1;
+                if connector::expected(&packet[..size]).unwrap()==Some(size){break;}
+                assert!(size<packet.len());
+            }
+        }
+        let start=ticks();
+        let event=connector::parse(&packet[..size]).unwrap();
+        events+=1;
+        let result=match input::frame(w,event,start){
+            Ok(action)=>action,
+            Err(_)=>{
+                line(b"RAR-WORK:REFUSED");
+                Dispatch::Redraw(Scene::new(w).g.screen)
+            }
+        };
+        match result{
+            Dispatch::Edit(regions)=>{
+                for r in regions {if !r.empty(){paint(w,&mut buffer,&mut cache,r);}}
+            }
+            Dispatch::Redraw(r)=>{paint(w,&mut buffer,&mut cache,r);}
+            Dispatch::Mode=>{
+                mode(w.seat.active().width);
+                paint(w,&mut buffer,&mut cache,Scene::new(w).g.screen);
+            }
+            Dispatch::Save|Dispatch::Finish=>{
+                if w.dirty(){
+                    w.save(crate::storage::save).unwrap();
+                    commits+=1;
+                }
+                if result==Dispatch::Finish{break;}
+                paint(w,&mut buffer,&mut cache,Scene::new(w).g.screen);
+            }
+            Dispatch::Ignored=>(),
+        }
+        max_ticks=max_ticks.max(ticks()-start);
+    }
+    let mut info=Text::<128>::new();
+    write!(&mut info,"RAR-WORK:SESSION={events},{commits},{autosaves},{max_ticks}").unwrap();
+    line(info.as_str().as_bytes());
+}
+
+#[inline(never)]
+pub fn session(token:u32){
+    let mut store=[0;256*1024];
+    let mut scratch=[0;128*1024];
+    let mut w=Workspace::sample(u64::from(token),&mut store,&mut scratch).unwrap();
+    crate::storage::start_session();
+    crate::storage::save(w.docs()).unwrap();
+    run(&mut w);
+    crate::storage::finish_session();
+    proof(&w);
+}
+
+fn proof(w:&Workspace<'_>){
+    let mut result=Text::<128>::new();
+    let hash=crate::services::sha256::sha256(w.docs().snapshot()).unwrap();
+    result.push("RAR-WORK:SNAPSHOT=").unwrap();
+    for b in hash{write!(&mut result,"{b:02x}").unwrap();}
+    line(result.as_str().as_bytes());
+}
+
+/// Independent reader. No prior challenge is present in RAM after reboot.
+#[inline(never)]
+pub fn reopened(){
+    let mut store=[0;256*1024];
+    let mut scratch=[0;128*1024];
+    let t=crate::storage::reopen(&mut store);
+    assert_eq!(t.count(),9);
+    let id=t.resolve(0,"Journal/Logbook").unwrap();
+    let w=Workspace::new(1,t,&mut scratch,id,true).unwrap();
+    let reference=w.note.text().strip_prefix("Train ").unwrap();
+    assert!(reference.len()==8 && reference.bytes().all(|b|b.is_ascii_hexdigit()));
+    let docs=w.docs();
+    let copied=docs.get(docs.resolve(0,"A/Path").unwrap()).unwrap();
+    assert_eq!(copied.data,w.note.text().as_bytes());
+    assert_eq!(copied.version,4);
+    let first=docs.get(docs.resolve(0,"Journal/Coast path").unwrap()).unwrap();
+    assert_eq!(core::str::from_utf8(first.data).unwrap().lines().nth(1).unwrap()
+        .strip_prefix("Route  "),Some(reference));
+    assert_eq!(w.preferences.theme,Theme::Ink);
+    assert!(w.preferences.large_text);
+    let mut msg=Text::<64>::new();
+    write!(&mut msg,"RAR-WORK:LOGBOOK={reference}").unwrap();
+    line(msg.as_str().as_bytes());
+    proof(&w);
 }

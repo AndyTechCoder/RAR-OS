@@ -1,0 +1,168 @@
+[
+  {
+    "source": "bcd849e6e392737f512304aa9ba24a211109ac34",
+    "controller": "8f88209c67772a192191971c394315d34e974b5f",
+    "arch": "arm64",
+    "scenario": "workspace",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "10c006a0788426e4b52ce36522d4b1155c4818d3c7a54214b94459f6df471e96",
+    "build_count": 2,
+    "launch_sha256": "b34a529c0b065eb1cf48490247f122b71433da5965d6cf5f22a642616838b34f",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:AARCH64",
+          "RAR-ADAPTIVE:ARM64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:4b31e6be",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LAB:TOUCH",
+          "RAR-LAB:COMPOSE",
+          "RAR-VIEW:4b31e6be,1,2,1,32,32,17,1,320",
+          "RAR-LAB:COMPACT",
+          "RAR-LAB:POINTER",
+          "RAR-LAB:KEYS",
+          "RAR-VIEW:4b31e6be,1,2,1,35,35,17,2,640",
+          "RAR-LAB:WIDE",
+          "RAR-VIEW:4b31e6be,1,2,1,35,35,17,3,320",
+          "RAR-LAB:RESUME",
+          "RAR-PAINT:7,2,6,0,1415680",
+          "RAR-IDLE:10,10",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          149,
+          166,
+          170,
+          180,
+          190,
+          349,
+          376,
+          385,
+          511,
+          518,
+          537,
+          571,
+          585
+        ],
+        "disk": "59a1d4af2815e183e65f69257420f0fa5b8bd1bcb338bd59d83d36120e415035",
+        "serial_sha256": "48b565262be1789ab3122930257c94d7ec1c5e6de8cc6e3e69ded66d6f1242eb",
+        "status": 0,
+        "frames": [
+          "4b4e473907c16bcf01f8aae961836f63b346e22106ade73ea6ba2e1aae71721e",
+          "8588d05f42cc5406ed2d07ef4860d2ecb24945b3311d2b1568d0e1eb25971360",
+          "2548ab0acafe9bd40476b37f448c100c01480994750444bcb2faffb7e38f9235"
+        ],
+        "presentation": {
+          "launch_ticks": 7,
+          "first_paint_ticks": 2,
+          "largest_redraw_ticks": 6,
+          "edit_ticks": 0,
+          "scratch_bytes": 1415680,
+          "changed_rows": [
+            195,
+            212
+          ],
+          "compared": true,
+          "idle_ticks": 10
+        }
+      }
+    ]
+  },
+  {
+    "source": "bcd849e6e392737f512304aa9ba24a211109ac34",
+    "controller": "8f88209c67772a192191971c394315d34e974b5f",
+    "arch": "x86_64",
+    "scenario": "workspace",
+    "runner": "Debian GNU/Linux 13 (trixie)",
+    "docker": "29.9.2",
+    "build_sha256": "82f1861afc9802f28a8a19f1cab35bb94da0d6ff687326c2c988a4f4b261d473",
+    "build_count": 2,
+    "launch_sha256": "0816f088824db5eaa2079ecd0723bbf3a5affade8f3026d6d42fb5bf7c050653",
+    "images": {
+      "build": "sha256:3813b1bb21a1f3ade16df5f0132c721f3494a2a7886a1a6e44b15cd7cb7f761b",
+      "launch": "sha256:bd9b2499562879ef6674354b2c084749f4a723588b3a2e16c6a8756e66a51c83"
+    },
+    "episodes": [
+      {
+        "events": [
+          "RAR-BOOT:UEFI",
+          "RAR-KERNEL:ENTRY",
+          "RAR-MEMORY:READY",
+          "RAR-ALLOCATOR:READY",
+          "RAR-INTERRUPTS:READY",
+          "RAR-TIMER:READY",
+          "RAR-FOUNDATION-READY",
+          "RAR-ADAPTIVE:X86-64",
+          "RAR-ISOLATION:STACK-GUARD",
+          "RAR-LAB:READY",
+          "RAR-CHALLENGE:6bdafd68",
+          "RAR-APP:IPC-OK",
+          "RAR-LAB:VOLUME-0",
+          "RAR-LAB:VOLUME-1",
+          "RAR-LAB:VOLUME-2",
+          "RAR-LAB:VOLUME-3",
+          "RAR-LAB:TOUCH",
+          "RAR-LAB:COMPOSE",
+          "RAR-VIEW:6bdafd68,1,2,1,32,32,17,1,320",
+          "RAR-LAB:COMPACT",
+          "RAR-LAB:POINTER",
+          "RAR-LAB:KEYS",
+          "RAR-VIEW:6bdafd68,1,2,1,35,35,17,2,640",
+          "RAR-LAB:WIDE",
+          "RAR-VIEW:6bdafd68,1,2,1,35,35,17,3,320",
+          "RAR-LAB:RESUME",
+          "RAR-PAINT:6,2,9,0,1415680",
+          "RAR-IDLE:10,10",
+          "RAR-LAB:COMPLETE"
+        ],
+        "elapsed_ms": [
+          3720,
+          3734,
+          3740,
+          3750,
+          3760,
+          3890,
+          3914,
+          3922,
+          4020,
+          4031,
+          4045,
+          4064,
+          4075
+        ],
+        "disk": "67dbf81f3670ec4c2e9ea33e54b18f31caf78334c2274936569ee28c89928a56",
+        "serial_sha256": "cbc64d0d0a094cabea2498ab09b5da6aaf585ecb9f8143135bee2145f74a3391",
+        "status": 0,
+        "frames": [
+          "90bef9b42207f422afbba02cdf2e385532cc94fad254d150f01b586c60cbd7d3",
+          "5c454158374db697aaa7950784a93645a6e7c5d8fc26dfecc8a78d4ff698039c",
+          "0e712385077122e1f0acd58e085edbd99ea8ee436190cbd56b9a10be5a45a09e"
+        ],
+        "presentation": {
+          "launch_ticks": 6,
+          "first_paint_ticks": 2,
+          "largest_redraw_ticks": 9,
+          "edit_ticks": 0,
+          "scratch_bytes": 1415680,
+          "changed_rows": [
+            195,
+            212
+          ],
+          "compared": true,
+          "idle_ticks": 10
+        }
+      }
+    ]
+  }
+]
