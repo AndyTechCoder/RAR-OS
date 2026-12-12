@@ -3,7 +3,7 @@
 #![no_main]
 #![deny(unsafe_op_in_unsafe_fn)]
 #[path="../../core/desktop/memory.rs"] mod memory;
-#[path="../../sdk/adaptive/native.rs"] mod native;
+#[path="../../sdk/adaptive/native.rs"] pub mod native;
 #[allow(dead_code,unused_attributes)]
 #[path="../../services/adaptive/lib.rs"] mod services;
 #[cfg(target_arch="x86_64")]
@@ -14,6 +14,14 @@
 #[path="../../services/modern/vault.rs"] mod vault;
 #[cfg(target_arch="x86_64")]
 pub use services::{sha256,aead as chacha20poly1305};
+#[allow(dead_code,unused_attributes)]
+#[path="../../services/connected/lib.rs"] pub mod connected;
+pub use connected::wire as network;
+#[cfg(target_arch="x86_64")]
+#[allow(dead_code)]
+#[path="../../services/expansion/ne2k.rs"] mod ne2k;
+mod nic;
+mod peer;
 mod storage;
 mod video;
 use native::{abi::*,call,exit,line,read,ticks,yield_now};
@@ -42,14 +50,14 @@ fn worker(id:u64)->! {
     }
     // A compute-bound worker has to be interrupted at least once.
     while call(PREEMPTIONS,0,0)==0 {core::hint::spin_loop();}
-    let mut count=0;
+    assert_eq!(call(LINK,1,0),DENIED);
+    assert_eq!(call(WIRE,0,0),DENIED);
     loop {
         if let Ok(value)=u32::try_from(call(RECV,0,0)){
             let answer=value.rotate_left(id as u32)^0x52415200;
             assert_eq!(call(SEND,0,answer.into()),0);
             if id==1 {storage::service();}
-            count+=1;
-            if count==2 {exit();}
+            peer::worker();
         }
         native::park(25);
     }
@@ -93,6 +101,7 @@ pub extern "C" fn _start(id:u64)->! {
     line(b"RAR-APP:IPC-OK");
     match mode {
         b'B'=>(),
+        b'L'|b'H'|b'T'=>peer::journey(mode,value),
         b'W'=>video::journey(value),
         b'J'=>video::session(value),
         b'A'=>video::reopened(),

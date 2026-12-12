@@ -263,3 +263,14 @@ pub fn reopened(){
     line(msg.as_str().as_bytes());
     proof(&w);
 }
+
+#[inline(never)]
+pub fn shared(w:&Workspace<'_>,alert:&str){
+    let mut buffer=[0;MAX_PIXELS];
+    let mut cache=Cache::new();
+    let screen=Scene::new(w).g.screen;
+    mode(w.seat.active().width);
+    assert!(render::render(w,&mut buffer,&mut cache,screen));
+    assert!(render::delivery(w,&mut buffer,&mut cache,alert));
+    present(&buffer,w.seat.active().width,screen);
+}

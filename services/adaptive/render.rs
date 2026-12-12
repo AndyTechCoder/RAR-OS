@@ -289,3 +289,24 @@ pub fn render(w:&Workspace<'_>,pixels:&mut[u32],cache:&mut Cache,damage:Rect)->b
     });
     true
 }
+
+/// A delivered status for the current document. Uses the same semantic
+/// surface and style tokens as Notes and never draws into the system dock.
+pub fn delivery(w:&Workspace<'_>,pixels:&mut[u32],cache:&mut Cache,body:&str)->bool{
+    let scene=Scene::new(w);
+    let g=scene.g;
+    let st=scene.style;
+    let p=st.color;
+    let Some(mut c)=Canvas::new(pixels,g.screen.w as u16,g.screen.h as u16,cache)else{return false;};
+    let r=g.footer;
+    if r.w<72||r.h<40{return false;}
+    c.fill(r,p.paper);
+    let banner=r.inset(st.gap,2);
+    c.rounded(banner,st.item_corner,p.accent);
+    let x=banner.x+22;
+    let y=banner.center().1;
+    c.disc(x,y,10,p.on_accent);
+    c.path((x,y),&[(-5,0),(-1,4),(5,-4)],2,p.accent);
+    c.label(Rect::new(x+20,banner.y,banner.w-48,banner.h),body,st.label,p.on_accent,false);
+    true
+}

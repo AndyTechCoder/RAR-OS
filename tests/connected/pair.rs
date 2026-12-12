@@ -201,3 +201,67 @@ fn operation_never_moves_to_a_second_valid_link(){
     let mut issuer=Provider::new(SERVICE,[73;32]).unwrap();
     assert_eq!(get.poll(&mut two,&mut b,3,&mut issuer,|_|panic!()),Err(Error::Policy(mobile::Error::Denied)));
 }
+
+#[test]
+fn actual_coordinator_receipt_for_one_durable_commit_and_cpu_adapter() {
+    use super::paired::{self, Action, Adapter, Enrollment};
+    use std::{sync::mpsc::{channel, Receiver, Sender}, time::Duration};
+    // Drive both coordinator loops with no model-specific shortcuts. A
+    // receive timeout advances the virtual clock. Traffic is never echoed.
+    struct Port {
+        clock: u64,
+        tx: Sender<Vec<u8>>,
+        rx: Receiver<Vec<u8>>,
+        expected: Option<Vec<u8>>,
+        commits: usize,
+        drop_large: bool,
+        phases: Vec<Stage>,
+    }
+    impl Adapter for Port {
+        fn now(&self)->u64{self.clock}
+        fn idle(&mut self){
+            self.clock+=1;
+            std::thread::yield_now();
+        }
+        fn transition(&mut self,s: Stage)->Result<(),Error>{
+            self.phases.push(s);
+            Ok(())
+        }
+        fn send(&mut self,frame:&[u8])->Result<(),Error>{
+            if frame.len()>950 && self.drop_large{
+                self.drop_large=false;
+                return Ok(());
+            }
+            self.tx.send(frame.to_vec()).map_err(|_|Error::Device)
+        }
+        fn receive(&mut self,frame:&mut Frame)->Result<Option<usize>,Error>{
+            let Ok(bytes)=self.rx.recv_timeout(Duration::from_micros(100)) else {return Ok(None)};
+            frame[..bytes.len()].copy_from_slice(&bytes);
+            Ok(Some(bytes.len()))
+        }
+        fn commit(&mut self,bytes:&[u8])->Result<(),Error>{
+            assert_eq!(self.expected.as_deref(),Some(bytes));
+            self.commits+=1;
+            Ok(())
+        }
+    }
+    let (a,b)=channel();
+    let (c,d)=channel();
+    let bytes=[53;12288];
+    let mut client=Port{tx:a,rx:d,clock:50,expected:None,commits:0,drop_large:true,phases:Vec::new()};
+    let mut server=Port{tx:c,rx:b,clock:0,expected:Some(bytes.to_vec()),commits:0,drop_large:false,phases:Vec::new()};
+    let enroll=|s| Enrollment{local:[s;32],pair:[17;32]};
+    let (sent,received)=std::thread::scope(|s|{
+        let first=s.spawn(||paired::exchange(&mut client,POOL,enroll(14),Action::Upload(&bytes)));
+        let result=paired::exchange(&mut server,POOL,enroll(15),Action::Download(37));
+        (first.join().unwrap().unwrap(),result.unwrap())
+    });
+    assert_eq!((client.commits,server.commits),(0,1));
+    assert_eq!((sent.alert,received.alert),(paired::UPLOAD,paired::DOWNLOAD));
+    assert_eq!((sent.reference,received.reference),(37,37));
+    assert!(sent.stats.tcp.retries>0 && received.stats.tcp.out_of_order>0);
+    for port in [client,server]{
+        assert_eq!(port.phases.last(),Some(&Stage::Drained));
+        assert!(port.phases.contains(&Stage::Online));
+    }
+}

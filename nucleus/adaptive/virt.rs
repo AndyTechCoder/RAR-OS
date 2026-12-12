@@ -27,7 +27,7 @@ pub fn record(message:&str) {
 
 pub const BLOCK:u64=0x0a000000;
 pub const DMA:u64=0x46000000;
-pub struct Hardware {disk:crate::virtio::Disk, selector:u16, width:u32}
+pub struct Hardware {link:crate::virt_net::Adapter,disk:crate::virtio::Disk, selector:u16, width:u32}
 impl Board for Hardware {
     fn input(&mut self)->Option<u8> {
         if read(UART+0x18)&16==0 {Some(read(UART) as u8)} else {None}
@@ -36,6 +36,8 @@ impl Board for Hardware {
     fn disk(&mut self,a:u64,b:u64)->u64 {
         self.disk.transfer(a,b).unwrap_or(crate::shared::abi::DENIED)
     }
+    fn wire(&mut self,command:crate::shared::wire_gate::Command)->Option<u64>{self.link.apply(command)}
+    fn disconnect(&mut self){self.link.close();}
     fn display(&self)->u64 {u64::from(self.width) | (1u64<<32)}
     fn mode(&mut self,width:u32)->u64 {
         resize(self.selector,width);
@@ -96,7 +98,7 @@ pub fn init()->Hardware {
     write(UART+0x28,1);
     write(UART+0x2c,0x70);
     write(UART+0x30,0x301);
-    Hardware{disk:crate::virtio::Disk::new(),selector:framebuffer(),width:640}
+    Hardware{link:crate::virt_net::Adapter::new(),disk:crate::virtio::Disk::new(),selector:framebuffer(),width:640}
 }
 
 fn arm_timer() {

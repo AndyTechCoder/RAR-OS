@@ -309,8 +309,14 @@ pub fn start_session()->Result<(),FileError>{
 pub fn finish_session(){send(1,STOP);}
 
 pub fn reopen(storage:&mut[u8])->Tree<'_>{
+    reopen_with(storage,REOPEN)
+}
+pub fn reopen_pair(storage:&mut[u8])->Tree<'_>{
+    reopen_with(storage,MOUNT)
+}
+fn reopen_with(storage:&mut[u8],command:u32)->Tree<'_>{
     exchange_fixture().unwrap();
-    send(1,REOPEN);
+    send(1,command);
     let len=receive(1)as usize;
     assert!((16..=storage.len()).contains(&len));
     inbox(&mut storage[..len]);

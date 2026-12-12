@@ -25,3 +25,4 @@ pub mod stream;
 pub mod link;
 pub mod transfer;
 #[cfg(test)] #[path="../../tests/connected/pair.rs"] mod pair;
+pub mod paired;

@@ -6,6 +6,7 @@ mod shared;
 mod mmu;
 mod virt;
 mod virtio;
+mod virt_net;
 #[path="../../core/desktop/memory.rs"] mod memory;
 use core::{arch::{asm,global_asm},ptr};
 use shared::{abi::*,elf,self as common};
@@ -101,6 +102,7 @@ extern "C" fn dispatch(irq:u64,address:u64)->u64 {
         reschedule=true;
     }
     frame.psr &= 0xf0000000;
+    r.cpu.reconcile(&mut r.io);
     if !reschedule {return address;}
     let next=loop{
         if let Some(task)=r.cpu.next(){break task;}
@@ -115,6 +117,7 @@ extern "C" fn dispatch(irq:u64,address:u64)->u64 {
         if control&4==0 {continue;}
         virt::acknowledge();
         r.cpu.idle_tick();
+        r.cpu.reconcile(&mut r.io);
     };
     // Both roots map the identical kernel instructions, state and EL1 stacks.
     if next!=id {unsafe{mmu::activate(next);}}

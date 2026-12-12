@@ -7,6 +7,7 @@ pub mod abi;
 pub mod elf;
 #[cfg(any(test,target_arch="x86_64"))] #[path="ata_policy.rs"] pub mod ata_policy;
 #[cfg(any(test,target_arch="aarch64"))] #[path="completion.rs"] pub mod completion;
+#[path="wire_gate.rs"] pub mod wire_gate;
 use abi::*;
 
 pub const TASKS: usize = 4;
@@ -24,6 +25,8 @@ pub trait Board {
     fn display(&self) -> u64;
     fn mode(&mut self, width:u32)->u64;
     fn disk(&mut self, _a:u64, _b:u64) -> u64 { DENIED }
+    fn wire(&mut self,_command:wire_gate::Command)->Option<u64>{None}
+    fn disconnect(&mut self){}
 }
 
 #[derive(Clone,Copy)]
@@ -62,13 +65,14 @@ pub struct Scheduler {
     idle:u64,
     wake:[u64;TASKS],
     remaining: u32,
+    link:wire_gate::Gate,
 }
 
 impl Scheduler {
     pub const fn new() -> Self {
         Self {
             current:0, live:(1 << TASKS) - 1, queues:[[Mailbox::EMPTY; TASKS]; TASKS],
-            preemptions:[0;TASKS], ticks:0, idle:0, wake:[0;TASKS], remaining:4096,
+            preemptions:[0;TASKS], ticks:0, idle:0, wake:[0;TASKS], remaining:4096,link:wire_gate::Gate::new(),
         }
     }
 
@@ -99,7 +103,11 @@ impl Scheduler {
         None
     }
 
+    pub fn reconcile(&mut self,io:&mut impl Board){
+        self.link.reconcile(self.live,self.ticks,io);
+    }
     pub fn call(&mut self, op:u64, a:u64, b:u64, io:&mut impl Board) -> u64 {
+        self.reconcile(io);
         let from = self.current;
         match op {
             YIELD => 0,
@@ -133,6 +141,9 @@ impl Scheduler {
             DISPLAY if from==0 => io.display(),
             MODE if from==0 && matches!(a,320|640) && b==0 => io.mode(a as u32),
             DISK if from==1 => io.disk(a,b),
+            LINK if matches!(from,0|3)&&a==0&&b==0=>self.link.close(io),
+            LINK if from==0&&self.live&9==9&&b==0=>self.link.grant(a,self.ticks),
+            WIRE if from==3=>self.link.operate(a,b,io),
             _ => DENIED,
         }
     }
@@ -218,5 +229,72 @@ mod tests {
         for _ in 0..4096 { assert_eq!(s.call(OUTPUT,65,0,&mut io),0); }
         assert_eq!(s.call(OUTPUT,65,0,&mut io),DENIED);
         assert_eq!(io.0,4096);
+    }
+}
+
+#[cfg(test)]
+mod wire_tests{
+    use super::*;
+    use super::wire_gate::Command;
+    #[derive(Default)]
+    struct Io{starts:u8,stops:u8,requests:u32}
+    impl Board for Io{
+        fn input(&mut self)->Option<u8>{None}
+        fn output(&mut self,_:u8){}
+        fn display(&self)->u64{0}
+        fn mode(&mut self,_:u32)->u64{0}
+        fn wire(&mut self,command:Command)->Option<u64>{
+            match command{
+                Command::Start(CLIENT_MAC)=>self.starts+=1,
+                Command::Start(_)=>return None,
+                _=>self.requests+=1,
+            }
+            Some(0)
+        }
+        fn disconnect(&mut self){self.stops+=1;}
+    }
+    #[test]
+    fn wire_is_exclusive_single_use_and_closes_on_either_death(){
+        for owner in [0,3]{
+            let mut s=Scheduler::new();
+            let mut io=Io::default();
+            for id in 0..4{
+                s.current=id;
+                assert_eq!(s.call(WIRE,0,0,&mut io),DENIED);
+                if id!=0{assert_eq!(s.call(LINK,1,0,&mut io),DENIED);}
+            }
+            s.current=0;
+            assert_eq!(s.call(LINK,1,1,&mut io),DENIED);
+            assert_eq!(s.call(LINK,3,0,&mut io),DENIED);
+            assert_eq!(s.call(LINK,1,0,&mut io),0);
+            for id in 0..3{
+                s.current=id;
+                assert_eq!(s.call(WIRE,0,0,&mut io),DENIED);
+            }
+            s.current=3;
+            assert_eq!(s.call(WIRE,0,0,&mut io),0);
+            assert_eq!(s.call(WIRE,2,63,&mut io),0);
+            s.current=owner;s.retire();s.reconcile(&mut io);
+            s.current=3;
+            assert_eq!(s.call(WIRE,2,80,&mut io),DENIED);
+            s.current=0;
+            assert_eq!(s.call(LINK,1,0,&mut io),DENIED);
+            assert_eq!((io.starts,io.stops,io.requests),(1,1,1));
+        }
+    }
+    #[test]
+    fn expiry_and_malformed_ops_revoke_before_device_use(){
+        for (now,op,value) in [(6000,1,0),(1,0,0),(0,1,1),(0,2,59),(0,2,1515),
+            (0,3,16),(0,4,0x010f),(0,4,0x0300),(0,5,1),(0,6,65536),(0,7,1),(0,u64::MAX,0)]{
+            let mut s=Scheduler::new();
+            let mut io=Io::default();
+            assert_eq!(s.call(LINK,1,0,&mut io),0);
+            s.current=3;
+            assert_eq!(s.call(WIRE,0,0,&mut io),0);
+            s.ticks=now;
+            assert_eq!(s.call(WIRE,op,value,&mut io),DENIED);
+            assert_eq!(s.call(WIRE,1,0,&mut io),DENIED);
+            assert_eq!((io.starts,io.stops,io.requests),(1,1,0));
+        }
     }
 }

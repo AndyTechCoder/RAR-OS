@@ -138,3 +138,52 @@ an adaptive-only ring 0 timer stub acknowledges the PIT without entering
 the user context switch path. No nested Rust dispatch is permitted.
 The shell may poll its non-interrupting UART on a ten millisecond deadline.
 A sleeping CPU, a busy task and a suspended app are distinct states.
+
+## One-shot virtual link
+
+The [connected v0](connected-v0.md) profile is a separate lab experiment.
+Operation 14 takes role 1 (client MAC 02:52:41:52:07:01) or 2 (service
+MAC ending 02) and zero. Only the trusted shell can activate once, with
+both the shell and task 3 alive. Zero retires this link. Only the network
+service in task 3 can use operation 15, with a fixed 6000-tick bound and a
+finite trap budget. Reconcile at authority loss, either participant's death
+or deadline, including interrupt and idle returns. Close once, never
+reassign. No boot path or storage operation implicitly selects a NIC.
+
+Suboperation 0 initializes the reviewed device, including MAC validation.
+On ARM only, 1 reads a frame into the sole task-3 RW/NX page at 0x1e00000
+and 2 transmits 60–1514 bytes from that page. RETRY on transmit polls one
+outstanding descriptor with the original length. RETRY on receive means
+no packet. No caller-supplied pointer or DMA memory becomes visible to the
+device. EL1 mediates two fixed split queues with dedicated pages, no
+offloads or interrupts and a reset on revocation. Permanently reserve these
+pages, including after a failure. This exception is limited to DMA mediation
+for trusted virtio hardware in the synthetic cloud. Real bus masters require
+separate IOMMU policy. Higher protocols and link ownership remain at EL0.
+
+On x86 the application uses the existing RAR NE2000 ring service with a
+1514-byte frame ceiling and broadcast enabled for DHCP and ARP. No DMA.
+Suboperations 3 and 4 read an index and write a packed index plus value
+in bits 8–15. Restrict indices to 0–15, CR writes to driver-used commands
+and all index 15 writes to zero. Suboperations 5,6,7 read a word, write a
+word, and read reset. Kernel PIO is limited to 0x300–0x30f, the data port
+0x310 and reset port 0x31f. Verify PIC IRQ5 is masked. All other roles
+lack both port access and packet buffers. Kernel authority is necessary
+for the whole trusted service. Application tickets within it remain a
+separate requirement. No compatibility principal has a driver grant.
+
+Paired guests share only a synthetic Ethernet path. Private serial input
+provides different fresh 32-byte endpoint seeds and a fresh shared 32-byte
+fixture secret in acknowledged chunks. Neither endpoint selects a host
+address, port, path or executable. Host data, credentials, bridges, forwarding,
+passthrough and external network remain excluded.
+
+At VA 0x1f00000 only task 0 and task 3 share four RW/NX scratch pages.
+These carry the explicitly selected document after its first successful
+save, or a staged download before local commit. The scratch area is empty
+outside that operation. Commands and fixed-size inputs travel separately
+as bounded register messages. The shell checks length and UTF-8 of a
+private copy and chooses the destination name itself. Only a successful
+volume commit permits a positive application receipt. Transport loss after
+commit leaves an uncertain remote outcome and never authorizes a retry.
+A new reader checks the receiving volume after powering off both guests.
