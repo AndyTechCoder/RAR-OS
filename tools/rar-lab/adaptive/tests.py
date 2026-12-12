@@ -11,6 +11,23 @@ for name in ("guard", "build", "launch", "app_frames", "pair", "controller", "ve
 
 
 class Lab(unittest.TestCase):
+    def test_full_session_proof_is_bound_to_the_challenge_tree_and_screen_order(self):
+        r = {"source": "9"*40, "nonce": "1234fefe"}
+        views = [bytes([i])*40 for i in range(6)]
+        tree = "a"*64
+        raw = ("SOURCE " + r["source"] + "\nNATIVE " + r["nonce"] + "\n" +
+               "".join(f"RASTER {i} {scope['sha'](v)}\n" for i,v in
+                       zip((3,5,14,35,36,38), views, strict=True)) + f"TREE {tree}\n").encode()
+        check = scope["session_reference"]
+        check(r,views,tree,raw)
+        for changed in [views[:-1],views[::-1],[*views[:-1],views[0]]]:
+            with self.assertRaises(ValueError):
+                check(r,changed,tree,raw)
+        for corrupt in [raw[1:],raw+b"\n",raw+b"x"*1024,raw.replace(b"1234fefe",b"76543210"),
+                        raw.replace(b"9999",b"aaaa"),raw.replace(b"TREE a",b"TREE b")]:
+            with self.assertRaises(ValueError):
+                check(r,views,tree,corrupt)
+
     def test_reviewed_capture_limits_match_the_input_fixtures(self):
         limits=scope["CAPTURES"]
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair",

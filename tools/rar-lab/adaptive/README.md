@@ -204,7 +204,20 @@ These checks detect mismatched records. They do not provide remote
 attestation or authenticate the machine that produced the record.
 
 For a workspace run, retain the exact three host PPM frames in order as
-reference.ppm. For an app run, use the same source revision in a fresh
+reference.ppm. For a current native session run use the host test harness
+in services/adaptive/lib.rs from the exact run source with edition 2024,
+debug assertions, overflow checks and warnings denied, in the offline
+test container. Run only `session::roundtrip_user_session` with
+`--exact --nocapture` and RAR_NATIVE_REPLAY set to the first public
+eight-digit boot challenge. Check the exit status. Save the SOURCE line
+as below, then the NATIVE line with that challenge, six RASTER lines
+(steps 3, 5, 14, 35, 36 and 38) and one TREE line from the test with LF
+terminators. Use reference.txt. The audit compares complete PPM hashes
+including scaled output and a digest of the full tree. Four earlier
+sources listed explicitly in verify.py predate the native renderer
+replay. They keep the prior geometry and cross-boot checks.
+
+For an app run, use the same source revision in a fresh
 offline host-test container. Build the Rust unit harness in
 tests/compat/portal.rs with edition 2024, debug assertions, overflow
 checks and optimization level 1. Run only

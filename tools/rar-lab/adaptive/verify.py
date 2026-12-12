@@ -111,7 +111,18 @@ def recovery(run, boot, events, episodes, reference):
     return dict(version=2, read_only=not writer, draft=writer, compared=True)
 
 
-def session(run,boot,events,episodes):
+def session_reference(run, preview, identity, raw):
+    """Canonical host transcript, including the entire physical PPM header."""
+    steps = (3, 5, 14, 35, 36, 38)
+    require(len(preview) == len(steps) and len(raw) <= 1024, "session reference size")
+    expected = [f'SOURCE {run["source"]}', f'NATIVE {run["nonce"]}']
+    for step, frame in zip(steps, preview, strict=True):
+        expected.append(f"RASTER {step} {sha(frame)}")
+    expected.append(f"TREE {identity}")
+    require(raw == ("\n".join(expected)+"\n").encode("ascii"), "session screen or tree mismatch")
+
+
+def session(run,boot,events,episodes,directory):
     after = events[events.index("RAR-APP:IPC-OK")+1:-1]
     require(after[:4] == [f"RAR-LAB:VOLUME-{i}" for i in range(4)],"volume handshake")
     require("RAR-WORK:REFUSED" not in events, "user action refused")
@@ -139,8 +150,21 @@ def session(run,boot,events,episodes):
         require(image.count(bytes.fromhex("fffefa")) > 13000, "light surface")
     for image in data[3:]:
         require(image.count(bytes.fromhex("152128")) > 13000, "dark surface")
-    return dict(commits=commits,autosaves=saves,max_event_ticks=worst,
+    report=dict(commits=commits,autosaves=saves,max_event_ticks=worst,
                 physical_widths=dimensions)
+    older = run["source"] in {
+        "163bf1e20e4c0439b70988bbc94cbe74c22d56c8",
+        "a392986615274de0d5b0517ba0ae2fa6732adf38",
+        "907ea13342083f9653e88dc54de8d652ec98f495",
+        "de3e02f4b693689f7a94b9e63e96141d2590dd6e",
+    }
+    if not older:
+        path = directory / "reference.txt"
+        require(path.stat().st_size <= 1024, "session reference cap")
+        preview = [base64.b64decode(v,validate=True) for v in boot["frames"]]
+        session_reference(run, preview, identity[1], path.read_bytes())
+        report.update(compared=True, tree_sha256=identity[1])
+    return report
 
 
 
@@ -486,7 +510,7 @@ def verify(directory, app_fixture=None):
         if run["scenario"] == "workspace":
             extra["presentation"] = workspace(boot,events,token,directory,run["source"])
         if run["scenario"] == "session":
-            extra["application"] = session(run,boot,events,episodes)
+            extra["application"] = session(run,boot,events,episodes,directory)
         if run["scenario"] == "boot":
             require(events[-2] == "RAR-APP:IPC-OK" and not boot["frames"], "unexpected boot events")
         if run["scenario"] == "persistence":
