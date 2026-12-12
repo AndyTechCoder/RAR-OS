@@ -257,6 +257,10 @@ def paired(run, boot, events, episodes):
 
 
 
+FIRST_REVIEW = "b0875443ff91acb2f63eb7a5b016ff72189c9119"
+FIRST_RENDERER = "e30ef37923f07b77a07c2f9b6aeef41963c5c1641060f1874f5cdf03f743dc81"
+
+
 def paired_reference(run, raw, renderer):
     """Bind each role to its own explicit scene, order, width and content."""
     require(len(raw)<4096 and raw.endswith(b"\n") and b"\r" not in raw,"paired reference framing")
@@ -266,12 +270,16 @@ def paired_reference(run, raw, renderer):
         require(next(rows,None)==expected,"wrong paired reference")
     offer=mode in ("pair","decline","lostreceipt")
     end="notice" if mode=="pair" else "outcome"
-    sequence=[[("send",320),(end,320)],[("listen",320),("default",640)]]
-    if mode!="offline":
+    sequence=[[("send",320),(end,320)],[("listen",320)]]
+    if mode!="localtimeout":
+        sequence[1].append(("default",640))
+    if mode not in ("offline","localtimeout"):
         sequence[1].append(("focused",640))
     if offer:
         sequence[1].extend([("proposal",640),("pointer",640),("compact",320)])
-    sequence[1].append((end,320 if offer else 640))
+    elif mode=="offertimeout":
+        sequence[1].append(("proposal",640))
+    sequence[1].append((end,320 if offer or mode=="localtimeout" else 640))
     result=[[],[]]
     for side,stages in enumerate(sequence,1):
         for name,width in stages:
@@ -291,7 +299,7 @@ def link_summary(mode,trace):
         require(type(trace[field]) is list and len(trace[field])==2,"two link directions")
     require(re.fullmatch("[0-9a-f]{64}",trace["sha256"]),"wire hash")
     committed=mode in ("pair","lostreceipt")
-    require(trace["authorized"] is (mode!="offline") and trace["fence"] is committed,
+    require(trace["authorized"] is (mode not in ("offline","localtimeout")) and trace["fence"] is committed,
             "misplaced link barrier")
     counters=[trace[k] for k in ("large","lost","duplicate","recovered","later")]
     for i,counts in enumerate(trace["packets"]):
@@ -303,7 +311,7 @@ def link_summary(mode,trace):
         require(n==sum(counts.values()) and n<=2048 and
                 60*n<=trace["octets"][i]<=min(n*1514,2*1024*1024) and
                 trace["withheld"][i]<=n,"bounded frame accounting")
-        if mode=="offline":
+        if mode in ("offline","localtimeout"):
             require(n==0 and trace["sha256"]==sha(b""),"traffic before authorization")
         elif mode=="silent":
             require(n==counts["dhcp"]==trace["withheld"][i] and
@@ -330,7 +338,7 @@ def sharing(run,boot,events,episodes,reference):
     require(len(contents)==11880,"unexpected sample")
     proof=f"RAR-LINK:FILE={len(contents)},{sha(contents)}"
     committed=mode in ("pair","lostreceipt")
-    offered=committed or mode=="decline"
+    offered=committed or mode in ("decline","offertimeout")
     body=events[events.index("RAR-APP:IPC-OK")+1:-1]
     require(boot["episode"]==i+1 and boot["disk"]!=sha(bytes(8388608)) and
             re.fullmatch("[0-9a-f]{64}",boot["disk"]),"paired disk")
@@ -345,10 +353,12 @@ def sharing(run,boot,events,episodes,reference):
                     document_sha256=sha(contents) if committed else None)
     paired_inventory(run,boot,i)
     report=dict(arch=run["peer"] if i else run["arch"],compared=True,role=i+1,
-                captures=[],widths=[],authorized=mode!="offline",committed=bool(i and committed))
+                captures=[],widths=[],authorized=mode not in ("offline","localtimeout"),committed=bool(i and committed))
     if i==0:
         require(0<boot["resident_kib"]<1700*1024,"resident memory cap")
         link_summary(mode,boot["wire"])
+        if run["controller"]!=FIRST_REVIEW:
+            require(boot["wire"].get("quiescent") is True,"missing stopped relay observation")
         report.update(peak_kib=boot["resident_kib"],wire=boot["wire"])
     else:
         require(boot["disk"]!=episodes[0]["disk"],"volume independence")
@@ -365,16 +375,16 @@ def sharing(run,boot,events,episodes,reference):
     local="RAR-LAB:DECISION"
     expect("RAR-LINK:PREPARED")
     expect("RAR-LAB:LOCAL")
-    if i:
+    if i and mode!="localtimeout":
         expect(local)
         expect("RAR-LINK:STALE")
         expect(local)
         if mode!="offline":
             expect(local)
     stages=[]
-    if mode=="offline":
+    if mode in ("offline","localtimeout"):
         expect("RAR-LINK:RETIRED")
-        expect("RAR-LINK:OFFLINE")
+        expect("RAR-LINK:OFFLINE" if mode=="offline" else "RAR-LINK:INTERRUPTED")
     else:
         expect("RAR-LINK:ALLOWED")
         for _ in range(16):
@@ -388,6 +398,8 @@ def sharing(run,boot,events,episodes,reference):
             stages.append(stage)
             if i and stage==7 and offered:
                 expect("RAR-LAB:OFFER")
+                if mode=="offertimeout":
+                    continue
                 expect("RAR-LINK:STALE")
                 for _ in range(3):
                     expect(local)
@@ -405,7 +417,7 @@ def sharing(run,boot,events,episodes,reference):
             if mode=="unpaired":
                 require(stages[-1]==6,"unpaired TLS online")
             else:
-                require(7 in stages and (stages[-1]==9 if mode!="lostreceipt"
+                require(7 in stages and (stages[-1]==9 if mode not in ("lostreceipt","offertimeout")
                                          else stages[-1] in (7,8)),"authenticated progress")
         if mode=="pair":
             receipt=re.fullmatch("RAR-LINK:RECEIPT="+run["second"]+
@@ -423,6 +435,8 @@ def sharing(run,boot,events,episodes,reference):
             expect("RAR-LINK:CANCELLED")
         elif mode=="lostreceipt":
             expect("RAR-LINK:UNCERTAIN")
+        elif mode=="offertimeout" and i:
+            expect("RAR-LINK:INTERRUPTED")
         else:
             expect("RAR-LINK:FAILED="+("11" if mode=="unpaired" and i else "4"))
     expect("RAR-LAB:SHARED" if mode=="pair" else "RAR-LAB:OUTCOME")
@@ -431,6 +445,11 @@ def sharing(run,boot,events,episodes,reference):
     require(len(elapsed)==sum(row.startswith("RAR-LAB:") for row in events)
             and all(type(t) is int and 0<=t<=40000 for t in elapsed) and
             elapsed==sorted(elapsed),"paired lab times")
+    if mode=="localtimeout" or (mode=="offertimeout" and i):
+        times=[event for event in events if event.startswith("RAR-LAB:")]
+        question=times.index("RAR-LAB:LOCAL" if mode=="localtimeout" else "RAR-LAB:OFFER")
+        require(elapsed[times.index("RAR-LAB:OUTCOME")]-elapsed[question]>=5000,
+                "no measured decision timeout")
     report.update(stages=stages,stale=body.count("RAR-LINK:STALE"),outcome=mode)
     return report
 
@@ -765,7 +784,7 @@ def verify(directory, app_fixture=None, native_reference=None):
     require(run["passed"] is True, "failed run")
     require(run["images"] == json.loads(Path(__file__).with_name("images.json").read_bytes()), "images")
     records = run["records"]
-    pair = run["scenario"] in ("pair","offline","decline","unpaired","silent","lostreceipt")
+    pair = run["scenario"] in ("pair","offline","decline","unpaired","silent","lostreceipt","localtimeout","offertimeout")
     legacy = run["controller"] == "ac9976855ed8bc80baa035647b091af668b1229c"
     if pair:
         require((legacy and run["scenario"]=="pair" and "paired_review" not in run) or
@@ -832,7 +851,7 @@ def verify(directory, app_fixture=None, native_reference=None):
             if native_reference is None:
                 with (directory/"reference.txt").open("rb") as src:
                     native_reference=src.read(4097)
-            renderer=sha(Path(__file__).with_name("nearby.rs").read_bytes())
+            renderer=FIRST_RENDERER if run["controller"]==FIRST_REVIEW else sha(Path(__file__).with_name("nearby.rs").read_bytes())
             summary["renderer_sha256"]=renderer
             reference=paired_reference(run,native_reference,renderer)
     elif removal:

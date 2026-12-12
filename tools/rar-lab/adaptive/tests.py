@@ -33,7 +33,7 @@ class Lab(unittest.TestCase):
         self.assertEqual(set(limits),{"boot","workspace","persistence","session","pair",
                                       "recovery","apps_arm64","apps_x64","removal",
                                       "routes_arm64","routes_x64","offline","decline",
-                                      "silent","unpaired","lostreceipt"})
+                                      "silent","unpaired","lostreceipt","localtimeout","offertimeout"})
         for token in [b"12345678",b"deadbeef"]:
             frames=tuple(len(scope["app_frames"](token,n)[1])+1 for n in (1,2))
             self.assertEqual(frames,(17,9))
@@ -279,27 +279,86 @@ class Lab(unittest.TestCase):
         self.assertEqual(wire.report()["recovered"],1)
         self.assertEqual(wire.report()["frames"],[3,0])
 
+    def test_late_traffic_even_after_guest_exit_is_an_error(self):
+        class Sim:
+            def __init__(self,data,blocked=False):
+                self.data=data
+                self.blocked=blocked
+            def getblocking(self):
+                return self.blocked
+            def recv(self,n):
+                if self.data is None:
+                    raise BlockingIOError
+                return self.data[:n]
+        scope["check_quiet"]([Sim(None),Sim(None)])
+        for sock in (Sim(b""),Sim(bytes(60)),Sim(bytes(2000)),Sim(None,True)):
+            with self.assertRaises(ValueError):
+                scope["check_quiet"]([Sim(None),sock])
+        with self.assertRaises(ValueError):
+            scope["Relay"]("localtimeout").authorize()
+
+    def test_local_approval_results_and_exact_readback_reference(self):
+        r=dict(nonce="aabbcc44",scenario="localtimeout",source="c"*40)
+        header="SOURCE "+"c"*40+"\nRENDERER "+"1"*64+"\nJOB localtimeout aabbcc44\n"
+        lines=["IMAGE 1 send 320 "+"2"*64,"IMAGE 1 outcome 320 "+"3"*64,
+               "IMAGE 2 listen 320 "+"4"*64,"IMAGE 2 outcome 320 "+"3"*64]
+        rows=header+"\n".join(lines)+"\n"
+        verify=scope["paired_reference"]
+        self.assertEqual([len(v) for v in verify(r,rows.encode(),"1"*64)],[2,2])
+        for bad in (rows+"\n",rows[:-1],rows.replace("320","640"),rows.replace("aabbcc44","aabbcc43"),
+                    rows.replace("2 listen","1 send"),rows.replace("2"*64,"3"*64),
+                    rows.replace("1"*64,"f"*64),rows.replace("\n","\r\n"),rows+lines[0]+"\n"):
+            with self.assertRaises(ValueError):
+                verify(r,bad.encode(),"1"*64)
+        relay=scope["Relay"]("localtimeout")
+        base=relay.report()
+        check=scope["link_summary"]
+        check("localtimeout",base)
+        for update in (dict(authorized=True),dict(authorized=0),dict(later=1),dict(fence=True),
+                       dict(octets=[0,60]),dict(frames=[0,1]),dict(withheld=[True,0]),dict(sha256="0"*64)):
+            with self.assertRaises(ValueError):
+                check("localtimeout",{**base,**update})
+        with self.assertRaises(ValueError):
+            check("silent",base)
+        # Both packet accounting and a nonempty final digest must be
+        # present before a simulated receipt-loss result can be accepted.
+        packets=[dict(arp=1,dhcp=2,dns=2,tcp=18,echo=1),dict(arp=1,dhcp=2,dns=2,tcp=16,echo=1)]
+        trace=dict(base,authorized=True,sha256="a"*64,fence=True,packets=packets,frames=[24,22],
+                   octets=[14600,2300],withheld=[0,3],lost=1,duplicate=1,recovered=1,later=4,large=12)
+        check("lostreceipt",trace)
+        for update in (dict(withheld=[0,1]),dict(fence=False),dict(recovered=0),dict(large=-1),
+                       dict(frames=[24,21]),dict(octets=[11879,2300]),dict(octets=[40000,2300])):
+            with self.assertRaises(ValueError):
+                check("lostreceipt",{**trace,**update})
+        for mode in ("offline","pair","decline","unpaired","silent","offertimeout"):
+            with self.assertRaises(ValueError):
+                check(mode,trace)
+
     def test_only_fixed_local_decisions(self):
-        cases={"pair","offline","decline","silent","unpaired","lostreceipt"}
+        cases={"pair","offline","decline","silent","unpaired","lostreceipt","localtimeout","offertimeout"}
         self.assertEqual(set(scope["PAIRED_CASES"]),cases)
         args=("12345678","1"*32,b"T"*32,b"S"*32)
         for mode in cases:
             counts=[]
             for i in (0,1):
+                offline=mode in ("offline","localtimeout")
                 steps=scope["exchanges"](i,mode,*args)
                 names=[event for event,_,_,_ in steps]
                 self.assertEqual(names[-1],b"RAR-LAB:COMPLETE")
                 self.assertLessEqual(len(steps),40)
                 self.assertEqual(names[5],b"RAR-LAB:LOCAL")
                 self.assertEqual(names.count(b"RAR-LAB:LOCAL"),1)
-                self.assertEqual(names.count(b"RAR-LAB:SEED"),0 if mode=="offline" else 16)
-                if mode!="offline":
+                self.assertEqual(names.count(b"RAR-LAB:SEED"),0 if offline else 16)
+                if not offline:
                     self.assertGreater(names.index(b"RAR-LAB:SEED"),5)
-                self.assertEqual(names.count(b"RAR-LAB:OFFER"),int(i==1 and mode in ("pair","decline","lostreceipt")))
+                self.assertEqual(names.count(b"RAR-LAB:OFFER"),int(i==1 and mode in ("pair","decline","lostreceipt","offertimeout")))
                 self.assertEqual(names.count(b"RAR-LAB:FENCE"),int(i==1 and mode in ("pair","lostreceipt")))
                 self.assertEqual(names.count(b"RAR-LAB:SHARED"),int(mode=="pair"))
-                self.assertEqual(sum(row[3] for row in steps),1+int(mode!="offline"))
-                self.assertTrue(all(1<=len(row[1])<=10 for row in steps[:-1]))
+                self.assertEqual(sum(row[3] for row in steps),1+int(not offline))
+                self.assertTrue(all(1<=len(row[1])<=10 for row in steps[:-1] if row[1] is not None))
+                waits=[row[0] for row in steps[:-1] if row[1] is None]
+                self.assertEqual(waits,[b"RAR-LAB:LOCAL"] if mode=="localtimeout" else
+                                 [b"RAR-LAB:OFFER"] if i and mode=="offertimeout" else [])
                 self.assertFalse(any(cap for tag,_,cap,_ in steps if tag==b"RAR-LAB:SEED"))
                 counts.append(sum(row[2] for row in steps))
             self.assertEqual(scope["CAPTURES"][mode], (*counts,0))
@@ -437,6 +496,18 @@ class Lab(unittest.TestCase):
         scripts["routes.py"]="journey"
         self.assertIn("\njourney\nlaunch('arm64','routes_x64',",
                       audit["program"](test,scripts,record,0))
+
+        scripts["pair.py"]="linked"
+        for mode in scope["PAIRED_CASES"]:
+            different=dict(r,scenario=mode,peer="x86_64",third="22222222",other_volume="3"*32,paired_review=1,
+                           records=[dict(phase=k,output="0"*64) for k in
+                                    ("build-a","build-b","peer-a","peer-b","launch")])
+            self.assertEqual(audit["profile"](different,pin,source),("arm64",mode))
+            self.assertTrue(audit["program"](different,scripts,record,10).endswith(", "+repr(mode)+")"))
+            for update in (dict(paired_review=True),dict(paired_review=0),dict(peer="arm64"),
+                           dict(other_volume=different["volume"]),dict(third=different["nonce"])):
+                with self.assertRaises(ValueError):
+                    audit["profile"]({**different,**update},pin,source)
 
         test=dict(r,scenario="recovery")
         self.assertEqual(audit["profile"](test,pin,source),("arm64","recovery"))

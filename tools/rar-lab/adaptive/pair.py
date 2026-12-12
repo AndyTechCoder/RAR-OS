@@ -80,7 +80,8 @@ def classify(index, frame):
     return "tcp", (int.from_bytes(body[4:8], "big"), len(data), digest(data))
 
 
-PAIRED_CASES = ("pair", "offline", "decline", "silent", "unpaired", "lostreceipt")
+PAIRED_CASES = ("pair", "offline", "decline", "silent", "unpaired", "lostreceipt",
+                "localtimeout", "offertimeout")
 
 
 class Relay:
@@ -96,7 +97,7 @@ class Relay:
         self.hasher = hashlib.sha256()
 
     def authorize(self):
-        check(self.scenario != "offline" and not self.released, "invalid link release")
+        check(self.scenario not in ("offline","localtimeout") and not self.released, "invalid link release")
         self.released = True
 
     def fence(self, index):
@@ -105,7 +106,7 @@ class Relay:
         self.saved = True
 
     def route(self, index, frame):
-        check(self.released and index in (0,1), "frame before local approvals")
+        check(self.released and type(index) is int and index in (0,1), "frame before local approvals")
         kind, segment = classify(index, frame)
         info = self.summary
         info["packets"][index][kind] += 1
@@ -162,8 +163,10 @@ def exchanges(index, scenario, token, volume, pairing, local):
     step(b"READY", token.encode()+b"\n"+(b"L" if index==0 else b"H"),join=True)
     for i in range(4):
         step(f"VOLUME-{i}".encode(),volume[8*i:8*i+8].encode()+b"\n")
-    offline = scenario == "offline"
-    if index==0:
+    offline = scenario in ("offline","localtimeout")
+    if scenario == "localtimeout":
+        step(b"LOCAL",None,True)
+    elif index==0:
         step(b"LOCAL",point(b"T",1,84 if offline else 230,393),True)
     else:
         step(b"LOCAL",b"D\x01\x02\x80\x02\xe0\x01\x06",True)
@@ -175,7 +178,9 @@ def exchanges(index, scenario, token, volume, pairing, local):
         for n,seed in enumerate((pairing,local)):
             for i in range(0,32,4):
                 step(b"SEED",seed[i:i+4].hex().encode()+b"\n",join=(n==0 and i==0))
-    if index==1 and scenario in ("pair","decline","lostreceipt"):
+    if index==1 and scenario=="offertimeout":
+        step(b"OFFER",None,True)
+    elif index==1 and scenario in ("pair","decline","lostreceipt"):
         step(b"OFFER",b"C\x03\x01",True)  # old grant action must not save
         step(b"DECISION",point(b"P",5,390,393))
         step(b"DECISION",b"U\x06\x02\x01",True)
@@ -284,8 +289,14 @@ class Endpoint:
                 check(len(frames)<7, "excess review captures")
                 frames.append(capture(20+10*self.index+len(frames),self.control))
             if reply is None:
-                check(not self.events, "incomplete review")
-                self.report["complete"] = True
+                if trigger==b"RAR-LAB:COMPLETE":
+                    check(not self.events, "incomplete review")
+                    self.report["complete"] = True
+                else:
+                    # Withhold input at exactly the selected review. The
+                    # native guest, not the relay, must enforce its timer.
+                    check(trigger in (b"RAR-LAB:LOCAL",b"RAR-LAB:OFFER") and
+                          self.events[0][0]==b"RAR-LAB:OUTCOME","unexpected pause")
             elif join:
                 self.held = (trigger, reply)
             else:
@@ -294,7 +305,6 @@ class Endpoint:
                 self.write(reply)
 
     def stop(self):
-        self.wire.close()
         if self.proc.poll() is None:
             self.proc.terminate()
             try:
@@ -349,6 +359,18 @@ def closed_link(peers, relay):
     raise ValueError("pair deadline")
 
 
+def check_quiet(wires):
+    # VM processes have already exited. Every socket is nonblocking.
+    # Even one late datagram invalidates frame accounting.
+    for sock in wires:
+        check(sock.getblocking() is False, "blocking relay end")
+        try:
+            sock.recv(1515)
+        except BlockingIOError:
+            continue
+        raise ValueError("unexpected queued frame after completion")
+
+
 def pair(arch, split, expected, tokens, volumes, scenario):
     check(scenario in PAIRED_CASES, 'pair scenario')
     resource.setrlimit(resource.RLIMIT_AS,(1280*1024**2,)*2)
@@ -377,11 +399,17 @@ def pair(arch, split, expected, tokens, volumes, scenario):
     except Exception as exc:
         print("RAR-LAB:pair failure", type(exc).__name__, str(exc)[:512], file=sys.stderr)
     finally:
-        for vm in peers:
-            vm.stop()
+        try:
+            for vm in peers:
+                vm.stop()
+            if passed:
+                check_quiet([vm.wire for vm in peers])
+        finally:
+            for vm in peers:
+                vm.wire.close()
     check(len(peers) == 2, "two guests")
     results = [vm.report for vm in peers]
-    results[0]["wire"] = relay.report()
+    results[0]["wire"] = dict(relay.report(),quiescent=passed)
     if passed and all(r["complete"] and r["status"] == 0 for r in results):
         Path("/tmp/input.bin").write_bytes(blobs[1])
         shutil.copyfile("/tmp/peer1/data.bin", "/tmp/data.bin")

@@ -50,9 +50,9 @@ fn delivered(side:u8,token:&str){
 fn job(mode:&str,token:&str){
     assert!(token.len()==8 && token.bytes().all(|b|b.is_ascii_hexdigit()&&!b.is_ascii_uppercase()));
     let delivered_state=match mode{
-        "offline"=>Some([Page::Offline;2]),
+        "offline"|"localtimeout"=>Some([Page::Offline;2]),
         "decline"=>Some([Page::Declined;2]),
-        "unpaired"|"silent"=>Some([Page::Stopped;2]),
+        "unpaired"|"silent"|"offertimeout"=>Some([Page::Stopped;2]),
         "lostreceipt"=>Some([Page::CheckPeer,Page::SavedHere]),
         "pair"=>None,
         _=>panic!("invalid profile"),
@@ -63,18 +63,22 @@ fn job(mode:&str,token:&str){
             panel(1,"send",PANEL,Page::Share(11880),false,None);
         }else{
             panel(2,"listen",PANEL,Page::Listen,false,None);
-            panel(2,"default",EXTERNAL,Page::Listen,false,None);
-            if mode!="offline"{
+            if mode!="localtimeout"{
+                panel(2,"default",EXTERNAL,Page::Listen,false,None);
+            }
+            if !matches!(mode,"offline"|"localtimeout"){
                 panel(2,"focused",EXTERNAL,Page::Listen,true,None);
             }
-            if offer{
+            if offer||mode=="offertimeout"{
                 panel(2,"proposal",EXTERNAL,Page::Review(11880),false,None);
+            }
+            if offer{
                 panel(2,"pointer",EXTERNAL,Page::Review(11880),false,Some((390,393)));
                 panel(2,"compact",PANEL,Page::Review(11880),false,None);
             }
         }
         if let Some(pages)=delivered_state{
-            panel(side,"outcome",if side==1||offer{PANEL}else{EXTERNAL},pages[side as usize-1],false,None);
+            panel(side,"outcome",if side==1||offer||mode=="localtimeout"{PANEL}else{EXTERNAL},pages[side as usize-1],false,None);
         }else{
             delivered(side,token);
         }

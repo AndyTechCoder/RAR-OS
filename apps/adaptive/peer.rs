@@ -336,7 +336,18 @@ impl Drop for Words {
     }
 }
 
-fn begin(review: &mut Review, source: Option<&[u8]>, token: u32) -> Outcome<u64> {
+#[derive(Default)]
+struct Progress {
+    active: bool,
+    possible: bool,
+}
+
+fn begin(
+    review: &mut Review,
+    source: Option<&[u8]>,
+    token: u32,
+    state: &mut Progress,
+) -> Outcome<u64> {
     let end = review.deadline();
     let mut words = Words([0; 16]);
     for word in &mut words.0 {
@@ -354,6 +365,7 @@ fn begin(review: &mut Review, source: Option<&[u8]>, token: u32) -> Outcome<u64>
     if call(LINK, role, 0) != 0 {
         return Err(Error::Device);
     }
+    state.active = true;
     assert_eq!(call(WIRE, 0, 0), DENIED);
     send(3, role as u32, lease)?;
     send_time(3, lease, lease)?;
@@ -519,6 +531,7 @@ fn receive(
     folder: u32,
     lease: u64,
     client: bool,
+    state: &mut Progress,
 ) -> Outcome<bool> {
     let mut saved = false;
     let mut asked = false;
@@ -535,6 +548,9 @@ fn receive(
             let stage = message - STAGE;
             if last.is_some_and(|n| stage <= n) {
                 return Err(Error::Invalid);
+            }
+            if stage == 7 && client {
+                state.possible = true;
             }
             last = Some(stage);
             let mut progress = Text::<32>::new();
@@ -578,6 +594,7 @@ fn operate(
     folder: u32,
     selected: Option<u32>,
     token: u32,
+    state: &mut Progress,
 ) -> Outcome<bool> {
     line(b"RAR-LINK:PREPARED");
     if !question(review, b"RAR-LAB:LOCAL")? {
@@ -591,8 +608,54 @@ fn operate(
         return Ok(false);
     }
     line(b"RAR-LINK:ALLOWED");
-    let lease = begin(review, selected.map(|id| tree.get(id).unwrap().data), token)?;
-    receive(review, tree, folder, lease, selected.is_some())
+    let lease = begin(
+        review,
+        selected.map(|id| tree.get(id).unwrap().data),
+        token,
+        state,
+    )?;
+    receive(review, tree, folder, lease, selected.is_some(), state)
+}
+
+/// Quiesce even on incomplete prompts or truncated multi-word messages.
+/// Never clear an active publisher's mailbox. OFFLINE also aborts an
+/// outstanding adapter review, where it is neither a grant nor a commit.
+fn interrupt(active: bool) -> Outcome<()> {
+    if active {
+        let _ = call(LINK, 0, 0);
+    }
+    let end = ticks().saturating_add(if active { 1200 } else { 300 });
+    if call(LIVE, 0, 0) & 8 != 0 {
+        if !active {
+            send(3, OFFLINE, end)?;
+            if recv(3, end)? != OFFLINE {
+                return Err(Error::Device);
+            }
+            return retire(false, end);
+        }
+        let _ = call(SEND, 3, OFFLINE.into());
+        // Allow at most the remaining bounded service reply to drain.
+        // A missing acknowledgement is also covered by the worker timer.
+        while call(LIVE, 0, 0) & 8 != 0 {
+            limit(end)?;
+            match call(RECV, 3, 0) {
+                RETRY => park(1),
+                DEAD => break,
+                value
+                    if value == u64::from(OFFLINE)
+                        || (u64::from(FAIL)..=u64::from(FAIL + 14)).contains(&value) =>
+                {
+                    let _ = call(SEND, 3, RELEASE.into());
+                }
+                _ => yield_now(),
+            }
+        }
+    }
+    if call(LIVE, 0, 0) & 8 != 0 || call(SEND, 3, 0) != DEAD || call(RECV, 3, 0) != DEAD {
+        return Err(Error::Device);
+    }
+    line(b"RAR-LINK:RETIRED");
+    Ok(())
 }
 
 fn independent_reader(received: bool, store: &mut [u8]) {
@@ -644,13 +707,17 @@ pub fn journey(mode: u8, token: u32) {
         ticks(),
     )
     .unwrap();
-    let success = match operate(&mut review, &mut tree, folder, selected, token) {
+    let mut state = Progress::default();
+    let success = match operate(&mut review, &mut tree, folder, selected, token, &mut state) {
         Ok(saved) => saved,
-        Err(_) => {
-            // Incomplete service status cannot prove non-delivery.
-            // Retire the adapter before touching scratch or returning.
-            let _ = call(LINK, 0, 0);
-            review.failed(true);
+        Err(error) => {
+            if interrupt(state.active).is_err() {
+                // Do not overwrite scratch if the publisher could still
+                // be using it. The kernel revokes the link on exit.
+                line(b"RAR-LINK:INCOMPLETE");
+                exit();
+            }
+            review.interrupted(state.active, state.possible || error == Error::Uncertain);
             line(b"RAR-LINK:INTERRUPTED");
             false
         }

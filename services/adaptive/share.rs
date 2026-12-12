@@ -381,6 +381,17 @@ impl Review {
         self.set_page(Page::Waiting);
         Ok(())
     }
+    /// A cancelled local question never opened an adapter. During the
+    /// second question the body is still withheld. Only a possible write
+    /// or an already released sender may have a delivery to check.
+    pub fn interrupted(&mut self, active: bool, possible: bool) {
+        if !active {
+            self.state = State::Closed;
+            self.set_page(Page::Offline);
+        } else {
+            self.failed(possible);
+        }
+    }
     pub fn failed(&mut self, uncertain: bool) {
         let page = if self.sender && uncertain {
             Page::CheckPeer

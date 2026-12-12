@@ -25,6 +25,7 @@ MIB = 1024 * 1024
 CAPTURES = {
     "boot": (0,), "workspace": (3,), "persistence": (0, 0),
     "session": (6, 0), "recovery": (1, 1),
+    "localtimeout": (2, 2, 0), "offertimeout": (2, 5, 0),
     "pair": (2, 7, 0), "offline": (2, 3, 0), "decline": (2, 7, 0),
     "silent": (2, 4, 0), "unpaired": (2, 4, 0), "lostreceipt": (2, 7, 0),
     "routes_arm64": (12, 10), "routes_x64": (12, 10),
@@ -235,7 +236,8 @@ def main(controller, source, arch, scenario):
             blob += other
         elif optional:
             call = trusted(pin, "routes.py" if routes else "app_frames.py") + "\n" + call
-        if scenario in ("pair", "offline", "decline", "silent", "unpaired", "lostreceipt"):
+        if scenario in ("pair", "offline", "decline", "silent", "unpaired", "lostreceipt",
+                        "localtimeout", "offertimeout"):
             peer = "arm64" if arch == "x86_64" else "x86_64"
             third, other_volume = secrets.token_hex(4), secrets.token_hex(16)
             tokens = [nonce, second, third]

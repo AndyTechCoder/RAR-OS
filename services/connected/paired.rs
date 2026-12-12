@@ -213,6 +213,7 @@ pub fn exchange(
                         Decision::Declined => declined = true,
                         Decision::Approved => {
                             clock.accept(t)?;
+                            let approval = offer.take_approval(&link)?;
                             job = Some(match action {
                                 Action::Upload(data) => {
                                     let access = b
@@ -226,27 +227,25 @@ pub fn exchange(
                                         return Err(Error::Authentication);
                                     }
                                     Job::Sender(
-                                        Send::new(
+                                        Send::approved(
                                             &mut link, &mut b, t, actor, access, SERVICE, data,
+                                            approval,
                                         )?,
                                         access,
                                     )
                                 }
-                                Action::Download(nonce) => {
-                                    let approval = offer.take_approval(&link)?;
-                                    Job::Receiver(
-                                        Receive::new(
-                                            &mut link,
-                                            &mut b,
-                                            t,
-                                            SERVICE,
-                                            reference(nonce),
-                                        )?
-                                        .with_approval(approval),
-                                        provider.take().ok_or(Error::Invalid)?,
-                                        nonce,
-                                    )
-                                }
+                                Action::Download(nonce) => Job::Receiver(
+                                    Receive::approved(
+                                        &mut link,
+                                        &mut b,
+                                        t,
+                                        SERVICE,
+                                        reference(nonce),
+                                        approval,
+                                    )?,
+                                    provider.take().ok_or(Error::Invalid)?,
+                                    nonce,
+                                ),
                             });
                         }
                     }

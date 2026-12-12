@@ -271,3 +271,41 @@ fn whole_prompt_is_renderable_in_every_theme() {
         }
     }
 }
+
+#[test]
+fn interruption_uses_last_possible_effect() {
+    for data in [None, Some(DATA)] {
+        let mut r = Review::new(Preferences::STANDARD, data, 1).unwrap();
+        let expired = Frame {
+            epoch: 1,
+            event: Event::Touch(231, 391),
+        };
+        assert_eq!(r.frame(expired, 601), Err(Error::Clock));
+        r.interrupted(false, false);
+        assert_eq!(r.scene().page, Page::Offline);
+        assert!(r.activate(data, 602).is_err());
+        let mut r = Review::new(Preferences::STANDARD, data, 1).unwrap();
+        choose(&mut r, true, 2);
+        r.interrupted(false, false);
+        assert_eq!(r.scene().page, Page::Offline);
+        assert!(r.activate(data, 3).is_err());
+    }
+    let mut r = proposed();
+    r.interrupted(true, false);
+    assert_eq!(r.scene().page, Page::Stopped);
+    assert!(r.start_copy(DATA, 1200, 104).is_err());
+    let mut r = Review::new(Preferences::STANDARD, Some(DATA), 1).unwrap();
+    choose(&mut r, true, 2);
+    r.activate(Some(DATA), 3).unwrap();
+    r.interrupted(true, true);
+    assert_eq!(r.scene().page, Page::CheckPeer);
+    let mut r = consented();
+    r.start_copy(DATA, 1200, 105).unwrap();
+    r.interrupted(true, false);
+    assert_eq!(r.scene().page, Page::CheckJournal);
+    let mut r = consented();
+    r.start_copy(DATA, 1200, 105).unwrap();
+    r.committed(106).unwrap();
+    r.interrupted(true, true);
+    assert_eq!(r.scene().page, Page::SavedHere);
+}

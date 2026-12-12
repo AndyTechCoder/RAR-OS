@@ -102,3 +102,12 @@ guest data or grants a connection. Reader, refusal and offline runs
 never recreate the volume. The successful test uses the earlier
 RARDROP0 and RARGOT00 formats after approval. The bare transfer model
 remains available to conformance tests only.
+
+An unanswered prompt before activation follows the offline path. If a
+question after authentication times out, the shell retires the adapter
+and interrupts the waiting worker. The sender receives no permission to
+release a document and times out. The shell must observe worker exit
+before clearing shared scratch. A lost connection after a possible
+delivery continues to require explicit reconciliation. The revised
+relay checks both nonblocking queues after stopping both guests, before
+closing the relay descriptors. Any late datagram invalidates the run.

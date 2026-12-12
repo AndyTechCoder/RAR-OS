@@ -64,9 +64,7 @@ fn review_waits_for_every_byte_and_binds_one_actual_body() {
         let seal = service.take_approval(&s.l).unwrap();
         assert!(service.take_approval(&s.l).is_err());
         assert_eq!(poll(s, &mut service, 125), Err(Error::Cancelled));
-        let mut rx = Receive::new(&mut s.l, &mut s.b, 125, SERVICE, [77; 16])
-            .unwrap()
-            .with_approval(seal);
+        let mut rx = Receive::approved(&mut s.l, &mut s.b, 125, SERVICE, [77; 16], seal).unwrap();
         deliver(&mut d, 126);
         let c = &mut d[0];
         let mut reply = [0; 44];
